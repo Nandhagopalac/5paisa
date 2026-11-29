@@ -244,10 +244,10 @@ def _ohlc(client):
     if not data:
         return
     try:
-        values = ohlc_view.day_ohlc(client, data.get("spot_quote"),
-                                    st.session_state.setdefault("pn_ohlc_cache", {}))
+        cache = st.session_state.setdefault("pn_ohlc_cache", {})
+        values = ohlc_view.day_ohlc(client, data.get("spot_quote"), cache)
         if values is None:
-            st.info("Waiting for NIFTY open / high / low...")
+            st.info(f'Waiting for NIFTY open / high / low... {cache.get("reason", "")}')
             return
         *prices, source = values
         st.markdown(ohlc_view.build_tables(*prices), unsafe_allow_html=True)

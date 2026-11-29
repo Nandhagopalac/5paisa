@@ -2,11 +2,11 @@
 
 The values come from the NIFTY index quote the synthetic table already fetches every second
 (OpenRate, High, Low, LastRate). If 5paisa leaves open / high / low empty or inconsistent,
-they are rebuilt from the session's 1-minute candles. On holidays and weekends 5paisa may
-return the last session or nothing.
+they are rebuilt from the session's 1-minute candles. On weekends and before 09:15 the
+candles of the last trading session are shown, labelled with its date.
 """
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import pandas as pd
 
@@ -14,6 +14,7 @@ from Option_chain.synthetic_future import INDIA_TIME, SPOT_REQUEST
 
 AVG_RANGE = 200       # average daily NIFTY movement, in points (change it here)
 CANDLE_SECONDS = 60   # at most one candle request per minute (fallback only)
+LOOKBACK_DAYS = 10    # how far back to look for the last session when the market is closed
 
 GREY, GREEN, RED, BLUE, ORANGE = "#787a87", "#089981", "#c4322f", "#311698", "#eeaa70"
 
@@ -34,45 +35,68 @@ def from_quote(quote):
     return o, max(h, c), min(l, c), c  # the last price can lead high / low briefly
 
 
-def candle_ohlc(client, day):
-    """(open, high, low) of one day from 1-minute candles, or None."""
+def candle_ohlc(client, day, allow_earlier=False):
+    """(session date, open, high, low) from 1-minute candles, or None.
+
+    With allow_earlier, the latest session on or before `day` is used.
+    """
+    start = day - timedelta(days=LOOKBACK_DAYS) if allow_earlier else day
     frame = client.historical_data(SPOT_REQUEST["Exch"], SPOT_REQUEST["ExchType"],
-                                   SPOT_REQUEST["ScripCode"], "1m", f"{day}", f"{day}")
+                                   SPOT_REQUEST["ScripCode"], "1m", f"{start}", f"{day}")
     if not isinstance(frame, pd.DataFrame) or frame.empty:
         return None
-    frame = frame[frame["Datetime"].astype(str).str.startswith(f"{day}")].sort_values("Datetime")
-    if frame.empty:
+    dates = frame["Datetime"].astype(str).str[:10]
+    wanted = (dates >= f"{start}") & (dates <= f"{day}")
+    if not wanted.any():
         return None
-    return (float(frame["Open"].iloc[0]), float(frame["High"].max()), float(frame["Low"].min()))
+    session = dates[wanted].max()
+    frame = frame[dates == session].sort_values("Datetime")
+    return (session, float(frame["Open"].iloc[0]), float(frame["High"].max()),
+            float(frame["Low"].min()))
 
 
-def day_ohlc(client, quote, cache, day=None, clock=None):
-    """(open, high, low, current, source) or None. `cache` is a dict kept between refreshes."""
+def market_closed(now):
+    """True on weekends and before 09:15, when there is no session for today."""
+    return now.weekday() >= 5 or (now.hour, now.minute) < (9, 15)
+
+
+def day_ohlc(client, quote, cache, now=None, clock=None):
+    """(open, high, low, current, source) or None. `cache` is a dict kept between refreshes.
+
+    When None is returned, cache["reason"] says why.
+    """
     values = from_quote(quote)
     if values:
         return (*values, "5paisa quote")
     current = _number((quote or {}).get("LastRate"))
     if current <= 0:
+        cache["reason"] = "No NIFTY spot price in the 5paisa quote."
         return None
-    day = day or datetime.now(INDIA_TIME).date()
+    now = now or datetime.now(INDIA_TIME)
     clock = time.monotonic() if clock is None else clock
-    if cache.get("day") != day:
+    day, closed = now.date(), market_closed(now)
+    if cache.get("key") != (day, closed):
         cache.clear()
-        cache["day"] = day
+        cache["key"] = (day, closed)
     if "at" not in cache or clock - cache["at"] >= CANDLE_SECONDS:
         cache["at"] = clock
         try:
-            candles = candle_ohlc(client, day)
-        except Exception:  # keep the last good candles
-            candles = None
+            candles = candle_ohlc(client, day, allow_earlier=closed)
+            problem = "5paisa returned no 1-minute candles."
+        except Exception as error:  # keep the last good candles
+            candles, problem = None, f"Candle request failed ({type(error).__name__})."
         if candles:
-            cache["ohl"] = candles
-    if "ohl" not in cache:
+            cache["candles"] = candles
+        else:
+            fields = ", ".join(f"{k}={(quote or {}).get(k)}" for k in ("OpenRate", "High", "Low"))
+            cache["reason"] = f"Quote has {fields}. {problem}"
+    if "candles" not in cache:
         return None
-    o, h, l = cache["ohl"]
+    session, o, h, l = cache["candles"]
     # keep any new high / low seen in the live price between candle requests
-    cache["ohl"] = (o, max(h, current), min(l, current))
-    return (*cache["ohl"], current, "1-minute candles")
+    h, l = max(h, current), min(l, current)
+    cache["candles"] = (session, o, h, l)
+    return o, h, l, current, f"1-minute candles of {datetime.fromisoformat(session):%d-%b-%Y}"
 
 
 def calculate(o, h, l, c, avg=AVG_RANGE):
@@ -153,5 +177,5 @@ def build_tables(o, h, l, c, avg=AVG_RANGE):
         (f"Day Low + {avg}", f"{d['avg_upper']:,.2f}", GREY),
         (f"Day High − {avg}", f"{d['avg_lower']:,.2f}", GREY),
     ]
-    return (table_html("NIFTY | Today OHLC", ohlc)
+    return (table_html("NIFTY | Day OHLC", ohlc)
             + table_html(f"NIFTY | Movement vs {avg} points", movement))

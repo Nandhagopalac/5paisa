@@ -1,11 +1,11 @@
 import unittest
-from datetime import date
+from datetime import datetime
 
 import pandas as pd
 
 from Option_chain import nifty_ohlc_panel as ohlc
 
-DAY = date(2026, 11, 30)
+DAY = datetime(2026, 11, 30, 10, 0)  # a Monday, market open
 
 
 class CandleClient:
@@ -40,6 +40,17 @@ class OhlcTests(unittest.TestCase):
         self.assertEqual(ohlc.day_ohlc(client, {"LastRate": 25800}, cache, DAY, 10)[:4],
                          (25700, 26050, 25700, 25800))
         self.assertEqual(client.calls, 1)
+
+    def test_weekend_shows_last_session(self):
+        sunday = datetime(2026, 12, 6, 15, 54)
+        values = ohlc.day_ohlc(CandleClient(), {"LastRate": 25800}, {}, sunday, 0)
+        self.assertEqual(values, (25700, 26000, 25700, 25800, "1-minute candles of 30-Nov-2026"))
+
+    def test_open_market_never_uses_an_older_session(self):
+        tuesday = datetime(2026, 12, 1, 10, 0)
+        cache = {}
+        self.assertIsNone(ohlc.day_ohlc(CandleClient(), {"LastRate": 25800}, cache, tuesday, 0))
+        self.assertIn("no 1-minute candles", cache["reason"])
 
     def test_no_data(self):
         class Empty:
