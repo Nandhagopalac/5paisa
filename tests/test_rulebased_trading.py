@@ -80,13 +80,17 @@ class ConfigTests(unittest.TestCase):
         self.assertIsInstance(config.load_settings(), config.Settings)
 
     def test_ticks_and_numbers(self):
-        cfg = config.parse("- [ ] use_breadth: x\n- [x] allow_pe: y\n- [ ] allow_ce: z\nbuy_streak = 5\nlast_entry = 14:45\n")
+        cfg = config.parse("rule,value,what\nuse_breadth,no,x\nallow_pe,YES,y\nallow_ce,no,z\nbuy_streak,5,\nlast_entry,14:45,")
         self.assertFalse(cfg.use_breadth)
         self.assertFalse(cfg.allow_ce)
         self.assertEqual((cfg.buy_streak, cfg.last_entry), (5, "14:45"))
 
+    def test_excel_style_file(self):
+        cfg = config.parse("\ufeffrule,value,what it does\r\nlots,2,\"two, lots\"\r\n\r\nbuy_streak,0,\r\n")
+        self.assertEqual((cfg.lots, cfg.buy_streak), (2, 0))
+
     def test_bad_lines_fail_loudly(self):
-        for bad in ("- [x] use_typo: a", "buy_streak = three", "lots = 0", "last_entry = 25:99", "nonsense = 1"):
+        for bad in ("use_typo,yes", "buy_streak,three", "lots,0", "last_entry,25:99", "nonsense,1", "use_itm,maybe"):
             with self.assertRaises(ValueError, msg=bad):
                 config.parse(bad)
 
@@ -120,7 +124,7 @@ class ConfigTests(unittest.TestCase):
 
 class NoSignalModeTests(unittest.TestCase):
     def test_zero_streak_skips_the_signal(self):
-        cfg = config.parse("buy_streak = 0")
+        cfg = config.parse("buy_streak,0")
         self.assertEqual(cfg.buy_streak, 0)
         checks = rules.evaluate("CE", [], snap(), 36000, cfg)          # no signal rows at all
         self.assertTrue(all(c.ok for c in checks))
@@ -143,7 +147,7 @@ class NoSignalModeTests(unittest.TestCase):
             trader.subprocess.run = lambda cmd, **kw: (calls.append(cmd), types.SimpleNamespace(returncode=0))[1]
             trader.press_key = lambda prompt: True
             trader.log_trade = lambda *a, **k: None
-            cfg = config.parse("buy_streak = 0")
+            cfg = config.parse("buy_streak,0")
             trader.load_current_settings = lambda e: (cfg, "")
             trader.read_signal_rows = lambda day, **k: []
             trader.read_snapshot = lambda *a, **k: (snap(net=-0.2, up=10, pcts=(-1, -1, -1, 0, 0)), 0)

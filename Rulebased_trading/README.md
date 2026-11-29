@@ -5,7 +5,7 @@ Run the dashboard first (it writes the BUY signals and the market snapshot), the
     .\Rulebased_trading\trade.ps1          # PAPER: shows the order, sends nothing
     .\Rulebased_trading\trade.ps1 -Live    # real market orders, one keypress (Y) per order
 
-Turn rules on/off and change the numbers in `entry_rules.md` (tick boxes, saved file applies at once).
+Turn rules on/off and change the numbers in `entry_rules.csv` (yes/no and numbers; a saved change applies at once).
 
 Rules (rules.py): CE entry needs 3 BUY in a row on the CE signal, top 3 of TOP 5 NOW positive,
 Top-5 impact > 0 and advancing stocks > 15. PE entry is the mirror (3 BUY on PE, top 3 negative,
