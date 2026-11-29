@@ -28,7 +28,7 @@ class Settings:
 
 
 _BOOLS = {"allow_ce", "allow_pe", "use_top_stocks", "use_impact", "use_breadth", "use_itm", "intraday"}
-_INTS = {"buy_streak": 1, "top_stocks": 1, "breadth_up_min": 0, "itm_steps": 1, "lots": 1, "lot_size": 1,
+_INTS = {"buy_streak": 0, "top_stocks": 1, "breadth_up_min": 0, "itm_steps": 1, "lots": 1, "lot_size": 1,
          "max_orders": 1}
 
 
