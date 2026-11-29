@@ -19,7 +19,7 @@ target_expiry = pd.to_datetime("2026-12-01")
 underlying = "NIFTY"
 option_types = ("CE", "PE")
 itm_strike_step = 50
-itm_strikes_per_side = 5
+itm_strikes_per_side = 15
 
 REQUIRED_COLUMNS = {
     "Exch",
