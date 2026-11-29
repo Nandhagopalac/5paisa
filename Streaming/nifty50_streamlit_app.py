@@ -63,6 +63,13 @@ except Exception as _signal_import_error:  # keep the live dashboard working
 
     def render_signal_history_tab():
         st.error(f"Signal history tab could not load: {_SIGNAL_IMPORT_ERROR}")
+try:
+    from Rulebased_trading.rules_tab import render_rules_tab
+except Exception as _rules_import_error:  # keep the live dashboard working
+    _RULES_IMPORT_ERROR = _rules_import_error
+
+    def render_rules_tab():
+        st.error(f"Trading rules tab could not load: {_RULES_IMPORT_ERROR}")
 from Option_chain.nse_equity_derivatives_volume import (
     fetch_market_data,
     format_indian,
@@ -791,7 +798,14 @@ def main():
                 st.session_state.req_list,
             ) = load_nifty50_data()
 
-    live_tab, signal_tab = st.tabs(["📊 Live", "🕘 History details"])
+    live_tab, signal_tab, rules_tab = st.tabs(["📊 Live", "🕘 History details", "⚙️ Trading Rules"])
+
+    # drawn before the live tab, whose older-Streamlit fallback loops forever
+    with rules_tab:
+        if hasattr(st, "fragment"):
+            st.fragment(render_rules_tab)()  # a fragment, so editing does not jump to the first tab
+        else:
+            render_rules_tab()
 
     with signal_tab:
         # Synthetic future & strike monitor (expiry / fixed-strike controls, live card, history)
