@@ -148,11 +148,11 @@ class NoSignalModeTests(unittest.TestCase):
     def test_trader_places_one_paper_entry_with_zero_streak(self):
         import types
         calls = []
-        saved = (trader.subprocess.run, trader.press_key, trader.log_trade, trader.load_current_settings,
+        saved = (trader.execute, trader.press_key, trader.log_trade, trader.load_current_settings,
                  trader.read_snapshot, trader.read_signal_rows, trader.time.sleep,
                  trader.latest_logged_spot, trader.core.load_contracts)
         try:
-            trader.subprocess.run = lambda cmd, **kw: (calls.append(cmd), types.SimpleNamespace(returncode=0))[1]
+            trader.execute = lambda cmd, env, cwd: (calls.append(cmd), (0, ""))[1]
             trader.press_key = lambda prompt: True
             trader.log_trade = lambda *a, **k: None
             cfg = config.parse("buy_streak,0")
@@ -165,7 +165,7 @@ class NoSignalModeTests(unittest.TestCase):
             trader.core.load_contracts = lambda: __import__("tests.test_synthetic_future", fromlist=["x"]).make_contracts()
             trader.run(args)
         finally:
-            (trader.subprocess.run, trader.press_key, trader.log_trade, trader.load_current_settings,
+            (trader.execute, trader.press_key, trader.log_trade, trader.load_current_settings,
              trader.read_snapshot, trader.read_signal_rows, trader.time.sleep,
              trader.latest_logged_spot, trader.core.load_contracts) = saved
         self.assertEqual(len(calls), 1)

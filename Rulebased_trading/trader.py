@@ -10,6 +10,7 @@ import argparse
 import csv
 import os
 import shutil
+import re
 import subprocess
 import sys
 import time
@@ -26,7 +27,7 @@ from Rulebased_trading.snapshot import read_snapshot  # noqa: E402
 
 ORDER_SCRIPT = PROJECT_ROOT / "Order" / "market" / "Place_marketorder.py"
 SIGNAL_LOG = "nifty_intrinsic_signals_{day}.csv"
-TRADE_LOG = "rule_trades_{day}.csv"
+TRADE_LOG = "rule_trades.csv"
 HISTORY_DIR = PROJECT_ROOT / "data" / "history"
 SIGNAL_COLUMNS = ["time", "spot", "strike", "ce", "pe", "ce_intrinsic", "pe_intrinsic",
                   "ce_signal", "pe_signal", "cum_ce", "cum_pe"]
@@ -99,15 +100,37 @@ def press_key(prompt):
     return key.upper() == "Y"
 
 
-def log_trade(row, day, directory=HISTORY_DIR):
-    path = Path(directory) / TRADE_LOG.format(day=day)
+ORDER_COLUMNS = ["date", "time", "side", "strike", "points_itm", "spot", "expiry", "scrip_code", "qty", "lots",
+                 "product", "mode", "broker_order_id", "result"]
+
+
+def log_trade(record, directory=HISTORY_DIR):
+    """Append one order (sent, paper, skipped or cancelled) to data/history/rule_trades.csv."""
+    path = Path(directory) / TRADE_LOG
     path.parent.mkdir(parents=True, exist_ok=True)
     new = not path.exists()
     with open(path, "a", newline="", encoding="utf-8") as handle:
-        writer = csv.writer(handle)
+        writer = csv.DictWriter(handle, fieldnames=ORDER_COLUMNS)
         if new:
-            writer.writerow(["time", "side", "strike", "scrip_code", "qty", "mode", "result"])
-        writer.writerow(row)
+            writer.writeheader()
+        writer.writerow({name: record.get(name, "") for name in ORDER_COLUMNS})
+
+
+def execute(command, env, cwd):
+    """Run the order script, show its output live, and return (exit code, BrokerOrderID or '')."""
+    env = dict(env, PYTHONUNBUFFERED="1")
+    process = subprocess.Popen(command, env=env, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    text = ""
+    while True:
+        chunk = process.stdout.read1(256) if hasattr(process.stdout, "read1") else process.stdout.read(256)
+        if not chunk:
+            break
+        piece = chunk.decode("utf-8", "replace")
+        text += piece
+        print(piece, end="", flush=True)
+    code = process.wait()
+    found = re.search(r"BrokerOrderID\D{0,5}(\d+)", text)
+    return code, (found.group(1) if found else "")
 
 
 def status(text):
@@ -239,13 +262,16 @@ def handle_entry(args, cfg, contracts, expiry, side, signal_rows, moment, day, s
     qty = cfg.lots * cfg.lot_size
     mode = "LIVE" if args.live else "PAPER"
     inside = (spot - strike) if side == "CE" else (strike - spot)
+    record = {"date": day, "side": side, "strike": strike, "points_itm": f"{inside:.0f}", "spot": f"{spot:.2f}",
+              "expiry": expiry.isoformat(), "scrip_code": code, "qty": qty, "lots": cfg.lots,
+              "product": "intraday" if cfg.intraday else "delivery/NRML", "mode": mode}
     print(f"\n   ORDER  BUY {side} {strike} ({inside:+.0f} pts {'ITM' if inside > 0 else 'OTM'}) · "
           f"expiry {expiry:%d %b %Y} · scrip {code} · "
           f"{cfg.lots} lot ({qty}) · MARKET · {'intraday' if cfg.intraday else 'delivery/NRML'} · "
           f"NIFTY {spot:,.2f} · {mode}")
     if not press_key("   Press  Y  to place this market order, any other key to skip: "):
         print("   Skipped. Nothing sent.")
-        log_trade([f"{moment:%H:%M:%S}", side, strike, code, qty, mode, "skipped"], day)
+        log_trade(dict(record, time=f"{moment:%H:%M:%S}", result="skipped"))
         return 0
     # the market (or your rules file) changed while you decided: everything must still hold right now
     now = datetime.now(core.INDIA_TIME)
@@ -257,13 +283,14 @@ def handle_entry(args, cfg, contracts, expiry, side, signal_rows, moment, day, s
     hours_ok = entry_allowed_now(now, fresh.last_entry, fresh.market_hours_only)[0] if args.live else True
     if not still or not hours_ok or (fresh.lots, fresh.lot_size) != (cfg.lots, cfg.lot_size):
         print("   Rules no longer hold - order NOT sent.")
-        log_trade([f"{now:%H:%M:%S}", side, strike, code, qty, mode, "cancelled: rules changed"], day)
+        log_trade(dict(record, time=f"{now:%H:%M:%S}", result="cancelled: rules changed"))
         return 0
     env = dict(os.environ, FP_CONFIG=str(PROJECT_ROOT / "config.ini"))
-    result = subprocess.run(order_command(code, cfg.intraday, args.live, qty), env=env, cwd=str(PROJECT_ROOT))
-    status = "sent" if (args.live and result.returncode == 0) else ("failed" if args.live else "paper")
-    log_trade([f"{now:%H:%M:%S}", side, strike, code, qty, mode, status], day)
-    return 1 if args.live and result.returncode == 0 else 0
+    returncode, broker_id = execute(order_command(code, cfg.intraday, args.live, qty), env, str(PROJECT_ROOT))
+    outcome = "sent" if (args.live and returncode == 0) else ("failed" if args.live else "paper")
+    log_trade(dict(record, time=f"{now:%H:%M:%S}", broker_order_id=broker_id, result=outcome))
+    print(f"   Saved to data/history/{TRADE_LOG}")
+    return 1 if args.live and returncode == 0 else 0
 
 
 def main():
