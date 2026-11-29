@@ -56,9 +56,15 @@ def streak(rows, side, now_seconds, max_age=MAX_SIGNAL_AGE, max_gap=MAX_GAP):
     return count
 
 
-def itm_strike(spot, side, step=STRIKE_STEP, steps=ITM_STEPS):
-    """First strike strictly in the money: below spot for CE, above spot for PE."""
+def itm_strike(spot, side, step=STRIKE_STEP, steps=ITM_STEPS, points=0):
+    """In-the-money strike: below spot for CE, above spot for PE.
+
+    points > 0: the strike nearest to spot -/+ points (CE: spot - points, PE: spot + points), e.g. spot 25607
+    with 200 points -> CE 25400, PE 25800. points = 0: `steps` strikes inside, counted from the spot."""
     spot = float(spot)
+    if points > 0:
+        target = spot - points if side == "CE" else spot + points
+        return int(math.floor(target / step + 0.5) * step)
     if side == "CE":
         return int((math.ceil(spot / step) - 1) * step - (steps - 1) * step)
     return int((math.floor(spot / step) + 1) * step + (steps - 1) * step)

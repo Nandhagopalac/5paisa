@@ -47,6 +47,13 @@ class StreakTests(unittest.TestCase):
 
 
 class StrikeTests(unittest.TestCase):
+    def test_points_in_the_money(self):
+        self.assertEqual(rules.itm_strike(25607.2, "CE", points=200), 25400)
+        self.assertEqual(rules.itm_strike(25607.2, "PE", points=200), 25800)
+        self.assertEqual(rules.itm_strike(25607.2, "CE", points=100), 25500)
+        self.assertEqual(rules.itm_strike(25624.9, "PE", points=200), 25800)    # 25824.9 -> nearest 25800
+        self.assertEqual(rules.itm_strike(25625.1, "PE", points=200), 25850)    # 25825.1 -> nearest 25850
+
     def test_itm_is_first_strike_inside(self):
         self.assertEqual(rules.itm_strike(25607.2, "CE"), 25600)
         self.assertEqual(rules.itm_strike(25607.2, "PE"), 25650)
@@ -114,10 +121,11 @@ class ConfigTests(unittest.TestCase):
         from tests.test_synthetic_future import make_contracts
         contracts = make_contracts()
         expiry = sorted(contracts["Expiry"].unique())[0]
-        self.assertEqual(trader.pick_contract(contracts, expiry, "CE", 25367.5)[0], 25350)   # ITM
+        steps = config.Settings(itm_points=0)
+        self.assertEqual(trader.pick_contract(contracts, expiry, "CE", 25367.5, steps)[0], 25350)   # ITM
         self.assertEqual(trader.pick_contract(contracts, expiry, "CE", 25367.5,
                                               config.Settings(use_itm=False))[0], 25350)
-        self.assertEqual(trader.pick_contract(contracts, expiry, "PE", 25367.5)[0], 25400)    # ITM above spot
+        self.assertEqual(trader.pick_contract(contracts, expiry, "PE", 25367.5, steps)[0], 25400)    # ITM above spot
         self.assertEqual(trader.pick_contract(contracts, expiry, "PE", 25367.5,
                                               config.Settings(use_itm=False))[0], 25350)      # ATM
 
@@ -162,7 +170,7 @@ class NoSignalModeTests(unittest.TestCase):
              trader.latest_logged_spot, trader.core.load_contracts) = saved
         self.assertEqual(len(calls), 1)
         self.assertNotIn("--confirm", calls[0])                  # paper = dry run
-        self.assertEqual(calls[0][calls[0].index("--scripcode") + 1], "256502")  # PE 25650, first ITM above 25607
+        self.assertEqual(calls[0][calls[0].index("--scripcode") + 1], "258002")  # PE 25800 = spot 25607 + 200 points
 
 
 class PlumbingTests(unittest.TestCase):
