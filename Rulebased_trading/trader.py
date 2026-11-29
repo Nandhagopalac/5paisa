@@ -9,6 +9,7 @@ Orders are sent by your own Order/market/Place_marketorder.py. There is no exit 
 import argparse
 import csv
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -106,6 +107,12 @@ def log_trade(row, day, directory=HISTORY_DIR):
         writer.writerow(row)
 
 
+def status(text):
+    """One status line that rewrites itself and never wraps (so the console stays readable)."""
+    width = max(20, shutil.get_terminal_size((100, 20)).columns - 1)
+    print("\r" + text[:width].ljust(width), end="", flush=True)
+
+
 def show(checks):
     for check in checks:
         print(f"   {'✔' if check.ok else '✘'} {check.name:<38} {check.detail}")
@@ -160,12 +167,22 @@ def run(args):
                 armed[side] = True
         spot = None
         if cfg.buy_streak == 0:
-            # BUY signal skipped: the market rules pick the side, and the spot comes from the newest log row
+            # BUY signal skipped: the market rules pick the side. The spot comes from the dashboard's
+            # live snapshot, else the newest signal-log row; paper mode may also use the last logged spot.
             side = rules.market_side(snapshot, cfg.breadth_up_min)
-            fresh_spot = bool(signal_rows) and seconds - rules.seconds_of_day(signal_rows[-1]["time"]) <= rules.MAX_SIGNAL_AGE
-            spot = float(signal_rows[-1]["spot"]) if fresh_spot else (None if args.live else latest_logged_spot())
+            fresh_row = bool(signal_rows) and seconds - rules.seconds_of_day(signal_rows[-1]["time"]) <= rules.MAX_SIGNAL_AGE
+            if snapshot and snapshot.get("spot"):
+                spot = float(snapshot["spot"])
+            elif fresh_row:
+                spot = float(signal_rows[-1]["spot"])
+            else:
+                spot = None if args.live else latest_logged_spot()
             if side is not None and spot is None:
-                print(f"{moment:%H:%M:%S}  no fresh NIFTY spot yet - is the dashboard running?", end="\r", flush=True)
+                if args.live and not entry_allowed_now(moment, cfg.last_entry)[0]:
+                    status(f"{moment:%H:%M:%S}  market closed - real orders only on weekdays 09:15 to {cfg.last_entry}")
+                else:
+                    status(f"{moment:%H:%M:%S}  no fresh NIFTY spot from the dashboard yet "
+                           "(open the dashboard in this same project folder)")
                 time.sleep(1)
                 continue
         else:
@@ -196,7 +213,7 @@ def run(args):
                       + (f" (max {cfg.max_orders} orders reached)" if placed >= cfg.max_orders else ""))
                 show(checks)
         if side is None and line != last_line:
-            print(line, end="\r", flush=True)
+            status(line)
         last_line = line
         time.sleep(1)
 

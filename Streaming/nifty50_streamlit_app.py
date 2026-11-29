@@ -710,8 +710,11 @@ def live_view(part="all"):
     top5, chart_df, symbols = update_history(rows)
     net = sum(r["imp"] or 0 for r in top5)
     try:  # share the numbers your trading rules use with Rulebased_trading (read once a second)
+        syn_rows = st.session_state.get("syn_rows") or []
+        atm_row = next((r for r in syn_rows if r.get("mode") == "ATM"), None)
         write_rules_snapshot({
             "ts": time.time(), "market_open": bool(is_open), "net_impact": net,
+            "spot": float(atm_row["spot"]) if atm_row and atm_row.get("spot") else None,
             "gainers": gainers, "losers": losers, "unchanged": unch,
             "top5": [{"sym": r["sym"], "pct": r["pct"], "imp": r["imp"]} for r in top5],
         })
