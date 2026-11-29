@@ -19,7 +19,7 @@ Any CE / PE order still needs your **Y** keypress, and real orders only go out w
 - [ ] intraday: intraday (MIS) order (unticked = delivery / NRML, like your market.ps1)
 
 ## Numbers
-buy_streak = 1
+buy_streak = 0
 top_stocks = 3
 breadth_up_min = 15
 itm_steps = 1
