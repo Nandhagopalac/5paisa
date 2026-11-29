@@ -1,0 +1,157 @@
+"""NIFTY spot Open / High / Low / Current table, shown beside the synthetic future table.
+
+The values come from the NIFTY index quote the synthetic table already fetches every second
+(OpenRate, High, Low, LastRate). If 5paisa leaves open / high / low empty or inconsistent,
+they are rebuilt from the session's 1-minute candles. On holidays and weekends 5paisa may
+return the last session or nothing.
+"""
+import time
+from datetime import datetime
+
+import pandas as pd
+
+from Option_chain.synthetic_future import INDIA_TIME, SPOT_REQUEST
+
+AVG_RANGE = 200       # average daily NIFTY movement, in points (change it here)
+CANDLE_SECONDS = 60   # at most one candle request per minute (fallback only)
+
+GREY, GREEN, RED, BLUE, ORANGE = "#787a87", "#089981", "#c4322f", "#311698", "#eeaa70"
+
+
+def _number(value):
+    try:
+        return float(value or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def from_quote(quote):
+    """(open, high, low, current) from a market-feed tick, or None if unusable."""
+    quote = quote or {}
+    o, h, l, c = (_number(quote.get(k)) for k in ("OpenRate", "High", "Low", "LastRate"))
+    if min(o, h, l, c) <= 0 or h < l or not l <= o <= h:
+        return None
+    return o, max(h, c), min(l, c), c  # the last price can lead high / low briefly
+
+
+def candle_ohlc(client, day):
+    """(open, high, low) of one day from 1-minute candles, or None."""
+    frame = client.historical_data(SPOT_REQUEST["Exch"], SPOT_REQUEST["ExchType"],
+                                   SPOT_REQUEST["ScripCode"], "1m", f"{day}", f"{day}")
+    if not isinstance(frame, pd.DataFrame) or frame.empty:
+        return None
+    frame = frame[frame["Datetime"].astype(str).str.startswith(f"{day}")].sort_values("Datetime")
+    if frame.empty:
+        return None
+    return (float(frame["Open"].iloc[0]), float(frame["High"].max()), float(frame["Low"].min()))
+
+
+def day_ohlc(client, quote, cache, day=None, clock=None):
+    """(open, high, low, current, source) or None. `cache` is a dict kept between refreshes."""
+    values = from_quote(quote)
+    if values:
+        return (*values, "5paisa quote")
+    current = _number((quote or {}).get("LastRate"))
+    if current <= 0:
+        return None
+    day = day or datetime.now(INDIA_TIME).date()
+    clock = time.monotonic() if clock is None else clock
+    if cache.get("day") != day:
+        cache.clear()
+        cache["day"] = day
+    if "at" not in cache or clock - cache["at"] >= CANDLE_SECONDS:
+        cache["at"] = clock
+        try:
+            candles = candle_ohlc(client, day)
+        except Exception:  # keep the last good candles
+            candles = None
+        if candles:
+            cache["ohl"] = candles
+    if "ohl" not in cache:
+        return None
+    o, h, l = cache["ohl"]
+    # keep any new high / low seen in the live price between candle requests
+    cache["ohl"] = (o, max(h, current), min(l, current))
+    return (*cache["ohl"], current, "1-minute candles")
+
+
+def calculate(o, h, l, c, avg=AVG_RANGE):
+    """Return all derived values from the day's open, high, low and current."""
+    day_range = h - l
+    return {
+        "move": c - o,                      # current vs open
+        "up_from_open": h - o,
+        "down_from_open": o - l,
+        "from_high": c - h,                 # zero or negative
+        "from_low": c - l,                  # zero or positive
+        "range": day_range,
+        "used_pct": day_range / avg * 100,
+        "left": max(avg - day_range, 0),
+        "extra": max(day_range - avg, 0),
+        "position": (c - l) / day_range * 100 if day_range > 0 else None,
+        "avg_upper": l + avg,               # level if range from day low = avg
+        "avg_lower": h - avg,               # level if range from day high = avg
+    }
+
+
+def direction(points):
+    points = round(points, 2)
+    if points > 0:
+        return f"▲ {points:,.2f} points UP", GREEN
+    if points < 0:
+        return f"▼ {abs(points):,.2f} points DOWN", RED
+    return "No change", GREY
+
+
+def table_html(title, rows):
+    cell = "border:1px solid #fff;padding:2px 6px;text-align:center;width:50%"
+    body = "".join(
+        f'<tr style="background:{color};color:#fff">'
+        f'<td style="{cell}">{label}</td><td style="{cell}">{value}</td></tr>'
+        for label, value, color in rows
+    )
+    return (
+        '<table style="width:100%;border-collapse:collapse;font-family:Arial;'
+        'font-size:11px;line-height:1.25;margin:0 0 8px 0">'
+        f'<tr><th colspan="2" style="background:{BLUE};color:#fff;padding:3px;'
+        f'text-align:center">{title}</th></tr>{body}</table>'
+    )
+
+
+def build_tables(o, h, l, c, avg=AVG_RANGE):
+    d = calculate(o, h, l, c, avg)
+    move_text, move_color = direction(d["move"])
+
+    ohlc = [
+        ("Open", f"{o:,.2f}", GREY),
+        ("High", f"{h:,.2f} (+{d['up_from_open']:,.2f} from open)", GREEN),
+        ("Low", f"{l:,.2f} ({0 - d['down_from_open']:+,.2f} from open)", RED),
+        ("Current", f"{c:,.2f}", ORANGE),
+        ("Current vs Open", move_text, move_color),
+        ("Current from High", f"{d['from_high']:,.2f}", GREY),
+        ("Current from Low", f"+{d['from_low']:,.2f}", GREY),
+    ]
+
+    if d["position"] is None:
+        position = "No range yet"
+    else:
+        p = d["position"]
+        zone = "Near LOW" if p <= 25 else "Near HIGH" if p >= 75 else "Middle"
+        position = f"{p:.0f}% · {zone}"
+
+    balance = (
+        ("Above average by", f"{d['extra']:,.2f} points", ORANGE)
+        if d["extra"] > 0
+        else ("Left to reach average", f"{d['left']:,.2f} points", GREY)
+    )
+    movement = [
+        ("Day range (High − Low)", f"{d['range']:,.2f} points", GREY),
+        ("Average used", f"{d['used_pct']:.0f}% of {avg}",
+         ORANGE if d["used_pct"] >= 100 else GREY),
+        balance,
+        ("Position (Low 0% → High 100%)", position, GREY),
+        (f"Day Low + {avg}", f"{d['avg_upper']:,.2f}", GREY),
+        (f"Day High − {avg}", f"{d['avg_lower']:,.2f}", GREY),
+    ]
+    return (table_html("NIFTY | Today OHLC", ohlc)
+            + table_html(f"NIFTY | Movement vs {avg} points", movement))

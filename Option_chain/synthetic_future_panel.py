@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 import pandas as pd
 import streamlit as st
 
+from Option_chain import nifty_ohlc_panel as ohlc_view
 from Option_chain import synthetic_future as core
 from Option_chain import synthetic_future_cum_oi as oi_view
 from Option_chain.synthetic_future import (
@@ -126,6 +127,7 @@ def take_panel(client, contracts, futures, expiry, last_spot=None):
         "basis": None if fut_price is None else fut_price - synthetic,
         "last_trade": last_trade, "chain": chain,
         "oi": oi_summary,
+        "spot_quote": quotes.get(SPOT_REQUEST["ScripCode"]),
     }
 
 
@@ -236,6 +238,35 @@ def _live(client, contracts, futures):
         st.info("Waiting for prices...")
 
 
+def _ohlc(client):
+    """Today's NIFTY open / high / low / current table (right-hand side)."""
+    data = st.session_state.get("pn_data")
+    if not data:
+        return
+    try:
+        values = ohlc_view.day_ohlc(client, data.get("spot_quote"),
+                                    st.session_state.setdefault("pn_ohlc_cache", {}))
+        if values is None:
+            st.info("Waiting for NIFTY open / high / low...")
+            return
+        *prices, source = values
+        st.markdown(ohlc_view.build_tables(*prices), unsafe_allow_html=True)
+        note = f"NIFTY spot. Open / High / Low from {source}."
+        if st.session_state.get("pn_error"):
+            note += " Prices are not updating (see the warning)."
+        st.caption(note)
+    except Exception as error:  # this table is extra; never break the synthetic table
+        st.warning(f"NIFTY OHLC table not available: {error}")
+
+
+def _live_row(client, contracts, futures):
+    left, right = st.columns([1, 1])
+    with left:
+        _live(client, contracts, futures)
+    with right:
+        _ohlc(client)
+
+
 def render_panel_tab(client):
     path = core.SCRIP_MASTER_PATH
     try:
@@ -252,7 +283,10 @@ def render_panel_tab(client):
     with left:
         if hasattr(st, "fragment"):
             st.fragment(_controls)(expiries)  # a fragment, so changing it does not jump to the first tab
-            st.fragment(run_every=REFRESH_SECONDS)(_live)(client, contracts, futures)
         else:
             _controls(expiries)
-            _live(client, contracts, futures)
+    # synthetic future table on the left, NIFTY OHLC table on the right
+    if hasattr(st, "fragment"):
+        st.fragment(run_every=REFRESH_SECONDS)(_live_row)(client, contracts, futures)
+    else:
+        _live_row(client, contracts, futures)
