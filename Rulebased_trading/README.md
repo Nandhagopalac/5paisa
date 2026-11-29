@@ -15,6 +15,14 @@ view-only. Before sharing the dashboard (for example with `hostinger preview`), 
 
 Each save keeps the previous file in data/history/rules_backup.
 
+### Arrow-key trading
+
+Double-click `start_paper_trading.cmd` (sends nothing) or `start_live_trading.cmd` (**real orders**).
+Start the dashboard first. When the status says READY, **one press of any arrow key** sends a market BUY.
+Your rules pick CE or PE and are checked again at the key press. `confirm_order` is not used here.
+Holding the key does not repeat; presses made while not ready are not remembered. `max_orders` counts
+every live attempt today (sent or failed), also after a restart. There is no exit or stop-loss.
+
 Rules (rules.py): CE entry needs 3 BUY in a row on the CE signal, top 3 of TOP 5 NOW positive,
 Top-5 impact > 0 and advancing stocks > 15. PE entry is the mirror (3 BUY on PE, top 3 negative,
 impact < 0, advancing <= 15). First ITM strike, 1 lot (65), market order, via Order/market/Place_marketorder.py.
