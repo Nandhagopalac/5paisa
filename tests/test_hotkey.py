@@ -28,6 +28,13 @@ class Console:
         return self.keys.pop(0)
 
 
+class WindowsConsole(Console):
+    """After the arrow prefix, the key code is waiting but kbhit() does not report it."""
+
+    def kbhit(self):
+        return bool(self.keys) and self.keys[0] not in ("H", "P", "K", "M")
+
+
 class Orderer:
     def __init__(self, ok=True):
         self.ok, self.sent = ok, []
@@ -42,6 +49,10 @@ class KeyTests(unittest.TestCase):
         for code in "HPKM":
             self.assertTrue(hotkey.read_arrow(Console(["\xe0", code])))
         self.assertFalse(hotkey.read_arrow(Console(["y", "H", "\r", "\x00", ";"])))   # letters, Enter, F1
+
+    def test_arrow_found_when_kbhit_hides_the_second_half(self):
+        for code in "HPKM":
+            self.assertTrue(hotkey.read_arrow(WindowsConsole(["\xe0", code])))
 
     def test_held_key_counts_once(self):
         gate = hotkey.PressGate()

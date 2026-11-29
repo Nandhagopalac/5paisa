@@ -28,7 +28,9 @@ def read_arrow(console):
     """Empty the keyboard buffer. True if it held at least one arrow key."""
     found = False
     while console.kbhit():
-        if console.getwch() in ("\x00", "\xe0") and console.kbhit():
+        if console.getwch() in ("\x00", "\xe0"):
+            # Windows documents two getwch() calls for an arrow. Do not ask kbhit() in between: it can
+            # report False although the second half of the key is waiting.
             found = console.getwch() in ARROW_CODES or found
     return found
 
