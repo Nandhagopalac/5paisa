@@ -28,6 +28,7 @@ from Rulebased_trading.snapshot import read_snapshot  # noqa: E402
 ORDER_SCRIPT = PROJECT_ROOT / "Order" / "market" / "Place_marketorder.py"
 SIGNAL_LOG = "nifty_intrinsic_signals_{day}.csv"
 TRADE_LOG = "rule_trades.csv"
+POLL_SECONDS = 0.2   # how often the rules are re-checked
 HISTORY_DIR = PROJECT_ROOT / "data" / "history"
 SIGNAL_COLUMNS = ["time", "spot", "strike", "ce", "pe", "ce_intrinsic", "pe_intrinsic",
                   "ce_signal", "pe_signal", "cum_ce", "cum_pe"]
@@ -172,6 +173,14 @@ def run(args):
     print(f"Rule-based trader · {mode}" + (f" · {describe(cfg, expiry)}" if cfg else ""))
     print("Rules come from Rulebased_trading/entry_rules.csv (re-read every second). "
           "Needs the dashboard running. Ctrl+C to stop.\n")
+    orderer = None
+    if args.live:
+        try:
+            from Rulebased_trading.fast_order import FastOrderer
+            orderer = FastOrderer()
+            print("Fast order connection ready (logged in, connection kept warm).")
+        except Exception as error:  # noqa: BLE001 - any failure falls back to the normal order script
+            print(f"Fast path not available ({error}); will use Place_marketorder.py (slower).")
     armed = {"CE": True, "PE": True}
     placed = 0
     last_line = ""
@@ -229,7 +238,7 @@ def run(args):
             if ready:
                 print("\n" + line)
                 show(checks)
-                placed += handle_entry(args, cfg, contracts, expiry, side, signal_rows, moment, day, spot)
+                placed += handle_entry(args, cfg, contracts, expiry, side, signal_rows, moment, day, spot, orderer)
                 armed[side] = False
                 last_line = ""
                 if cfg.buy_streak == 0:
@@ -243,7 +252,7 @@ def run(args):
         if side is None and line != last_line:
             status(line)
         last_line = line
-        time.sleep(1)
+        time.sleep(POLL_SECONDS)
 
 
 def latest_logged_spot(directory=HISTORY_DIR):
@@ -256,7 +265,7 @@ def latest_logged_spot(directory=HISTORY_DIR):
     return None
 
 
-def handle_entry(args, cfg, contracts, expiry, side, signal_rows, moment, day, spot=None):
+def handle_entry(args, cfg, contracts, expiry, side, signal_rows, moment, day, spot=None, orderer=None):
     """Show the order, wait for the keypress, re-check the rules, then send. Returns 1 if sent."""
     spot = spot if spot is not None else float(signal_rows[-1]["spot"])
     strike, code = pick_contract(contracts, expiry, side, spot, cfg)
@@ -276,20 +285,25 @@ def handle_entry(args, cfg, contracts, expiry, side, signal_rows, moment, day, s
         print("   Skipped. Nothing sent.")
         log_trade(dict(record, time=f"{moment:%H:%M:%S}", result="skipped"))
         return 0
-    # the market (or your rules file) changed while you decided: everything must still hold right now
     now = datetime.now(core.INDIA_TIME)
-    fresh, _ = load_current_settings("")
-    rows = read_signal_rows(day)
-    snapshot, _ = read_snapshot()
-    still = fresh is not None and all(
-        c.ok for c in rules.evaluate(side, rows, snapshot, rules.now_seconds(now), fresh))
-    hours_ok = entry_allowed_now(now, fresh.last_entry, fresh.market_hours_only)[0] if args.live else True
-    if not still or not hours_ok or (fresh.lots, fresh.lot_size) != (cfg.lots, cfg.lot_size):
-        print("   Rules no longer hold - order NOT sent.")
-        log_trade(dict(record, time=f"{now:%H:%M:%S}", result="cancelled: rules changed"))
-        return 0
+    if cfg.confirm_order:   # you took time to decide: everything must still hold right now
+        fresh, _ = load_current_settings("")
+        rows = read_signal_rows(day)
+        snapshot, _ = read_snapshot()
+        still = fresh is not None and all(
+            c.ok for c in rules.evaluate(side, rows, snapshot, rules.now_seconds(now), fresh))
+        hours_ok = entry_allowed_now(now, fresh.last_entry, fresh.market_hours_only)[0] if args.live else True
+        if not still or not hours_ok or (fresh.lots, fresh.lot_size) != (cfg.lots, cfg.lot_size):
+            print("   Rules no longer hold - order NOT sent.")
+            log_trade(dict(record, time=f"{now:%H:%M:%S}", result="cancelled: rules changed"))
+            return 0
     env = dict(os.environ, FP_CONFIG=str(PROJECT_ROOT / "config.ini"))
-    returncode, broker_id = execute(order_command(code, cfg.intraday, args.live, qty), env, str(PROJECT_ROOT))
+    if args.live and orderer is not None:
+        ok, broker_id, message, ms = orderer.place(code, qty, cfg.intraday)
+        returncode = 0 if ok else 1
+        print(f"   {'ORDER ACCEPTED' if ok else 'NOT placed'}: {message} · BrokerOrderID={broker_id} · {ms:.0f} ms")
+    else:
+        returncode, broker_id = execute(order_command(code, cfg.intraday, args.live, qty), env, str(PROJECT_ROOT))
     outcome = "sent" if (args.live and returncode == 0) else ("failed" if args.live else "paper")
     log_trade(dict(record, time=f"{now:%H:%M:%S}", broker_order_id=broker_id, result=outcome))
     print(f"   Saved to data/history/{TRADE_LOG}")
