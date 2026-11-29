@@ -8,7 +8,8 @@ use_impact,yes,yes = Top-5 impact must agree (CE above 0 / PE below 0)
 use_breadth,no,yes = market breadth must agree (CE: up count above the number below / PE: at or below)
 breadth_up_min,15,advancing-stocks number used by the breadth rule
 use_itm,yes,yes = in-the-money strike / no = at-the-money strike
-itm_steps,1,how many strikes in the money
+itm_points,200,points in the money from the spot (CE = spot minus this / PE = spot plus this / nearest strike) - 0 = use itm_steps instead
+itm_steps,1,used only when itm_points is 0: how many strikes in the money
 lots,1,number of lots
 lot_size,65,quantity in one lot
 intraday,no,yes = intraday order / no = delivery (NRML)

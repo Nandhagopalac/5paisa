@@ -24,6 +24,7 @@ class Settings:
     top_stocks: int = 3
     breadth_up_min: int = 15
     itm_steps: int = 1
+    itm_points: int = 200
     lots: int = 1
     lot_size: int = 65
     last_entry: str = "15:15"
@@ -31,7 +32,7 @@ class Settings:
 
 
 _BOOLS = {"allow_ce", "allow_pe", "use_top_stocks", "use_impact", "use_breadth", "use_itm", "intraday", "market_hours_only"}
-_INTS = {"buy_streak": 0, "top_stocks": 1, "breadth_up_min": 0, "itm_steps": 1, "lots": 1, "lot_size": 1,
+_INTS = {"buy_streak": 0, "top_stocks": 1, "breadth_up_min": 0, "itm_steps": 1, "itm_points": 0, "lots": 1, "lot_size": 1,
          "max_orders": 1}
 _YES = {"yes", "y", "true", "1", "on"}
 _NO = {"no", "n", "false", "0", "off"}

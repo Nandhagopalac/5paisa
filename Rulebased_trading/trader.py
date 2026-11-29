@@ -53,7 +53,8 @@ def read_signal_rows(day, count=8, directory=HISTORY_DIR):
 def pick_contract(contracts, expiry, side, spot, settings=None):
     """(strike, scrip code): the in-the-money option for `side` (or the ATM one if use_itm is unticked)."""
     cfg = settings or config.Settings()
-    strike = rules.itm_strike(spot, side, steps=cfg.itm_steps) if cfg.use_itm else core.atm_strike(spot)
+    strike = (rules.itm_strike(spot, side, steps=cfg.itm_steps, points=cfg.itm_points)
+              if cfg.use_itm else core.atm_strike(spot))
     codes = core.option_codes(contracts, expiry, strike)
     if codes is None:
         raise RuntimeError(f"No {side} contract for strike {strike} on {expiry}. "
@@ -132,7 +133,7 @@ def load_current_settings(last_error):
 
 def describe(cfg, expiry):
     return (f"expiry {expiry:%d %b %Y} · {cfg.lots} lot = {cfg.lots * cfg.lot_size} qty · market order · "
-            f"{'ITM' if cfg.use_itm else 'ATM'} strike · max {cfg.max_orders} orders/day · "
+            f"{(str(cfg.itm_points) + ' pts ITM' if cfg.itm_points else 'ITM') if cfg.use_itm else 'ATM'} strike · max {cfg.max_orders} orders/day · "
             + (f"last entry {cfg.last_entry}" if cfg.market_hours_only else "NO time limit (market_hours_only = no)"))
 
 
@@ -237,7 +238,9 @@ def handle_entry(args, cfg, contracts, expiry, side, signal_rows, moment, day, s
     strike, code = pick_contract(contracts, expiry, side, spot, cfg)
     qty = cfg.lots * cfg.lot_size
     mode = "LIVE" if args.live else "PAPER"
-    print(f"\n   ORDER  BUY {side} {strike} · expiry {expiry:%d %b %Y} · scrip {code} · "
+    inside = (spot - strike) if side == "CE" else (strike - spot)
+    print(f"\n   ORDER  BUY {side} {strike} ({inside:+.0f} pts {'ITM' if inside > 0 else 'OTM'}) · "
+          f"expiry {expiry:%d %b %Y} · scrip {code} · "
           f"{cfg.lots} lot ({qty}) · MARKET · {'intraday' if cfg.intraday else 'delivery/NRML'} · "
           f"NIFTY {spot:,.2f} · {mode}")
     if not press_key("   Press  Y  to place this market order, any other key to skip: "):
