@@ -1,7 +1,7 @@
 """Watch open positions every half second; press ANY key to close all of them with market orders.
 
-    python Order/market/close_all.py              # LIVE: no confirmation
-    python Order/market/close_all.py --practice   # shows what it would send; sends and cancels nothing
+    python -m Rulebased_trading.close_all              # LIVE: no confirmation
+    python -m Rulebased_trading.close_all --practice   # shows what it would send; sends and cancels nothing
 
 On a key press:
   1. reads the positions and the order book again (never trades on the old screen)
@@ -21,8 +21,9 @@ from pathlib import Path
 
 import requests
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import Close_position as base  # noqa: E402  (your existing login and close-order code)
+# your existing login and close-order code is reused from Order/market, which is not changed
+sys.path.append(str(Path(__file__).resolve().parents[1] / "Order" / "market"))
+import Close_position as base  # noqa: E402
 
 POLL_SECONDS = 0.5         # how often positions are read
 KEY_POLL_SECONDS = 0.002   # how often the keyboard is checked

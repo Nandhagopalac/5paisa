@@ -3,19 +3,17 @@ import threading
 import time
 import types
 import unittest
-from pathlib import Path
 
 try:
     import py5paisa  # noqa: F401
 except ImportError:  # only the login uses it, which these tests do not run
     sys.modules["py5paisa"] = types.SimpleNamespace(FivePaisaClient=None)
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Order" / "market"))
 # Close_position imports the Windows-only msvcrt. Stand in only during the import: leaving a fake
 # one in sys.modules would make later imports (subprocess) think this is Windows.
 stubbed = "msvcrt" not in sys.modules and sys.platform != "win32"
 if stubbed:
     sys.modules["msvcrt"] = types.ModuleType("msvcrt")
-import close_all  # noqa: E402
+from Rulebased_trading import close_all  # noqa: E402
 if stubbed:
     del sys.modules["msvcrt"]
 
