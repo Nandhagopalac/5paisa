@@ -150,8 +150,8 @@ class NoSignalModeTests(unittest.TestCase):
             cfg = config.parse("buy_streak,0")
             trader.load_current_settings = lambda e: (cfg, "")
             trader.read_signal_rows = lambda day, **k: []
-            trader.read_snapshot = lambda *a, **k: (snap(net=-0.2, up=10, pcts=(-1, -1, -1, 0, 0)), 0)
-            trader.latest_logged_spot = lambda *a, **k: 25607.0
+            trader.read_snapshot = lambda *a, **k: (dict(snap(net=-0.2, up=10, pcts=(-1, -1, -1, 0, 0)), spot=25607.0), 0)
+            trader.latest_logged_spot = lambda *a, **k: None          # spot must come from the snapshot
             trader.time.sleep = lambda s: None
             args = types.SimpleNamespace(live=False, expiry=None)
             trader.core.load_contracts = lambda: __import__("tests.test_synthetic_future", fromlist=["x"]).make_contracts()
