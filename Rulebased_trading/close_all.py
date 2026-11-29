@@ -1,12 +1,13 @@
-"""Watch open positions every half second; press ANY key to close all of them with market orders.
+"""Watch positions and pending orders; press ANY key to cancel pending/AMO orders and close all positions.
 
     python -m Rulebased_trading.close_all              # LIVE: no confirmation
     python -m Rulebased_trading.close_all --practice   # shows what it would send; sends and cancels nothing
 
 On a key press:
   1. reads the positions and the order book again (never trades on the old screen)
-  2. cancels pending orders on the contracts that are open, so a leftover stop cannot sell again later
-  3. if anything was pending, reads again (a stop may just have filled)
+  2. cancels every pending F&O order, AMO included, even when nothing is open (plus pending orders on
+     any open contract). An order without an exchange order id cannot be cancelled here: it is reported
+  3. if anything was pending, reads positions and orders again (an order may just have filled)
   4. sends all closing market orders at the same time
   5. keeps watching, so you can see what is really still open
 Only contracts with a non-zero net quantity are closed. Nothing is retried automatically.
@@ -26,6 +27,7 @@ sys.path.append(str(Path(__file__).resolve().parents[1] / "Order" / "market"))
 import Close_position as base  # noqa: E402
 
 POLL_SECONDS = 0.5         # how often positions are read
+BOOK_SECONDS = 2.0         # how often the order book is read for the screen
 KEY_POLL_SECONDS = 0.002   # how often the keyboard is checked
 STALE_SECONDS = 3.0        # screen warns when the last good read is older than this
 COOLDOWN_SECONDS = 10.0    # no second close right after sending: positions may not be updated yet
@@ -79,6 +81,11 @@ class Broker:
         return ok, str(body.get("Message") or head.get("statusDescription") or "")
 
 
+def is_amo(order):
+    flag = str(order.get("AfterHours") or order.get("AHPlaced") or "").strip().upper()
+    return flag in ("Y", "YES", "TRUE", "1") or "amo" in str(order.get("OrderStatus") or "").lower()
+
+
 def pending_orders(book):
     """Orders that can still execute."""
     result = []
@@ -90,19 +97,31 @@ def pending_orders(book):
             quantity = float(order.get("PendingQty") or 0)
         except (TypeError, ValueError):
             quantity = 1  # unknown: treat as pending
-        if quantity > 0:
+        if quantity > 0 or is_amo(order):
             result.append(order)
     return result
 
 
-def related(orders, positions):
+def targets(book, positions):
+    """Pending orders a key press cancels: all F&O orders, and any order on an open contract."""
     codes = {str(p["ScripCode"]) for p, _ in positions}
-    return [o for o in orders if str(o.get("ScripCode")) in codes]
+    return [o for o in pending_orders(book)
+            if str(o.get("ExchType") or "").upper() == "D" or str(o.get("ScripCode")) in codes]
 
 
 def order_id(order):
     value = str(order.get("ExchOrderID") or order.get("ExchangeOrderID") or "").strip()
     return "" if value == "0" else value
+
+
+def label(order):
+    side = {"B": "BUY", "S": "SELL"}.get(str(order.get("BuySell") or "").upper(), order.get("BuySell") or "")
+    return (f"{order.get('ScripName') or order.get('ScripCode')} {side} qty {order.get('Qty') or order.get('PendingQty')}"
+            f" [{order.get('OrderStatus') or '?'}]{' AMO' if is_amo(order) else ''}")
+
+
+def broker_id(order):
+    return order.get("BrokerOrderId") or order.get("BrokerOrderID") or "-"
 
 
 def read_both(broker):
@@ -134,17 +153,25 @@ def close_all(broker, practice=False, say=print):
     except Exception as error:  # noqa: BLE001
         say(f"NOT CLOSED: could not read positions ({error}). Use the 5paisa app NOW.")
         return 0
-    if not positions:
-        say("No open position. Nothing was sent or cancelled.")
+    waiting = targets(book or [], positions)
+    if not positions and not waiting:
+        if book is None:
+            say(f"No open position, but the order book is not readable ({book_problem}). "
+                "Check pending and AMO orders in the 5paisa app.")
+        else:
+            say("No open position and no pending F&O order. Nothing was sent or cancelled.")
         return 0
     warnings = []
     if book is None:
         warnings.append(f"Order book not readable ({book_problem}): pending orders were NOT cancelled. "
                         "Check and cancel them in the 5paisa app.")
-    waiting = related(pending_orders(book or []), positions)
     if practice:
         for order in waiting:
-            say(f"PRACTICE: would cancel {order.get('ScripName')} pending order {order_id(order) or '(no id)'}")
+            if order_id(order):
+                say(f"PRACTICE: would cancel {label(order)} #{order_id(order)}")
+            else:
+                say(f"PRACTICE: CANNOT cancel here (no exchange order id): {label(order)} "
+                    f"- broker order id {broker_id(order)}")
         for position, quantity in positions:
             say(f"PRACTICE: would send MARKET close: {base.describe(position, quantity)}")
         return 0
@@ -152,27 +179,34 @@ def close_all(broker, practice=False, say=print):
     if waiting:
         for order in waiting:  # one at a time; each takes one short request
             identifier = order_id(order)
+            if not identifier:
+                say(f"NOT CANCELLED: {label(order)} has no exchange order id (broker order id "
+                    f"{broker_id(order)}). CANCEL IT IN THE 5PAISA APP.")
+                continue
             try:
-                ok, message = broker.cancel(identifier) if identifier else (False, "no exchange order id")
+                ok, message = broker.cancel(identifier)
             except Exception as error:  # noqa: BLE001
                 ok, message = False, str(error)
-            say(f"Cancel {order.get('ScripName')} #{identifier}: {'requested' if ok else 'FAILED ' + message}")
-        codes_before = positions
+            say(f"Cancel {label(order)} #{identifier}: {'requested' if ok else 'FAILED ' + message}")
+        before = positions
         try:
-            positions = read_retry(broker)  # a stop may have filled while we were cancelling
+            positions = read_retry(broker)  # an order may have filled while we were cancelling
         except Exception as error:  # noqa: BLE001
             say(f"NOT CLOSED: could not re-read positions after cancelling ({error}).\n"
                 "!! Your stop orders may now be cancelled. CLOSE IN THE 5PAISA APP NOW.")
             return 0
         try:
-            left = related(pending_orders(broker.orders()), codes_before)
+            left = targets(broker.orders(), before + positions)
             if left:
-                warnings.append(f"{len(left)} order(s) on these contracts STILL PENDING. Cancel them in the "
-                                "app now: they could execute after the close and open a new position.")
+                warnings.append(f"{len(left)} order(s) STILL PENDING. Cancel them in the 5paisa app now: "
+                                "they could execute later and open a position.\n   "
+                                + "\n   ".join(label(order) for order in left))
+            else:
+                say("Checked: no pending F&O order is left.")
         except Exception as error:  # noqa: BLE001
             warnings.append(f"Could not confirm the cancellations ({error}). Check pending orders in the app.")
         if not positions:
-            say("Nothing left open (an order may have just filled).")
+            say("No open position. No closing order was sent.")
             for warning in warnings:
                 say(f"!! {warning}")
             return 0
@@ -208,8 +242,18 @@ class Watcher(threading.Thread):
     def __init__(self, broker):
         super().__init__(daemon=True)
         self.broker, self.positions, self.error, self.read_at = broker, None, "", 0.0
+        self.book, self.book_error = None, ""
+
+    def watch_orders(self):
+        while True:
+            try:
+                self.book, self.book_error = self.broker.orders(), ""
+            except Exception as error:  # noqa: BLE001
+                self.book, self.book_error = None, str(error)
+            time.sleep(BOOK_SECONDS)
 
     def run(self):
+        threading.Thread(target=self.watch_orders, daemon=True).start()
         while True:
             started = time.monotonic()
             try:
@@ -219,7 +263,7 @@ class Watcher(threading.Thread):
             time.sleep(max(0.0, POLL_SECONDS - (time.monotonic() - started)))
 
 
-def screen_text(positions, error, age):
+def screen_text(positions, error, age, book=None, book_error=""):
     """What the watcher shows (without the clock, so it is redrawn only when something changes)."""
     if positions is None:
         return f"Waiting for positions... {error}"
@@ -232,8 +276,19 @@ def screen_text(positions, error, age):
         profit = position.get("MTOM")
         extra = f" | LTP {position.get('LTP', '-')}" + (f" | MTM {profit}" if profit not in (None, "") else "")
         lines.append(base.describe(position, quantity) + extra)
-    if positions:
-        lines.append(f">>> {len(positions)} OPEN - press ANY key to close ALL at market <<<")
+    waiting = targets(book or [], positions)
+    for order in waiting:
+        note = "" if order_id(order) else "  (no exchange id: cancel it in the 5paisa app)"
+        lines.append(f"PENDING: {label(order)}{note}")
+    if book_error:
+        lines.append(f"!! Pending and AMO orders unknown: {book_error}")
+    elif book is None:
+        lines.append("Reading pending orders...")
+    elif not waiting:
+        lines.append("No pending F&O order.")
+    if positions or waiting:
+        lines.append(f">>> {len(positions)} OPEN, {len(waiting)} PENDING - press ANY key to cancel "
+                     "pending orders and close ALL at market <<<")
     return "\n".join(lines)
 
 
@@ -264,7 +319,7 @@ def run(broker, console, practice):
                 time.sleep(1.0)    # a held key must not fire again straight away
                 read_key(console)
         age = time.monotonic() - watcher.read_at
-        text = screen_text(watcher.positions, watcher.error, age)
+        text = screen_text(watcher.positions, watcher.error, age, watcher.book, watcher.book_error)
         if text != shown:
             shown = text
             print(f"\n[{datetime.now():%H:%M:%S}]\n{text}")

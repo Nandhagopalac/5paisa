@@ -28,6 +28,11 @@ def stop(code, status="Pending"):
             "OrderStatus": status}
 
 
+def amo(code, exchange_id):
+    return {"ScripCode": code, "ScripName": f"OPT{code}", "ExchType": "D", "ExchOrderID": exchange_id,
+            "BuySell": "B", "Qty": 65, "PendingQty": 0, "AfterHours": "Y", "OrderStatus": "AMO Placed"}
+
+
 class FakeBroker:
     def __init__(self, positions, book=(), after=None):
         self.now, self.book, self.after = list(positions), list(book), after
@@ -68,16 +73,42 @@ class CloseAllTests(unittest.TestCase):
         self.assertEqual((sent["2"]["OrderType"], sent["2"]["Qty"]), ("Buy", 130))
         self.assertEqual(len({o["RemoteOrderID"] for o in broker.sent}), 2)
 
-    def test_nothing_open_sends_and_cancels_nothing(self):
-        broker = FakeBroker([], [stop(1)])
+    def test_nothing_open_and_nothing_pending_does_nothing(self):
+        broker = FakeBroker([], [stop(1, "Fully Executed")])
         self.assertEqual(run(broker)[0], 0)
         self.assertEqual(broker.log, [])
 
-    def test_cancels_only_related_pending_orders_first(self):
-        broker = FakeBroker([position(1, 65)], [stop(1), stop(7), dict(stop(1, "Fully Executed"), ExchOrderID="555")])
+    def test_amo_is_cancelled_with_nothing_open(self):
+        broker = FakeBroker([], [amo(1, "123")])
+        count, text = run(broker)
+        self.assertEqual((count, broker.log, broker.book), (0, ["cancel"], []))
+        self.assertIn("no pending F&O order is left", text)
+
+    def test_amo_without_exchange_id_is_reported_not_guessed(self):
+        broker = FakeBroker([], [amo(1, "0")])
+        text = run(broker)[1]
+        self.assertEqual(broker.log, [])
+        self.assertIn("CANCEL IT IN THE 5PAISA APP", text)
+        self.assertIn("STILL PENDING", text)
+        self.assertNotIn("is left", text)
+        self.assertIn("cancel it in the 5paisa app", close_all.screen_text([], "", 0, [amo(1, "0")]))
+
+    def test_practice_shows_amo_and_changes_nothing(self):
+        broker = FakeBroker([], [amo(1, "0")])
+        self.assertIn("CANNOT cancel", run(broker, practice=True)[1])
+        self.assertEqual(broker.log, [])
+
+    def test_equity_order_without_position_is_left_alone(self):
+        broker = FakeBroker([], [dict(stop(3), ExchType="C")])
+        run(broker)
+        self.assertEqual(broker.log, [])
+
+    def test_cancels_pending_orders_first(self):
+        broker = FakeBroker([position(1, 65)], [stop(1), stop(7), dict(stop(1, "Fully Executed"), ExchOrderID="555"),
+                                             dict(stop(8), ExchType="C")])
         run(broker)
         self.assertEqual(broker.log, ["cancel", "place"])
-        self.assertEqual([o["ScripCode"] for o in broker.book], [7, 1])
+        self.assertEqual([o["ScripCode"] for o in broker.book], [7, 1, 8])
 
     def test_stop_filled_during_cancel_means_no_second_sell(self):
         broker = FakeBroker([position(1, 65)], [stop(1)], after=[])
