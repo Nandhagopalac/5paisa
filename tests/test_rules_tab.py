@@ -31,6 +31,15 @@ class FileTests(unittest.TestCase):
     def test_every_rule_is_on_the_screen(self):
         self.assertEqual(set(rules_tab.LABELS), set(asdict(config.Settings())))
 
+    def test_layout_shows_each_rule_once_and_flags_safety(self):
+        shown = [n for column in rules_tab.LAYOUT for _, rows in column for row in rows
+                 for n in (row if isinstance(row, tuple) else (row,))]
+        self.assertEqual(sorted(shown), sorted(rules_tab.LABELS))
+        strip = rules_tab.summary_html(asdict(config.Settings(confirm_order=False, market_hours_only=True, lots=2)))
+        self.assertIn('rules-chip off">Y-key confirm', strip)
+        self.assertIn('rules-chip on">Market-hours limit', strip)
+        self.assertIn("2 × 65 = 130", strip)
+
     def test_save_changes_only_that_value_and_keeps_a_backup(self):
         backup = rules_tab.save({"lots": 2}, TEXT, self.path, self.backups)
         self.assertEqual(self.path.read_text(), TEXT.replace("lots,1,", "lots,2,"))

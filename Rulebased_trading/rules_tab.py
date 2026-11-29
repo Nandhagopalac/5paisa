@@ -38,6 +38,46 @@ GROUPS = {
 LABELS = {name: label for items in GROUPS.values() for name, label in items}
 MAXIMUMS = {"top_stocks": 5, "breadth_up_min": 50}
 
+# screen layout: one list per card column, each entry is (card title, [rows]); a tuple row is side by side
+LAYOUT = [
+    [("🎯 Entry and strike", ["allow_ce", "allow_pe", "use_itm", ("itm_points", "itm_steps")])],
+    [("✅ Entry checks", ["buy_streak", "use_top_stocks", "top_stocks", "use_impact",
+                          "use_breadth", "breadth_up_min"])],
+    [("🧾 Order", [("lots", "lot_size"), "intraday"])],
+    [("🛡️ Safety limits", ["confirm_order", "market_hours_only", ("last_entry", "max_orders")])],
+]
+SHORT_LABELS = {"itm_points": "ITM points", "itm_steps": "ITM strikes", "lot_size": "Qty per lot",
+                "last_entry": "Stop at (HH:MM)", "max_orders": "Max orders"}
+
+STYLE = """
+<style>
+.st-key-rules_page { max-width: 1500px; }
+.st-key-rules_page [class*="st-key-rules_card"] {
+    background: #ffffff; border-radius: 10px; box-shadow: 0 1px 4px rgba(20,33,61,.08); }
+.st-key-rules_page [data-testid="stWidgetLabel"] p { color: #1e293b; font-size: .85rem; font-weight: 600; }
+.st-key-rules_page input { color: #0f172a; font-weight: 700; }
+.st-key-rules_page [data-testid="stVerticalBlock"] { gap: .55rem; }
+/* Streamlit 1.45 puts the key inside the bordered box: paint the outer box and keep the inner one plain */
+.st-key-rules_page [data-testid="stVerticalBlockBorderWrapper"]:has(> [class*="st-key-rules_card"]) {
+    background: #ffffff; border-radius: 10px; box-shadow: 0 1px 4px rgba(20,33,61,.08); }
+.st-key-rules_page [data-testid="stVerticalBlockBorderWrapper"] > [class*="st-key-rules_card"] {
+    background: transparent; box-shadow: none; }
+/* custom blocks must keep their own height, otherwise the next element overlaps them */
+.st-key-rules_page [data-testid="stMarkdownContainer"] { margin-bottom: 0 !important; }
+.st-key-rules_page .rules-card { margin-bottom: 2px; }
+.rules-head { font-size: 1.15rem; font-weight: 700; color: #14213d; }
+.rules-card { font-size: .95rem; font-weight: 700; color: #311698; border-bottom: 2px solid #e5e9f5;
+    padding-bottom: 4px; }
+.rules-strip { display: flex; flex-wrap: wrap; gap: 6px; }
+.rules-chip { border-radius: 8px; padding: 4px 12px; background: #14213d; color: #cbd5e1; font-size: .74rem; }
+.rules-chip b { display: block; color: #ffffff; font-size: .92rem; }
+.rules-chip.on { background: #065f46; color: #d1fae5; }
+.rules-chip.off { background: #b91c1c; color: #fee2e2; }
+.rules-note { border-left: 4px solid #d97706; background: #fffbeb; color: #78350f; border-radius: 6px;
+    padding: 6px 12px; font-size: .82rem; }
+</style>
+"""
+
 
 # ---------------- file handling (no Streamlit) ----------------
 def show(value):
@@ -108,6 +148,31 @@ def editing_allowed(headers, env=None):
 
 
 # ---------------- tab ----------------
+def summary_html(values):
+    """Status strip for the SAVED rules; safety settings that are off are shown in red."""
+    sides = " + ".join(n for n, key in (("CE", "allow_ce"), ("PE", "allow_pe")) if values[key]) or "None"
+    strike = ("ATM" if not values["use_itm"] else
+              f"{values['itm_points']} pts ITM" if values["itm_points"] else f"{values['itm_steps']} ITM")
+    chips = [("Entries", sides, ""), ("Strike", strike, ""),
+             ("Quantity per order", f"{values['lots']} × {values['lot_size']} = "
+                                    f"{values['lots'] * values['lot_size']}", ""),
+             ("Product", "Intraday" if values["intraday"] else "Delivery (NRML)", ""),
+             ("Max orders", values["max_orders"], "")]
+    for title, key in (("Y-key confirm (not arrow keys)", "confirm_order"),
+                       ("Market-hours limit", "market_hours_only")):
+        chips.append((title, "ON" if values[key] else "OFF", "on" if values[key] else "off"))
+    return '<div class="rules-strip">' + "".join(
+        f'<div class="rules-chip {kind}">{title}<b>{value}</b></div>' for title, value, kind in chips) + "</div>"
+
+
+def unused(name, values):
+    """True when another setting means this one has no effect."""
+    return ((name == "top_stocks" and not values["use_top_stocks"])
+            or (name == "breadth_up_min" and not values["use_breadth"])
+            or (name in ("itm_points", "itm_steps") and not values["use_itm"])
+            or (name == "itm_steps" and values.get("itm_points", 0) > 0))
+
+
 def _widget(name, label, value, help_text, disabled, key):
     if isinstance(value, bool):
         return st.toggle(label, value=value, help=help_text, disabled=disabled, key=key)
@@ -122,7 +187,12 @@ def _widget(name, label, value, help_text, disabled, key):
 
 
 def render_rules_tab(path=config.RULES_PATH):
-    st.subheader("Trading rules")
+    with st.container(key="rules_page"):
+        _render(path)
+
+
+def _render(path):
+    st.markdown(STYLE + '<div class="rules-head">Trading rules</div>', unsafe_allow_html=True)
     try:
         text = Path(path).read_text(encoding="utf-8")
         current = asdict(config.parse(text))
@@ -133,22 +203,35 @@ def render_rules_tab(path=config.RULES_PATH):
     if message:
         st.success(message)
     allowed, reason = editing_allowed(getattr(getattr(st, "context", None), "headers", None))
+    st.markdown(summary_html(current), unsafe_allow_html=True)
     if allowed:
-        st.warning("A saved change applies at once, including to a running live trader. With confirmation "
-                   "off, it can place a real order immediately. Stop the trader before changing rules.")
+        st.markdown('<div class="rules-note"><b>Saved changes apply at once.</b> Stop the live trader before '
+                    'changing rules. With confirmation off, a change can lead to a real order immediately.</div>',
+                    unsafe_allow_html=True)
     else:
         st.info(f"View only: {reason}.")
     help_texts = descriptions(text)
     # widgets are rebuilt from the file whenever the file or the lock state changes
     version = f"{abs(hash((text, allowed)))}_{st.session_state.get('rules_reset', 0)}"
     new = {}
-    columns = st.columns(3)
-    for index, (group, items) in enumerate(GROUPS.items()):
-        with columns[index % 3], st.container(border=True):
-            st.markdown(f"**{group}**")
-            for name, label in items:
-                new[name] = _widget(name, label, current[name], help_texts.get(name), not allowed,
-                                    f"rule_{name}_{version}")
+
+    def draw(name):
+        values = {**current, **new}
+        new[name] = _widget(name, SHORT_LABELS.get(name, LABELS[name]), current[name], help_texts.get(name),
+                            not allowed or unused(name, values), f"rule_{name}_{version}")
+
+    for index, (column, cards) in enumerate(zip(st.columns(len(LAYOUT)), LAYOUT)):
+        with column:
+            for title, rows in cards:
+                with st.container(border=True, key=f"rules_card_{index}"):
+                    st.markdown(f'<div class="rules-card">{title}</div>', unsafe_allow_html=True)
+                    for row in rows:
+                        if isinstance(row, tuple):
+                            for cell, name in zip(st.columns(len(row)), row):
+                                with cell:
+                                    draw(name)
+                        else:
+                            draw(row)
     changes = changed_values(current, new)
     if not allowed or not changes:
         if allowed:
