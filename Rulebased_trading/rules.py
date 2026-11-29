@@ -67,12 +67,12 @@ def itm_strike(spot, side, step=STRIKE_STEP, steps=ITM_STEPS):
 def evaluate(side, rows, snapshot, now_seconds, settings=None):
     """All rule checks for one side. The entry is allowed only when every check is ok.
 
-    A rule unticked in entry_rules.md is shown as 'skipped' and counts as passed (next step)."""
+    A rule unticked in entry_rules.csv is shown as 'skipped' and counts as passed (next step)."""
     cfg = settings or Settings()
     sign = 1 if side == "CE" else -1
     allowed = cfg.allow_ce if side == "CE" else cfg.allow_pe
     run = streak(rows, side, now_seconds)
-    checks = [Check(f"{side} entries switched on", allowed, "on" if allowed else "OFF in entry_rules.md")]
+    checks = [Check(f"{side} entries switched on", allowed, "on" if allowed else "OFF in entry_rules.csv")]
     if cfg.buy_streak == 0:
         checks.append(Check("BUY signal", True, "skipped (buy_streak = 0)"))
     else:

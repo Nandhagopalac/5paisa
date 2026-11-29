@@ -112,7 +112,7 @@ def show(checks):
 
 
 def load_current_settings(last_error):
-    """(settings or None, error text). A broken entry_rules.md pauses trading instead of guessing."""
+    """(settings or None, error text). A broken entry_rules.csv pauses trading instead of guessing."""
     try:
         return config.load_settings(), ""
     except (ValueError, OSError) as error:
@@ -135,7 +135,7 @@ def run(args):
     mode = "LIVE (real orders)" if args.live else "PAPER (nothing is sent)"
     cfg, error = load_current_settings("")
     print(f"Rule-based trader · {mode}" + (f" · {describe(cfg, expiry)}" if cfg else ""))
-    print("Rules come from Rulebased_trading/entry_rules.md (re-read every second). "
+    print("Rules come from Rulebased_trading/entry_rules.csv (re-read every second). "
           "Needs the dashboard running. Ctrl+C to stop.\n")
     armed = {"CE": True, "PE": True}
     placed = 0
@@ -245,7 +245,7 @@ def handle_entry(args, cfg, contracts, expiry, side, signal_rows, moment, day, s
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Rule-based NIFTY option entries (asks before each order). Rules: entry_rules.md")
+        description="Rule-based NIFTY option entries (asks before each order). Rules: entry_rules.csv")
     parser.add_argument("--live", action="store_true", help="send real orders (default is paper mode)")
     parser.add_argument("--expiry", type=lambda text: datetime.strptime(text, "%Y-%m-%d").date(),
                         help="YYYY-MM-DD (default: nearest expiry)")

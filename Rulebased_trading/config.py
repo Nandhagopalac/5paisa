@@ -1,11 +1,13 @@
-"""Reads Rulebased_trading/entry_rules.md: ticked boxes switch rules on, 'name = value' lines set numbers."""
-import re
+"""Reads Rulebased_trading/entry_rules.csv (rule, value, what it does) - open it in Excel or Notepad.
+
+yes/no switches a rule on or off; numbers are plain numbers. A switched-off rule is skipped."""
+import csv
+import io
 from dataclasses import dataclass
 from pathlib import Path
 
-RULES_PATH = Path(__file__).with_name("entry_rules.md")
-_TICK = re.compile(r"^\s*[-*]\s*\[( |x|X)\]\s*([a-z_0-9]+)\s*:", re.M)
-_VALUE = re.compile(r"^\s*([a-z_0-9]+)\s*=\s*(\S+)\s*$", re.M)
+RULES_PATH = Path(__file__).with_name("entry_rules.csv")
+NAME = "entry_rules.csv"
 
 
 @dataclass(frozen=True)
@@ -30,30 +32,43 @@ class Settings:
 _BOOLS = {"allow_ce", "allow_pe", "use_top_stocks", "use_impact", "use_breadth", "use_itm", "intraday"}
 _INTS = {"buy_streak": 0, "top_stocks": 1, "breadth_up_min": 0, "itm_steps": 1, "lots": 1, "lot_size": 1,
          "max_orders": 1}
+_YES = {"yes", "y", "true", "1", "on"}
+_NO = {"no", "n", "false", "0", "off"}
 
 
 def parse(text):
     """Settings from the file text. A wrong line raises ValueError instead of silently using a default."""
     values = {}
-    for mark, name in _TICK.findall(text):
-        if name not in _BOOLS:
-            raise ValueError(f"entry_rules.md: unknown rule '{name}'")
-        values[name] = mark.lower() == "x"
-    for name, raw in _VALUE.findall(text):
-        if name in _INTS:
+    for number, row in enumerate(csv.reader(io.StringIO(text.lstrip("﻿"))), start=1):
+        cells = [cell.strip() for cell in row]
+        if not any(cells) or cells[0].lower() == "rule":
+            continue
+        name, raw = cells[0].lower(), (cells[1] if len(cells) > 1 else "")
+        where = f"{NAME} line {number}"
+        if name in _BOOLS:
+            if raw.lower() in _YES:
+                values[name] = True
+            elif raw.lower() in _NO:
+                values[name] = False
+            else:
+                raise ValueError(f"{where}: {name} must be yes or no, got '{raw}'")
+        elif name in _INTS:
             try:
-                number = int(raw)
+                value = int(float(raw))
             except ValueError:
-                raise ValueError(f"entry_rules.md: {name} must be a whole number, got '{raw}'") from None
-            if number < _INTS[name]:
-                raise ValueError(f"entry_rules.md: {name} must be at least {_INTS[name]}, got {number}")
-            values[name] = number
+                raise ValueError(f"{where}: {name} must be a whole number, got '{raw}'") from None
+            if value < _INTS[name]:
+                raise ValueError(f"{where}: {name} must be at least {_INTS[name]}, got {value}")
+            values[name] = value
         elif name == "last_entry":
-            if not re.fullmatch(r"([01]?\d|2[0-3]):[0-5]\d", raw):
-                raise ValueError(f"entry_rules.md: last_entry must look like 15:15, got '{raw}'")
-            values[name] = raw
+            try:
+                hour, minute = (int(part) for part in raw.split(":")[:2])
+                assert 0 <= hour <= 23 and 0 <= minute <= 59 and ":" in raw
+            except (ValueError, AssertionError):
+                raise ValueError(f"{where}: last_entry must look like 15:15, got '{raw}'") from None
+            values[name] = f"{hour:02d}:{minute:02d}"
         else:
-            raise ValueError(f"entry_rules.md: unknown setting '{name}'")
+            raise ValueError(f"{where}: unknown rule '{name}'")
     return Settings(**values)
 
 
