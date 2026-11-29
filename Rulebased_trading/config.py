@@ -19,6 +19,7 @@ class Settings:
     use_breadth: bool = True
     use_itm: bool = True
     intraday: bool = False
+    market_hours_only: bool = True
     buy_streak: int = 3
     top_stocks: int = 3
     breadth_up_min: int = 15
@@ -29,7 +30,7 @@ class Settings:
     max_orders: int = 3
 
 
-_BOOLS = {"allow_ce", "allow_pe", "use_top_stocks", "use_impact", "use_breadth", "use_itm", "intraday"}
+_BOOLS = {"allow_ce", "allow_pe", "use_top_stocks", "use_impact", "use_breadth", "use_itm", "intraday", "market_hours_only"}
 _INTS = {"buy_streak": 0, "top_stocks": 1, "breadth_up_min": 0, "itm_steps": 1, "lots": 1, "lot_size": 1,
          "max_orders": 1}
 _YES = {"yes", "y", "true", "1", "on"}

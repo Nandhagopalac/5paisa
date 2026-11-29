@@ -12,5 +12,6 @@ itm_steps,1,how many strikes in the money
 lots,1,number of lots
 lot_size,65,quantity in one lot
 intraday,no,yes = intraday order / no = delivery (NRML)
-last_entry,15:15,no new real orders from this time
+market_hours_only,yes,yes = real orders only 09:15 to last_entry on weekdays / no = no time limit (for testing: the exchange itself rejects orders when the market is closed)
+last_entry,15:15,no new real orders from this time (used when market_hours_only is yes)
 max_orders,1,stop after this many real orders in a day

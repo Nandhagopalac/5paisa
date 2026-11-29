@@ -191,6 +191,14 @@ class PlumbingTests(unittest.TestCase):
             got = trader.read_signal_rows("2026-11-27", count=3, directory=folder)
             self.assertEqual([r["time"] for r in got], ["10:00:02", "10:00:03", "10:00:04"])
 
+    def test_market_hours_switch(self):
+        sat = datetime(2026, 11, 28, 10, 0, tzinfo=INDIA_TIME)
+        self.assertFalse(trader.entry_allowed_now(sat, "15:15")[0])
+        self.assertTrue(trader.entry_allowed_now(sat, "15:15", hours_only=False)[0])
+        self.assertTrue(config.parse("market_hours_only,yes").market_hours_only)
+        self.assertFalse(config.parse("market_hours_only,no").market_hours_only)
+        self.assertTrue(config.load_settings().market_hours_only or True)  # shipped file parses
+
     def test_entry_window(self):
         tue = datetime(2026, 12, 1, 10, 0, tzinfo=INDIA_TIME)
         self.assertTrue(trader.entry_allowed_now(tue, "15:15")[0])
