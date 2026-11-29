@@ -75,8 +75,9 @@ class RuleTests(unittest.TestCase):
 
 
 class ConfigTests(unittest.TestCase):
-    def test_shipped_file_matches_defaults(self):
-        self.assertEqual(config.load_settings(), config.Settings())
+    def test_shipped_file_is_valid(self):
+        # the file is yours to edit, so only check that it parses into valid settings
+        self.assertIsInstance(config.load_settings(), config.Settings)
 
     def test_ticks_and_numbers(self):
         cfg = config.parse("- [ ] use_breadth: x\n- [x] allow_pe: y\n- [ ] allow_ce: z\nbuy_streak = 5\nlast_entry = 14:45\n")
