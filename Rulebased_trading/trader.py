@@ -72,8 +72,10 @@ def order_command(scrip_code, intraday=False, live=False, qty=rules.LOT_SIZE * r
     return command
 
 
-def entry_allowed_now(moment, last_entry):
-    """Market hours and the 'no new entries after' time (HH:MM)."""
+def entry_allowed_now(moment, last_entry, hours_only=True):
+    """Market hours and the 'no new entries after' time (HH:MM). Always allowed if hours_only is False."""
+    if not hours_only:
+        return True, ""
     if not core.in_market_hours(moment):
         return False, "market closed"
     hour, minute = (int(part) for part in last_entry.split(":"))
@@ -130,7 +132,8 @@ def load_current_settings(last_error):
 
 def describe(cfg, expiry):
     return (f"expiry {expiry:%d %b %Y} · {cfg.lots} lot = {cfg.lots * cfg.lot_size} qty · market order · "
-            f"{'ITM' if cfg.use_itm else 'ATM'} strike · max {cfg.max_orders} orders/day · last entry {cfg.last_entry}")
+            f"{'ITM' if cfg.use_itm else 'ATM'} strike · max {cfg.max_orders} orders/day · "
+            + (f"last entry {cfg.last_entry}" if cfg.market_hours_only else "NO time limit (market_hours_only = no)"))
 
 
 def run(args):
@@ -178,7 +181,7 @@ def run(args):
             else:
                 spot = None if args.live else latest_logged_spot()
             if side is not None and spot is None:
-                if args.live and not entry_allowed_now(moment, cfg.last_entry)[0]:
+                if args.live and not entry_allowed_now(moment, cfg.last_entry, cfg.market_hours_only)[0]:
                     status(f"{moment:%H:%M:%S}  market closed - real orders only on weekdays 09:15 to {cfg.last_entry}")
                 else:
                     status(f"{moment:%H:%M:%S}  no fresh NIFTY spot from the dashboard yet "
@@ -188,7 +191,7 @@ def run(args):
         else:
             side = rules.candidate_side(signal_rows, seconds, cfg.buy_streak)
         if args.live:
-            allowed, why = entry_allowed_now(moment, cfg.last_entry)
+            allowed, why = entry_allowed_now(moment, cfg.last_entry, cfg.market_hours_only)
         else:
             allowed, why = True, ""   # paper mode ignores market hours so you can rehearse any time
         if side is None:
@@ -248,7 +251,7 @@ def handle_entry(args, cfg, contracts, expiry, side, signal_rows, moment, day, s
     snapshot, _ = read_snapshot()
     still = fresh is not None and all(
         c.ok for c in rules.evaluate(side, rows, snapshot, rules.now_seconds(now), fresh))
-    hours_ok = entry_allowed_now(now, fresh.last_entry)[0] if args.live else True
+    hours_ok = entry_allowed_now(now, fresh.last_entry, fresh.market_hours_only)[0] if args.live else True
     if not still or not hours_ok or (fresh.lots, fresh.lot_size) != (cfg.lots, cfg.lot_size):
         print("   Rules no longer hold - order NOT sent.")
         log_trade([f"{now:%H:%M:%S}", side, strike, code, qty, mode, "cancelled: rules changed"], day)
