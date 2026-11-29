@@ -17,7 +17,8 @@ Each save keeps the previous file in data/history/rules_backup.
 
 ### Arrow-key trading
 
-Double-click `start_paper_trading.cmd` (sends nothing) or `start_live_trading.cmd` (**real orders**).
+Double-click `start_paper_trading.cmd` (sends nothing) or `start_live_arrow.cmd` (**real orders**).
+`start_live_trading.cmd` opens three tabs: dashboard, **real-order** arrow trader, and close-all in **practice** mode.
 Start the dashboard first. When the status says READY, **one press of any arrow key** sends a market BUY.
 Your rules pick CE or PE and are checked again at the key press. `confirm_order` is not used here.
 Holding the key does not repeat; presses made while not ready are not remembered. `max_orders` counts
