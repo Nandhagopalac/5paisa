@@ -1,7 +1,7 @@
 rule,value,what it does
 allow_ce,yes,yes = CALL (CE) entries allowed
 allow_pe,yes,yes = PUT (PE) entries allowed
-buy_streak,0,BUY signals in a row needed (0 = skip the signal and place one entry per run)
+buy_streak,3,BUY signals in a row needed (0 = skip the signal and place one entry per run)
 use_top_stocks,yes,yes = top stocks of TOP 5 NOW must agree (CE positive / PE negative)
 top_stocks,3,how many of the top 5 must agree
 use_impact,yes,yes = Top-5 impact must agree (CE above 0 / PE below 0)
@@ -10,10 +10,10 @@ breadth_up_min,15,advancing-stocks number used by the breadth rule
 use_itm,yes,yes = in-the-money strike / no = at-the-money strike
 itm_points,200,points in the money from the spot (CE = spot minus this / PE = spot plus this / nearest strike) - 0 = use itm_steps instead
 itm_steps,1,used only when itm_points is 0: how many strikes in the money
-lots,1,number of lots
+lots,2,number of lots
 lot_size,65,quantity in one lot
 intraday,no,yes = intraday order / no = delivery (NRML)
 market_hours_only,no,yes = real orders only 09:15 to last_entry on weekdays / no = no time limit (for testing: the exchange itself rejects orders when the market is closed)
 confirm_order,no,yes = ask for the Y key before each order / no = place the order immediately with no question
 last_entry,15:15,no new real orders from this time (used when market_hours_only is yes)
-max_orders,1,stop after this many real orders in a day
+max_orders,2,stop after this many real orders in a day
