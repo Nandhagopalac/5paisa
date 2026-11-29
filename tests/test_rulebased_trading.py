@@ -138,6 +138,10 @@ class NoSignalModeTests(unittest.TestCase):
         self.assertTrue(all(c.ok for c in checks))
         self.assertIn("skipped", checks[1].detail)
 
+    def test_confirm_order_switch(self):
+        self.assertTrue(config.parse("buy_streak,1").confirm_order)
+        self.assertFalse(config.parse("confirm_order,no").confirm_order)
+
     def test_market_side(self):
         self.assertEqual(rules.market_side(snap(net=0.1)), "CE")
         self.assertEqual(rules.market_side(snap(net=-0.1)), "PE")

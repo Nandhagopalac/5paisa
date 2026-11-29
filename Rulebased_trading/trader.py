@@ -157,6 +157,7 @@ def load_current_settings(last_error):
 def describe(cfg, expiry):
     return (f"expiry {expiry:%d %b %Y} · {cfg.lots} lot = {cfg.lots * cfg.lot_size} qty · market order · "
             f"{(str(cfg.itm_points) + ' pts ITM' if cfg.itm_points else 'ITM') if cfg.use_itm else 'ATM'} strike · max {cfg.max_orders} orders/day · "
+            + ("asks Y before each order · " if cfg.confirm_order else "NO confirmation key (confirm_order = no) · ")
             + (f"last entry {cfg.last_entry}" if cfg.market_hours_only else "NO time limit (market_hours_only = no)"))
 
 
@@ -269,7 +270,9 @@ def handle_entry(args, cfg, contracts, expiry, side, signal_rows, moment, day, s
           f"expiry {expiry:%d %b %Y} · scrip {code} · "
           f"{cfg.lots} lot ({qty}) · MARKET · {'intraday' if cfg.intraday else 'delivery/NRML'} · "
           f"NIFTY {spot:,.2f} · {mode}")
-    if not press_key("   Press  Y  to place this market order, any other key to skip: "):
+    if not cfg.confirm_order:
+        print("   confirm_order = no -> placing the order now, no keypress asked.")
+    elif not press_key("   Press  Y  to place this market order, any other key to skip: "):
         print("   Skipped. Nothing sent.")
         log_trade(dict(record, time=f"{moment:%H:%M:%S}", result="skipped"))
         return 0
