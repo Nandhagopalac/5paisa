@@ -132,6 +132,9 @@ def run(args):
     expiry = args.expiry or (expiries[0] if expiries else None)
     if expiry is None:
         raise RuntimeError("No upcoming NIFTY expiry in scrip_master.csv.")
+    if args.test:
+        run_test(args, contracts, expiry)
+        return
     mode = "LIVE (real orders)" if args.live else "PAPER (nothing is sent)"
     cfg, error = load_current_settings("")
     print(f"Rule-based trader · {mode}" + (f" · {describe(cfg, expiry)}" if cfg else ""))
@@ -183,12 +186,51 @@ def run(args):
         time.sleep(1)
 
 
-def handle_entry(args, cfg, contracts, expiry, side, signal_rows, moment, day):
+def latest_logged_spot(directory=HISTORY_DIR):
+    """Spot from the newest second-by-second signal log (any day), or None."""
+    files = sorted(Path(directory).glob(SIGNAL_LOG.format(day="*")))
+    for path in reversed(files):
+        rows = read_signal_rows(path.stem.rsplit("_", 1)[1], count=1, directory=directory)
+        if rows:
+            return float(rows[-1]["spot"])
+    return None
+
+
+def run_test(args, contracts, expiry):
+    """One paper walk-through for testing outside market hours: pretends the BUY streak just happened.
+
+    Market hours and the BUY streak are skipped. The other rules are still shown, from the dashboard's
+    live snapshot; they do not stop the test. The order is only ever previewed (never sent)."""
+    cfg, _ = load_current_settings("")
+    if cfg is None:
+        return
+    spot = args.spot or latest_logged_spot()
+    if spot is None:
+        raise RuntimeError("No spot price available: add  --spot 25600  (any recent NIFTY level).")
+    moment = datetime.now(core.INDIA_TIME)
+    seconds = rules.now_seconds(moment)
+    side = args.test_side
+    key = "ce_signal" if side == "CE" else "pe_signal"
+    rows = [{"time": f"{(seconds - back) // 3600:02d}:{(seconds - back) % 3600 // 60:02d}:{(seconds - back) % 60:02d}",
+             "spot": str(spot), "ce_signal": "NO BUY", "pe_signal": "NO BUY", key: "BUY"}
+            for back in range(cfg.buy_streak - 1, -1, -1)]
+    snapshot, _ = read_snapshot(max_age=1e9)
+    print(f"TEST MODE (paper only): pretending {cfg.buy_streak} BUY in a row on the {side} signal, "
+          f"NIFTY {spot:,.2f}. Market hours are ignored.")
+    checks = rules.evaluate(side, rows, snapshot, seconds, cfg)
+    show(checks)
+    if not all(c.ok for c in checks):
+        print("   (some rules above are not met - in a real run that would block the order; "
+              "the test continues anyway)")
+    handle_entry(args, cfg, contracts, expiry, side, rows, moment, moment.date().isoformat(), test=True)
+
+
+def handle_entry(args, cfg, contracts, expiry, side, signal_rows, moment, day, test=False):
     """Show the order, wait for the keypress, re-check the rules, then send. Returns 1 if sent."""
     spot = float(signal_rows[-1]["spot"])
     strike, code = pick_contract(contracts, expiry, side, spot, cfg)
     qty = cfg.lots * cfg.lot_size
-    mode = "LIVE" if args.live else "PAPER"
+    mode = "TEST" if test else ("LIVE" if args.live else "PAPER")
     print(f"\n   ORDER  BUY {side} {strike} · expiry {expiry:%d %b %Y} · scrip {code} · "
           f"{cfg.lots} lot ({qty}) · MARKET · {'intraday' if cfg.intraday else 'delivery/NRML'} · "
           f"NIFTY {spot:,.2f} · {mode}")
@@ -198,6 +240,11 @@ def handle_entry(args, cfg, contracts, expiry, side, signal_rows, moment, day):
         return 0
     # the market (or your rules file) changed while you decided: everything must still hold right now
     now = datetime.now(core.INDIA_TIME)
+    if test:
+        result = subprocess.run(order_command(code, cfg.intraday, False, qty),
+                                env=dict(os.environ, FP_CONFIG=str(PROJECT_ROOT / "config.ini")), cwd=str(PROJECT_ROOT))
+        log_trade([f"{now:%H:%M:%S}", side, strike, code, qty, "TEST", "dry run"], day)
+        return 0
     fresh, _ = load_current_settings("")
     rows = read_signal_rows(day)
     snapshot, _ = read_snapshot()
@@ -220,7 +267,13 @@ def main():
     parser.add_argument("--live", action="store_true", help="send real orders (default is paper mode)")
     parser.add_argument("--expiry", type=lambda text: datetime.strptime(text, "%Y-%m-%d").date(),
                         help="YYYY-MM-DD (default: nearest expiry)")
+    parser.add_argument("--test", action="store_true",
+                        help="paper walk-through now, ignoring market hours and the BUY streak (never sends)")
+    parser.add_argument("--test-side", choices=("CE", "PE"), default="CE", help="side to pretend (with --test)")
+    parser.add_argument("--spot", type=float, help="NIFTY level to use with --test (default: last logged spot)")
     args = parser.parse_args()
+    if args.test and args.live:
+        parser.error("--test never sends orders; remove --live")
     try:
         run(args)
     except KeyboardInterrupt:
