@@ -118,6 +118,49 @@ class ConfigTests(unittest.TestCase):
                                               config.Settings(use_itm=False))[0], 25350)      # ATM
 
 
+class NoSignalModeTests(unittest.TestCase):
+    def test_zero_streak_skips_the_signal(self):
+        cfg = config.parse("buy_streak = 0")
+        self.assertEqual(cfg.buy_streak, 0)
+        checks = rules.evaluate("CE", [], snap(), 36000, cfg)          # no signal rows at all
+        self.assertTrue(all(c.ok for c in checks))
+        self.assertIn("skipped", checks[1].detail)
+
+    def test_market_side(self):
+        self.assertEqual(rules.market_side(snap(net=0.1)), "CE")
+        self.assertEqual(rules.market_side(snap(net=-0.1)), "PE")
+        self.assertEqual(rules.market_side(snap(net=0, up=20)), "CE")
+        self.assertEqual(rules.market_side(snap(net=0, up=10)), "PE")
+        self.assertIsNone(rules.market_side(None))
+
+    def test_trader_places_one_paper_entry_with_zero_streak(self):
+        import types
+        calls = []
+        saved = (trader.subprocess.run, trader.press_key, trader.log_trade, trader.load_current_settings,
+                 trader.read_snapshot, trader.read_signal_rows, trader.time.sleep,
+                 trader.latest_logged_spot, trader.core.load_contracts)
+        try:
+            trader.subprocess.run = lambda cmd, **kw: (calls.append(cmd), types.SimpleNamespace(returncode=0))[1]
+            trader.press_key = lambda prompt: True
+            trader.log_trade = lambda *a, **k: None
+            cfg = config.parse("buy_streak = 0")
+            trader.load_current_settings = lambda e: (cfg, "")
+            trader.read_signal_rows = lambda day, **k: []
+            trader.read_snapshot = lambda *a, **k: (snap(net=-0.2, up=10, pcts=(-1, -1, -1, 0, 0)), 0)
+            trader.latest_logged_spot = lambda *a, **k: 25607.0
+            trader.time.sleep = lambda s: None
+            args = types.SimpleNamespace(live=False, expiry=None)
+            trader.core.load_contracts = lambda: __import__("tests.test_synthetic_future", fromlist=["x"]).make_contracts()
+            trader.run(args)
+        finally:
+            (trader.subprocess.run, trader.press_key, trader.log_trade, trader.load_current_settings,
+             trader.read_snapshot, trader.read_signal_rows, trader.time.sleep,
+             trader.latest_logged_spot, trader.core.load_contracts) = saved
+        self.assertEqual(len(calls), 1)
+        self.assertNotIn("--confirm", calls[0])                  # paper = dry run
+        self.assertEqual(calls[0][calls[0].index("--scripcode") + 1], "256502")  # PE 25650, first ITM above 25607
+
+
 class PlumbingTests(unittest.TestCase):
     def test_snapshot_age(self):
         with tempfile.TemporaryDirectory() as folder:

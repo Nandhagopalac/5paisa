@@ -72,8 +72,12 @@ def evaluate(side, rows, snapshot, now_seconds, settings=None):
     sign = 1 if side == "CE" else -1
     allowed = cfg.allow_ce if side == "CE" else cfg.allow_pe
     run = streak(rows, side, now_seconds)
-    checks = [Check(f"{side} entries switched on", allowed, "on" if allowed else "OFF in entry_rules.md"),
-              Check(f"{cfg.buy_streak} BUY in a row ({side} signal)", run >= cfg.buy_streak, f"{run} in a row")]
+    checks = [Check(f"{side} entries switched on", allowed, "on" if allowed else "OFF in entry_rules.md")]
+    if cfg.buy_streak == 0:
+        checks.append(Check("BUY signal", True, "skipped (buy_streak = 0)"))
+    else:
+        checks.append(Check(f"{cfg.buy_streak} BUY in a row ({side} signal)", run >= cfg.buy_streak,
+                            f"{run} in a row"))
     needs_data = cfg.use_top_stocks or cfg.use_impact or cfg.use_breadth
     if snapshot is None and needs_data:
         checks.append(Check("Live dashboard data (< 5 s old)", False, "no fresh data - is the dashboard running?"))
@@ -100,6 +104,17 @@ def evaluate(side, rows, snapshot, now_seconds, settings=None):
     else:
         checks.append(Check("Market breadth", True, "skipped (unticked)"))
     return checks
+
+
+def market_side(snapshot, breadth_up_min=BREADTH_UP_MIN):
+    """Direction when the BUY signal is skipped (buy_streak = 0): Top-5 impact decides
+    (positive -> CE, negative -> PE); if it is exactly 0, market breadth decides."""
+    if not snapshot:
+        return None
+    net = float(snapshot.get("net_impact", 0.0))
+    if net != 0:
+        return "CE" if net > 0 else "PE"
+    return "CE" if int(snapshot.get("gainers", 0)) > breadth_up_min else "PE"
 
 
 def candidate_side(rows, now_seconds, need=BUY_STREAK):
