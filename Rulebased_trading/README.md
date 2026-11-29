@@ -7,13 +7,13 @@ Run the dashboard first (it writes the BUY signals and the market snapshot), the
 
 Turn rules on/off and change the numbers in `entry_rules.csv` (yes/no and numbers; a saved change applies at once).
 
-You can also use the dashboard's **Trading Rules** tab. It is view-only unless you unlock it before
-starting the dashboard, and open it as http://localhost:8501 on the same PC:
+You can also use the dashboard's **Trading Rules** tab. Editing works when the dashboard is opened as
+http://localhost:8501 on the same PC (including via `Streaming\start_dashboard.cmd`). Other addresses are
+view-only. Before sharing the dashboard (for example with `hostinger preview`), lock editing and restart it:
 
-    $env:RULES_EDIT = "1"
+    $env:RULES_EDIT = "0"
 
-Lock it again with `Remove-Item Env:RULES_EDIT` and restart the dashboard. Do not share the dashboard
-while editing is unlocked. Each save keeps the previous file in data/history/rules_backup.
+Each save keeps the previous file in data/history/rules_backup.
 
 Rules (rules.py): CE entry needs 3 BUY in a row on the CE signal, top 3 of TOP 5 NOW positive,
 Top-5 impact > 0 and advancing stocks > 15. PE entry is the mirror (3 BUY on PE, top 3 negative,

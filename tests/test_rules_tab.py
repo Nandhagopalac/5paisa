@@ -51,9 +51,9 @@ class FileTests(unittest.TestCase):
         self.assertEqual(self.path.read_text(), TEXT)
 
     def test_editing_lock(self):
-        on = {"RULES_EDIT": "1"}
-        self.assertTrue(rules_tab.editing_allowed(LOCAL, on)[0])
-        self.assertFalse(rules_tab.editing_allowed(LOCAL, {})[0])
+        on = {}
+        self.assertTrue(rules_tab.editing_allowed(LOCAL, on)[0])           # editable by default
+        self.assertFalse(rules_tab.editing_allowed(LOCAL, {"RULES_EDIT": "0"})[0])
         self.assertFalse(rules_tab.editing_allowed({"Host": "x.hostingerpreview.com"}, on)[0])
         self.assertFalse(rules_tab.editing_allowed({**LOCAL, "X-Forwarded-For": "1.2.3.4"}, on)[0])
         self.assertFalse(rules_tab.editing_allowed(None, on)[0])

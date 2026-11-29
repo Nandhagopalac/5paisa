@@ -1,7 +1,8 @@
 """Streamlit tab to view and edit entry_rules.csv.
 
 The trader re-reads that file continuously, so a saved change applies at once. Therefore:
-  * the tab is view-only unless the dashboard was started with RULES_EDIT=1 AND is opened as localhost
+  * editing works when the dashboard is opened as localhost; other addresses and forwarded visits are
+    view-only (set RULES_EDIT=0 before starting to make it view-only everywhere)
   * nothing is written until the old -> new values are reviewed, confirmed and saved
   * the new text is checked with the trader's own parser and replaces the file in one step
 """
@@ -93,10 +94,10 @@ def save(changes, original_text, path=config.RULES_PATH, backup_dir=BACKUP_DIR):
 
 
 def editing_allowed(headers, env=None):
-    """(allowed, reason). Needs the opt-in flag and a direct localhost visit."""
+    """(allowed, reason). On by default for a direct localhost visit; RULES_EDIT=0 locks it."""
     env = os.environ if env is None else env
-    if env.get(EDIT_FLAG) != "1":
-        return False, f"editing is locked ({EDIT_FLAG} is not set to 1)"
+    if env.get(EDIT_FLAG) == "0":
+        return False, f"editing is locked ({EDIT_FLAG} is set to 0)"
     lower = {str(k).lower(): str(v) for k, v in (headers or {}).items()}
     host = lower.get("host", "").rsplit(":", 1)[0]
     if host not in ("localhost", "127.0.0.1"):
