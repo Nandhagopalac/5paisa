@@ -16,4 +16,4 @@ intraday,no,yes = intraday order / no = delivery (NRML)
 market_hours_only,no,yes = real orders only 09:15 to last_entry on weekdays / no = no time limit (for testing: the exchange itself rejects orders when the market is closed)
 confirm_order,no,yes = ask for the Y key before each order / no = place the order immediately with no question
 last_entry,15:15,no new real orders from this time (used when market_hours_only is yes)
-max_orders,3,stop after this many real orders in a day
+max_orders,2,stop after this many real orders in a day
