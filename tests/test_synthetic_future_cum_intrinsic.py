@@ -11,6 +11,21 @@ def at(h, m, s, day=27):
     return datetime(2026, 11, day, h, m, s, tzinfo=INDIA_TIME)
 
 
+def setUpModule():
+    """Tests use the default signal settings, never the values saved in your entry_rules.csv."""
+    global _saved_rules, _rules_folder
+    _rules_folder = tempfile.TemporaryDirectory()
+    _saved_rules = ci.RULES_PATH
+    ci.RULES_PATH = Path(_rules_folder.name) / "rules.csv"
+    ci.RULES_PATH.write_text("rule,value\n")
+    ci.refresh_settings()
+
+
+def tearDownModule():
+    ci.RULES_PATH = _saved_rules
+    _rules_folder.cleanup()
+
+
 class CumTests(unittest.TestCase):
     def setUp(self):
         ci._state.clear()

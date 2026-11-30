@@ -5,6 +5,7 @@ intrinsic / extrinsic split for the monitored strike.
 History part: one reading every 5 minutes from 09:15 to 15:30 (see synthetic_future.py).
 Charts are inline SVG (no altair dependency).
 """
+import csv
 import html
 from datetime import datetime
 
@@ -19,7 +20,7 @@ from Option_chain.synthetic_future import (
     load_history, record_reading, append_tick, load_ticks, last_tick_tokens, take_reading, upcoming_expiries, in_market_hours,
 )
 from Option_chain import synthetic_future as _core
-from Option_chain.synthetic_future_cum_intrinsic import render_cum_intrinsic
+from Option_chain.synthetic_future_cum_intrinsic import log_path, render_cum_intrinsic
 
 LIVE_REFRESH_SECONDS = 1
 # split screen / narrow window: drop the long "how it is calculated" column so the table fits
@@ -82,17 +83,16 @@ def _calc_table(rows, max_height=None):
         f'<tr><th style="{th}background:#fff" rowspan="2">Time</th>'
         f'<th style="{th}background:{call_bg};color:{GREEN}" colspan="5">CALL</th>'
         f'<th style="{th}background:{mid_bg}" rowspan="2">STRIKE</th>'
-        f'<th style="{th}background:{put_bg};color:{RED}" colspan="5">PUT</th>'
+        f'<th style="{th}background:{put_bg};color:{RED}" colspan="4">PUT</th>'
         f'<th class="hn" style="{th}background:#fff" rowspan="2">How it is calculated</th></tr><tr>'
         + "".join(f'<th style="{th}background:{call_bg}">{h}</th>' for h in
                   ("FUTURE (Strike + IV)", "ITM / OTM", "Premium", "Intrinsic", "Extrinsic"))
         + "".join(f'<th style="{th}background:{put_bg}">{h}</th>' for h in
-                  ("Intrinsic", "Extrinsic", "Premium", "ITM / OTM", "FUTURE (Strike − IV)"))
+                  ("Intrinsic", "Extrinsic", "Premium", "ITM / OTM"))
         + '</tr>')
     body = []
     for r in rows:
         call_future = f'<b style="color:{GREEN}">{r["future"]:,.2f}</b>' if r["ce_state"] != "OTM" else "-"
-        put_future = f'<b style="color:{RED}">{r["future"]:,.2f}</b>' if r["pe_state"] == "ITM" else "-"
         ci = f'<b style="color:{BLUE}">{r["ce_intrinsic"]:,.2f}</b>' if r["ce_intrinsic"] else "-"
         pi = f'<b style="color:{BLUE}">{r["pe_intrinsic"]:,.2f}</b>' if r["pe_intrinsic"] else "-"
         body.append(
@@ -107,12 +107,56 @@ def _calc_table(rows, max_height=None):
             f'<td style="{td}background:{put_bg}">{r["pe_extrinsic"]:,.2f}</td>'
             f'<td style="{td}background:{put_bg}"><b>{r["pe"]:,.2f}</b></td>'
             f'<td style="{td}background:{put_bg};text-align:center">{r["pe_state"]}</td>'
-            f'<td style="{td}background:{put_bg}">{put_future}</td>'
             f'<td class="hn" style="{td}text-align:left;color:#64748b">{html.escape(r["how"])}</td></tr>')
     box = f"max-height:{max_height}px;overflow:auto;" if max_height else "overflow-x:auto;"
     return (f'{NARROW_CSS}<div style="{box}border:1px solid #dde5f0;border-radius:6px;background:#fff">'
             '<table style="border-collapse:collapse;width:100%;font-family:sans-serif">'
             f'<thead style="position:sticky;top:0;z-index:1">{head}</thead><tbody>{"".join(body)}</tbody></table></div>')
+
+
+def strike_range(strike, day, path=None):
+    """Lowest and highest CE / PE intrinsic recorded at this strike on this day, with their times.
+    Zeros (that leg is not in the money) are left out. Reads the one-line-per-second signal log."""
+    found = {"ce": [], "pe": []}
+    try:
+        with open(path or log_path(day), encoding="utf-8", newline="") as handle:
+            for row in csv.DictReader(handle):
+                try:
+                    if float(row["strike"]) != float(strike):
+                        continue
+                    for leg in found:
+                        value = float(row[f"{leg}_intrinsic"])
+                        if value > 0:
+                            found[leg].append((value, row["time"]))
+                except (KeyError, TypeError, ValueError):
+                    continue  # a half-written or damaged line
+    except OSError:
+        pass
+    # key on the value only, so a repeated high or low shows the FIRST time it was reached
+    return {leg: ({"min": min(v, key=lambda x: x[0]), "max": max(v, key=lambda x: x[0])} if v else None)
+            for leg, v in found.items()}
+
+
+def _range_html(strike, ranges, now_ce, now_pe):
+    th = "padding:3px 10px;border:1px solid #d5dce8;font-size:10px;color:#334155;text-align:center;"
+    td = "padding:4px 10px;border:1px solid #e3e8f0;font-size:12px;text-align:right;font-variant-numeric:tabular-nums;"
+
+    def point(entry):
+        if not entry:
+            return "-"
+        return f'<b>{entry[0]:,.2f}</b> <span style="font-size:10px;color:#64748b">at {html.escape(entry[1])}</span>'
+    body = ""
+    for leg, label, colour, bg, current in (("ce", "CE", GREEN, "#f0fdf4", now_ce), ("pe", "PE", RED, "#fef2f2", now_pe)):
+        data = ranges.get(leg) or {}
+        body += (f'<tr style="background:{bg}"><td style="{td}text-align:center;color:{colour};font-weight:700">{label}</td>'
+                 f'<td style="{td}">{point(data.get("min"))}</td><td style="{td}">{point(data.get("max"))}</td>'
+                 f'<td style="{td}color:{BLUE};font-weight:700">{_dash(current)}</td></tr>')
+    heads = "".join(f'<th style="{th}">{h}</th>' for h in
+                    ("Leg", "MIN intrinsic today", "MAX intrinsic today", "Now"))
+    return (f'<div style="font-size:11px;font-weight:700;color:#14213d;margin:8px 0 3px">Strike {strike:,.0f} · '
+            'intrinsic range today (all readings at this strike, zeros left out)</div>'
+            '<div style="overflow-x:auto"><table style="border-collapse:collapse;font-family:sans-serif;min-width:520px">'
+            f'<tr>{heads}</tr>{body}</table></div>')
 
 
 def _live_card(rows):
@@ -135,6 +179,8 @@ def _live_card(rows):
         '<div style="background:#fff;border:1px solid #dde5f0;border-radius:8px;padding:8px 12px">'
         f'<div style="display:flex;gap:10px 22px;flex-wrap:wrap">{top}</div>'
         '<div style="height:8px"></div>' + _calc_table(shown) +
+        _range_html(r["strike"], strike_range(r["strike"], datetime.fromisoformat(r["recorded_at"]).date().isoformat()),
+                    shown[0]["ce_intrinsic"], shown[0]["pe_intrinsic"]) +
         f'<div style="font-size:10px;color:#64748b;margin-top:4px">'
         f'ATM always follows the spot. Intrinsic = CE − PE on the ITM leg (the leg with the higher premium); '
         f'extrinsic = premium − intrinsic. Expiry {html.escape(r["expiry"])} · saved every {SLOT_MINUTES} min '
