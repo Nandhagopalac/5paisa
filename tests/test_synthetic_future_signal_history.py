@@ -34,6 +34,13 @@ class SignalHistoryTests(unittest.TestCase):
         self.assertEqual(sh.available_days(), ["2026-11-27"])
         self.assertIn("BUY", sh._table(frame))
 
+    def test_no_buy_rows_are_hidden_but_logged(self):
+        for sec, (ce, pe) in enumerate([(1, 1)] * 10 + [(5, 0), (3, 0)]):
+            ci.add_second(at(sec), ce, pe, extra={})
+        frame = sh.load_log("2026-11-27")
+        self.assertEqual((len(frame), len(sh.shown_rows(frame))), (12, 1))
+        self.assertNotIn("NO BUY", sh._table(sh.shown_rows(frame)))
+
     def test_empty(self):
         self.assertEqual(sh.summarize(sh.load_log("2026-01-01"))["seconds"], 0)
 

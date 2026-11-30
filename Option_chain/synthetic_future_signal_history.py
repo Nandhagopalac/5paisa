@@ -37,6 +37,13 @@ def summarize(frame):
             "both": int((ce & pe).sum()), "by_slot": by_slot}
 
 
+def shown_rows(frame):
+    """Rows for the on-screen table, filtered BEFORE the row limit. The log itself keeps every second."""
+    if ci.SHOW_NO_BUY or frame.empty:
+        return frame
+    return frame[(frame["ce_signal"] == "BUY") | (frame["pe_signal"] == "BUY")]
+
+
 def _table(frame):
     th = "padding:2px 4px;border:1px solid #d5dce8;font-size:9px;color:#334155;white-space:nowrap;background:#f8fafc;"
     td = "padding:1px 4px;border:1px solid #e3e8f0;font-size:10px;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;"
@@ -47,7 +54,7 @@ def _table(frame):
     def sig(value, leg):
         if value == "BUY":
             return f'<td style="{td}background:{GREEN};color:#fff;font-weight:800;text-align:center">✔ {leg} BUY</td>'
-        return f'<td style="{td}color:#94a3b8;text-align:center">NO BUY</td>'
+        return f'<td style="{td}color:#94a3b8;text-align:center">{"NO BUY" if ci.SHOW_NO_BUY else ""}</td>'
 
     def num(value):
         try:
@@ -108,12 +115,14 @@ def _body():
         st.dataframe(summary["by_slot"], hide_index=True, use_container_width=True)
     st.markdown("**Second by second (newest first)**")
     rows = st.selectbox("Rows shown", [300, 1000, 5000, "All"], key="sig_rows")
-    shown = frame.iloc[::-1] if rows == "All" else frame.iloc[::-1].head(int(rows))
+    newest = shown_rows(frame).iloc[::-1]
+    shown = newest if rows == "All" else newest.head(int(rows))
     st.markdown(_table(shown), unsafe_allow_html=True)
     st.download_button("Download day as CSV", frame.to_csv(index=False), f"intrinsic_signals_{day}.csv", "text/csv")
-    st.caption("BUY = this second's intrinsic value is higher than each of the last 10 entries (CE and PE judged "
-               "separately; zero values are skipped, and the first 10 non-zero values only fill the window). It is a rule on one number, "
-               "not a prediction or advice.")
+    entries = "BUY entries (NO BUY values are skipped)" if ci.REFERENCE_ROWS == "BUY" else "entries"
+    st.caption(f"BUY = this second's intrinsic value is higher than each of the last {ci.LOOKBACK} {entries}. CE and PE "
+               f"are judged separately; zeros are skipped, and the first {ci.LOOKBACK} non-zero values only fill the list. "
+               "It is a rule on one number, not a prediction or advice.")
 
 
 def render_signal_history_tab():
@@ -134,7 +143,7 @@ def _second_by_second():
         return
     rows = st.selectbox("Rows shown", [300, 1000, 5000, "All"], key="live_sig_rows",
                         label_visibility="collapsed")
-    ordered = frame.iloc[::-1]
+    ordered = shown_rows(frame).iloc[::-1]
     st.markdown(_table(ordered if rows == "All" else ordered.head(int(rows))), unsafe_allow_html=True)
 
 

@@ -22,7 +22,15 @@ from Option_chain.synthetic_future import (
 
 REFRESH_SECONDS = 1
 SAVE_EVERY_SECONDS = 5
-LOOKBACK = 10  # BUY needs the current value above each of the last LOOKBACK entries
+
+# ===== SIGNAL RULE SETTINGS: change here, then restart the dashboard =====
+LOOKBACK = 10            # BUY needs the current value above each of the last LOOKBACK reference entries
+REFERENCE_ROWS = "BUY"   # "BUY" = after warm-up only BUY values enter the list (NO BUY values are skipped)
+                         # "ALL" = old rule: every non-zero value enters the list
+SHOW_NO_BUY = False      # False = the signal table hides NO BUY text and rows with no BUY on either side
+# The first LOOKBACK non-zero values of the day always fill the list, otherwise there could be no first BUY.
+# CE and PE have separate lists.
+# =========================================================================
 STATE_DIR = HISTORY_PATH.parent
 
 _lock = threading.Lock()
@@ -34,13 +42,13 @@ def _path(day):
 
 
 def _recent(day):
-    """Last LOOKBACK CE / PE intrinsic values from today's log (so a restart keeps the window)."""
+    """CE / PE reference lists rebuilt from today's log (so a restart keeps them)."""
     try:
         with open(log_path(day), encoding="utf-8") as handle:
-            lines = handle.read().splitlines()[1:][-LOOKBACK * 60:]
+            lines = handle.read().splitlines()[1:]
         columns = [line.split(",") for line in lines]
-        return ([v for v in (float(c[5]) for c in columns) if v > 0],
-                [v for v in (float(c[6]) for c in columns) if v > 0])
+        # replay today's values through the current rule, so a changed setting applies after a restart
+        return (build_window(float(c[5]) for c in columns), build_window(float(c[6]) for c in columns))
     except (OSError, ValueError, IndexError):
         return [], []
 
@@ -108,10 +116,8 @@ def add_second(now, ce_intrinsic, pe_intrinsic, only_market_hours=True, extra=No
             state["ref_ce"] = max(state["win_ce"]) if len(state["win_ce"]) >= LOOKBACK else None
             state["ref_pe"] = max(state["win_pe"]) if len(state["win_pe"]) >= LOOKBACK else None
             # zero intrinsic (the leg is out of the money) is skipped: it neither signals nor enters the window
-            if state["cur_ce"] > 0:
-                state["win_ce"] = (state["win_ce"] + [state["cur_ce"]])[-LOOKBACK:]
-            if state["cur_pe"] > 0:
-                state["win_pe"] = (state["win_pe"] + [state["cur_pe"]])[-LOOKBACK:]
+            state["win_ce"] = next_window(state["win_ce"], state["cur_ce"])
+            state["win_pe"] = next_window(state["win_pe"], state["cur_pe"])
             state["ce"] += float(ce_intrinsic)
             state["pe"] += float(pe_intrinsic)
             state["count"] += 1
@@ -133,6 +139,22 @@ def signal(window, current):
     if current is None or current <= 0 or len(window) < LOOKBACK:
         return "NO BUY"
     return "BUY" if current > max(window[-LOOKBACK:]) else "NO BUY"
+
+
+def next_window(window, current):
+    """The reference list after this second's value, following REFERENCE_ROWS."""
+    if current <= 0:
+        return window  # zero never enters
+    if REFERENCE_ROWS == "BUY" and len(window) >= LOOKBACK and signal(window, current) != "BUY":
+        return window  # NO BUY is skipped: the previous BUY stays the reference
+    return (window + [current])[-LOOKBACK:]
+
+
+def build_window(values):
+    window = []
+    for value in values:
+        window = next_window(window, value)
+    return window
 
 
 def _badge(label, text, reference, current, filled):

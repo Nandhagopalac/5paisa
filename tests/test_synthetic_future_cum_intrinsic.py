@@ -99,3 +99,37 @@ class ZeroSkipTests(unittest.TestCase):
         self.assertEqual(len(s["win_ce"]), 10)
         s = ci.add_second(at(9, 15, n), 3, 0)
         self.assertEqual(s["sig_ce"], "BUY")
+
+
+class ReferenceRowsTests(unittest.TestCase):
+    def setUp(self):
+        ci._state.clear()
+        self.tmp = tempfile.TemporaryDirectory()
+        ci.STATE_DIR = Path(self.tmp.name)
+        self.saved = ci.REFERENCE_ROWS
+
+    def tearDown(self):
+        ci.REFERENCE_ROWS = self.saved
+        self.tmp.cleanup()
+
+    def test_buy_only_skips_no_buy_and_keeps_the_previous_buy(self):
+        ci.REFERENCE_ROWS = "BUY"
+        window = ci.build_window([1.0] * 10 + [4.10])
+        self.assertEqual(ci.next_window(window, 4.10), window)     # repeated 4.10 is skipped
+        self.assertEqual(ci.next_window(window, 3.55), window)
+        for _ in range(30):                                        # lower values never push the BUY out
+            window = ci.next_window(window, 3.0)
+        self.assertEqual(ci.signal(window, 4.10), "NO BUY")
+        self.assertEqual(ci.signal(window, 4.15), "BUY")
+
+    def test_all_keeps_the_old_rule(self):
+        ci.REFERENCE_ROWS = "ALL"
+        window = ci.build_window([1.0] * 10 + [4.10] + [3.0] * 10)
+        self.assertEqual(ci.signal(window, 3.5), "BUY")
+
+    def test_restart_rebuilds_an_old_buy_from_the_log(self):
+        ci.REFERENCE_ROWS = "BUY"
+        for i, value in enumerate([1] * 10 + [9] + [2] * 700):
+            ci.add_second(at(9, 15 + i // 60, i % 60), value, 0, extra={})
+        ci._state.clear()
+        self.assertEqual(ci.add_second(at(10, 0, 0), 5, 0, extra={})["sig_ce"], "NO BUY")
