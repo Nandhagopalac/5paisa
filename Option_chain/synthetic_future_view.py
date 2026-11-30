@@ -114,49 +114,74 @@ def _calc_table(rows, max_height=None):
             f'<thead style="position:sticky;top:0;z-index:1">{head}</thead><tbody>{"".join(body)}</tbody></table></div>')
 
 
-def strike_range(strike, day, path=None):
-    """Lowest and highest CE / PE intrinsic recorded at this strike on this day, with their times.
-    Zeros (that leg is not in the money) are left out. Reads the one-line-per-second signal log."""
-    found = {"ce": [], "pe": []}
+def strike_ranges(day, path=None):
+    """Every strike recorded on this day: lowest and highest CE / PE intrinsic with their times, and when the
+    strike was first and last seen. Zeros (that leg is not in the money) are left out of min / max.
+    Reads the one-line-per-second signal log."""
+    found = {}
     try:
         with open(path or log_path(day), encoding="utf-8", newline="") as handle:
             for row in csv.DictReader(handle):
                 try:
-                    if float(row["strike"]) != float(strike):
-                        continue
-                    for leg in found:
-                        value = float(row[f"{leg}_intrinsic"])
-                        if value > 0:
-                            found[leg].append((value, row["time"]))
+                    strike, when = float(row["strike"]), row["time"]
+                    values = {leg: float(row[f"{leg}_intrinsic"]) for leg in ("ce", "pe")}
                 except (KeyError, TypeError, ValueError):
                     continue  # a half-written or damaged line
+                entry = found.setdefault(strike, {"ce": None, "pe": None, "first": when, "last": when})
+                entry["last"] = when
+                for leg, value in values.items():
+                    if value <= 0:
+                        continue
+                    if entry[leg] is None:
+                        entry[leg] = {"min": (value, when), "max": (value, when)}
+                    # strict comparisons: a repeated high or low keeps the FIRST time it was reached
+                    elif value < entry[leg]["min"][0]:
+                        entry[leg]["min"] = (value, when)
+                    elif value > entry[leg]["max"][0]:
+                        entry[leg]["max"] = (value, when)
     except OSError:
         pass
-    # key on the value only, so a repeated high or low shows the FIRST time it was reached
-    return {leg: ({"min": min(v, key=lambda x: x[0]), "max": max(v, key=lambda x: x[0])} if v else None)
-            for leg, v in found.items()}
+    return found
 
 
-def _range_html(strike, ranges, now_ce, now_pe):
-    th = "padding:3px 10px;border:1px solid #d5dce8;font-size:10px;color:#334155;text-align:center;"
-    td = "padding:4px 10px;border:1px solid #e3e8f0;font-size:12px;text-align:right;font-variant-numeric:tabular-nums;"
+def _range_html(current, ranges, now_ce, now_pe):
+    """One row per strike, highest strike on top; the current strike is highlighted."""
+    th = ("padding:3px 10px;border:1px solid #d5dce8;font-size:10px;color:#334155;text-align:center;"
+          "background:#fff;white-space:nowrap;")
+    td = ("padding:3px 10px;border:1px solid #e3e8f0;font-size:12px;text-align:right;white-space:nowrap;"
+          "font-variant-numeric:tabular-nums;")
 
-    def point(entry):
+    def point(entry, key):
         if not entry:
             return "-"
-        return f'<b>{entry[0]:,.2f}</b> <span style="font-size:10px;color:#64748b">at {html.escape(entry[1])}</span>'
+        value, when = entry[key]
+        return f'<b>{value:,.2f}</b> <span style="font-size:10px;color:#64748b">at {html.escape(when)}</span>'
+
+    strikes = sorted({*ranges, float(current)}, reverse=True)
     body = ""
-    for leg, label, colour, bg, current in (("ce", "CE", GREEN, "#f0fdf4", now_ce), ("pe", "PE", RED, "#fef2f2", now_pe)):
-        data = ranges.get(leg) or {}
-        body += (f'<tr style="background:{bg}"><td style="{td}text-align:center;color:{colour};font-weight:700">{label}</td>'
-                 f'<td style="{td}">{point(data.get("min"))}</td><td style="{td}">{point(data.get("max"))}</td>'
-                 f'<td style="{td}color:{BLUE};font-weight:700">{_dash(current)}</td></tr>')
-    heads = "".join(f'<th style="{th}">{h}</th>' for h in
-                    ("Leg", "MIN intrinsic today", "MAX intrinsic today", "Now"))
-    return (f'<div style="font-size:11px;font-weight:700;color:#14213d;margin:8px 0 3px">Strike {strike:,.0f} · '
-            'intrinsic range today (all readings at this strike, zeros left out)</div>'
-            '<div style="overflow-x:auto"><table style="border-collapse:collapse;font-family:sans-serif;min-width:520px">'
-            f'<tr>{heads}</tr>{body}</table></div>')
+    for strike in strikes:
+        data = ranges.get(strike) or {}
+        is_now = strike == float(current)
+        mark = "background:#fef3c7;" if is_now else ""
+        name = f'<b>{strike:,.0f}</b>' + (' <span style="font-size:10px;color:#b45309">◀ now</span>' if is_now else "")
+        cells = "".join(
+            f'<td style="{td}background:{"#fef3c7" if is_now else bg}">{point(data.get(leg), key)}</td>'
+            for leg, bg in (("ce", "#f0fdf4"), ("pe", "#fef2f2")) for key in ("min", "max"))
+        seen = f'{html.escape(data["first"])} – {html.escape(data["last"])}' if data else "-"
+        body += (f'<tr><td style="{td}text-align:left;{mark}">{name}</td>{cells}'
+                 f'<td style="{td}font-size:10px;color:#64748b;{mark}">{seen}</td></tr>')
+    head = (f'<tr><th style="{th}" rowspan="2">Strike</th>'
+            f'<th style="{th}color:{GREEN}" colspan="2">CE intrinsic</th>'
+            f'<th style="{th}color:{RED}" colspan="2">PE intrinsic</th>'
+            f'<th style="{th}" rowspan="2">First – last reading</th></tr><tr>'
+            + "".join(f'<th style="{th}">{h}</th>' for h in ("MIN", "MAX", "MIN", "MAX")) + "</tr>")
+    count = len(strikes)
+    return (f'<div style="font-size:11px;font-weight:700;color:#14213d;margin:8px 0 3px">Intrinsic range today · '
+            f'{count} strike{"s" if count != 1 else ""} · zeros left out'
+            f'<span style="font-weight:600;color:{BLUE};margin-left:14px">Now at {current:,.0f}: '
+            f'CE {_dash(now_ce)} · PE {_dash(now_pe)}</span></div>'
+            '<div style="max-height:330px;overflow:auto"><table style="border-collapse:collapse;'
+            f'font-family:sans-serif;min-width:640px"><thead style="position:sticky;top:0;z-index:1">{head}</thead><tbody>{body}</tbody></table></div>')
 
 
 def _live_card(rows):
@@ -179,7 +204,7 @@ def _live_card(rows):
         '<div style="background:#fff;border:1px solid #dde5f0;border-radius:8px;padding:8px 12px">'
         f'<div style="display:flex;gap:10px 22px;flex-wrap:wrap">{top}</div>'
         '<div style="height:8px"></div>' + _calc_table(shown) +
-        _range_html(r["strike"], strike_range(r["strike"], datetime.fromisoformat(r["recorded_at"]).date().isoformat()),
+        _range_html(r["strike"], strike_ranges(datetime.fromisoformat(r["recorded_at"]).date().isoformat()),
                     shown[0]["ce_intrinsic"], shown[0]["pe_intrinsic"]) +
         f'<div style="font-size:10px;color:#64748b;margin-top:4px">'
         f'ATM always follows the spot. Intrinsic = CE − PE on the ITM leg (the leg with the higher premium); '
