@@ -18,6 +18,13 @@ from html import escape
 from pathlib import Path
 from Option_chain.derivatives_history import record_sample
 try:
+    from Option_chain.nifty_history_view import render_nifty_history
+except Exception as _nifty_history_import_error:  # keep the live dashboard working
+    _NIFTY_HISTORY_ERROR = _nifty_history_import_error
+
+    def render_nifty_history(_client):
+        st.error(f"NIFTY history could not load: {_NIFTY_HISTORY_ERROR}")
+try:
     from Option_chain.derivatives_history_view import render_history
 except Exception as _history_import_error:  # keep the live dashboard working
     _HISTORY_IMPORT_ERROR = _history_import_error
@@ -808,6 +815,9 @@ def main():
             render_rules_tab()
 
     with signal_tab:
+        # NIFTY daily records and "above yesterday / week / month" checks
+        render_nifty_history(st.session_state.client)
+        st.divider()
         # Synthetic future & strike monitor (expiry / fixed-strike controls, live card, history)
         render_synthetic_tab(st.session_state.client)
         st.divider()
