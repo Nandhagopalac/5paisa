@@ -52,6 +52,12 @@ class SignalHistoryTests(unittest.TestCase):
         self.assertEqual(set(saved["pe_signal"]), {"BUY"})          # the recorded data is not modified
         self.assertTrue(sh.apply_rule(sh.load_log("2026-01-01")).empty)
 
+    def test_table_follows_strike_direction(self):
+        saved = sh.pd.DataFrame({"time": "10:00:00", "strike": [25900] * 10 + [25850, 25850, 25900],
+                                 "ce_intrinsic": [1.0] * 10 + [5, 6, 7], "pe_intrinsic": 0.0,
+                                 "ce_signal": "BUY", "pe_signal": "NO BUY"})
+        self.assertEqual(list(sh.shown_rows(sh.apply_rule(saved))["ce_intrinsic"]), [7])
+
     def test_empty(self):
         self.assertEqual(sh.summarize(sh.load_log("2026-01-01"))["seconds"], 0)
 

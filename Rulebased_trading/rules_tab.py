@@ -27,7 +27,8 @@ GROUPS = {
     "Signals": [("buy_streak", "BUY signals needed in a row")],
     "Signal rule": [("signal_lookback", "Compare with the last N values"),
                     ("signal_buy_only", "Keep only BUY values in that list"),
-                    ("signal_show_no_buy", "Show NO BUY rows in the table")],
+                    ("signal_show_no_buy", "Show NO BUY rows in the table"),
+                    ("signal_strike_trend", "CE only on rising strike, PE only on falling")],
     "Confirmation": [("use_top_stocks", "Top 5 stocks must agree"), ("top_stocks", "How many must agree"),
                      ("use_impact", "Top 5 impact must agree"), ("use_breadth", "Market breadth must agree"),
                      ("breadth_up_min", "Breadth stock count")],
@@ -41,6 +42,9 @@ GROUPS = {
 LABELS = {name: label for items in GROUPS.values() for name, label in items}
 MAXIMUMS = {"top_stocks": 5, "breadth_up_min": 50, "signal_lookback": 100}
 HELP = {
+    "signal_strike_trend": "On: after the strike steps down (25900 to 25850) there is no CE BUY until it steps up "
+                           "again. After a step up there is no PE BUY until it steps down. Before the first step "
+                           "of the day both are allowed.",
     "signal_lookback": "BUY needs this second's intrinsic above each of the last N values in the list. "
                        "The first N non-zero values of the day only fill the list.",
     "signal_buy_only": "On: NO BUY values are skipped, so each new BUY must beat the previous BUY (N then mostly "
@@ -54,11 +58,12 @@ LAYOUT = [
     [("✅ Entry checks", ["buy_streak", "use_top_stocks", "top_stocks", "use_impact",
                           "use_breadth", "breadth_up_min"])],
     [("🧾 Order", [("lots", "lot_size"), "intraday"]),
-     ("📶 BUY signal rule", ["signal_lookback", "signal_buy_only", "signal_show_no_buy"])],
+     ("📶 BUY signal rule", ["signal_lookback", "signal_buy_only", "signal_strike_trend", "signal_show_no_buy"])],
     [("🛡️ Safety limits", ["confirm_order", "market_hours_only", ("last_entry", "max_orders")])],
 ]
 SHORT_LABELS = {"signal_lookback": "Last N values", "signal_buy_only": "Compare with BUY values only",
-                "signal_show_no_buy": "Show NO BUY rows", "itm_points": "ITM points", "itm_steps": "ITM strikes", "lot_size": "Qty per lot",
+                "signal_show_no_buy": "Show NO BUY rows",
+                "signal_strike_trend": "Follow strike direction", "itm_points": "ITM points", "itm_steps": "ITM strikes", "lot_size": "Qty per lot",
                 "last_entry": "Stop at (HH:MM)", "max_orders": "Max orders"}
 
 STYLE = """

@@ -42,11 +42,16 @@ def apply_rule(frame):
     rule change do not keep their old BUY. Only what is shown changes: the log file is not rewritten."""
     ci.refresh_settings()
     frame = frame.copy()
+    trend, trends = ci.NO_TREND, []
+    for strike in (frame["strike"] if "strike" in frame else [None] * len(frame)):
+        trend = ci.next_trend(trend, strike)
+        trends.append(trend)
     for leg in ("ce", "pe"):
         window, signals = [], []
-        for value in pd.to_numeric(frame[f"{leg}_intrinsic"], errors="coerce").fillna(0.0):
-            signals.append(ci.signal(window, value))
-            window = ci.next_window(window, value)
+        for value, trend in zip(pd.to_numeric(frame[f"{leg}_intrinsic"], errors="coerce").fillna(0.0), trends):
+            allowed = ci.strike_ok(leg.upper(), trend)
+            signals.append(ci.signal(window, value) if allowed else "NO BUY")
+            window = ci.next_window(window, value, allowed)
         frame[f"{leg}_signal"] = pd.Series(signals, index=frame.index, dtype=object)
     return frame
 
@@ -137,7 +142,8 @@ def _body():
     entries = "BUY entries (NO BUY values are skipped)" if ci.REFERENCE_ROWS == "BUY" else "entries"
     st.caption(f"BUY = this second's intrinsic value is higher than each of the last {ci.LOOKBACK} {entries}. CE and PE "
                f"are judged separately; zeros are skipped, and the first {ci.LOOKBACK} non-zero values only fill the list. "
-               "It is a rule on one number, not a prediction or advice.")
+               + (" No CE BUY after the strike steps down, no PE BUY after it steps up." if ci.STRIKE_TREND else "")
+               + " It is a simple rule, not a prediction or advice.")
 
 
 def render_signal_history_tab():

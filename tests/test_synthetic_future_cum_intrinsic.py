@@ -165,3 +165,37 @@ class LiveSettingsTests(unittest.TestCase):
         ci.RULES_PATH.write_text("rule,value\nsignal_lookback,zero\n")
         ci.refresh_settings()
         self.assertEqual(ci.LOOKBACK, 5)
+
+
+class StrikeTrendTests(unittest.TestCase):
+    def setUp(self):
+        ci._state.clear()
+        self.tmp = tempfile.TemporaryDirectory()
+        ci.STATE_DIR = Path(self.tmp.name)
+        self.second = 0
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def tick(self, strike, ce=0, pe=0):
+        self.second += 1
+        return ci.add_second(at(9, 15 + self.second // 60, self.second % 60), ce, pe, extra={"strike": strike})
+
+    def test_ce_needs_rising_and_pe_needs_falling_strike(self):
+        for _ in range(10):
+            self.tick(25900, 1, 1)                                   # warm-up, no strike step yet
+        self.assertEqual(self.tick(25900, 2, 2)["sig_ce"], "BUY")    # both allowed before the first step
+        s = self.tick(25850, 8, 8)                                   # stepped down
+        self.assertEqual((s["sig_ce"], s["sig_pe"]), ("NO BUY", "BUY"))
+        self.assertEqual(self.tick(25850, 9, 0)["sig_ce"], "NO BUY")  # flat after a fall: still blocked
+        self.assertEqual(max(self.tick(25850)["win_ce"]), 2)          # blocked values are not kept as BUY
+        s = self.tick(25900, 3, 20)                                  # stepped up
+        self.assertEqual((s["sig_ce"], s["sig_pe"]), ("BUY", "NO BUY"))
+        self.assertEqual(self.tick(25900, 4, 0)["sig_ce"], "BUY")     # flat after a rise
+
+    def test_direction_is_restored_after_restart(self):
+        for _ in range(10):
+            self.tick(25900, 1, 1)
+        self.tick(25850)
+        ci._state.clear()
+        self.assertEqual(self.tick(25850, 50, 0)["sig_ce"], "NO BUY")

@@ -31,6 +31,7 @@ LOOKBACK = 10            # signal_lookback: BUY needs the value above each of th
 REFERENCE_ROWS = "BUY"   # signal_buy_only: yes = "BUY" (after warm-up only BUY values enter the list),
                          #                  no = "ALL" (every non-zero value enters the list)
 SHOW_NO_BUY = False      # signal_show_no_buy: show NO BUY text and rows in the signal table
+STRIKE_TREND = True      # signal_strike_trend: no CE BUY after the strike stepped down, no PE BUY after it stepped up
 # The first LOOKBACK non-zero values of the day always fill the list, otherwise there could be no first BUY.
 # CE and PE have separate lists.
 _rules_seen = None
@@ -42,7 +43,7 @@ _state = {}  # day -> {"ce","pe","count","since","last_second","saved_at"}
 
 def refresh_settings():
     """Apply the signal settings from the rules file if it changed. A bad file keeps the last good values."""
-    global LOOKBACK, REFERENCE_ROWS, SHOW_NO_BUY, _rules_seen
+    global LOOKBACK, REFERENCE_ROWS, SHOW_NO_BUY, STRIKE_TREND, _rules_seen
     try:
         info = RULES_PATH.stat()
         seen = (str(RULES_PATH), info.st_mtime_ns, info.st_size)
@@ -54,6 +55,7 @@ def refresh_settings():
     LOOKBACK = settings.signal_lookback
     REFERENCE_ROWS = "BUY" if settings.signal_buy_only else "ALL"
     SHOW_NO_BUY = settings.signal_show_no_buy
+    STRIKE_TREND = settings.signal_strike_trend
     _rules_seen = seen
 
 
@@ -68,9 +70,14 @@ def _recent(day):
             lines = handle.read().splitlines()[1:]
         columns = [line.split(",") for line in lines]
         # replay today's values through the current rule, so a changed setting applies after a restart
-        return (build_window(float(c[5]) for c in columns), build_window(float(c[6]) for c in columns))
+        win_ce, win_pe, trend = [], [], NO_TREND
+        for c in columns:
+            trend = next_trend(trend, c[2])
+            win_ce = next_window(win_ce, float(c[5]), strike_ok("CE", trend))
+            win_pe = next_window(win_pe, float(c[6]), strike_ok("PE", trend))
+        return win_ce, win_pe, trend
     except (OSError, ValueError, IndexError):
-        return [], []
+        return [], [], NO_TREND
 
 
 def _load(day):
@@ -127,21 +134,24 @@ def add_second(now, ce_intrinsic, pe_intrinsic, only_market_hours=True, extra=No
         for old in [d for d in _state if d != day]:
             del _state[old]  # a new day starts from zero
         state = _state.setdefault(day, _load(day))
-        if state.get("rule") != (LOOKBACK, REFERENCE_ROWS):  # first reading, or the rule was changed
-            state["win_ce"], state["win_pe"] = _recent(day)
-            state["rule"] = (LOOKBACK, REFERENCE_ROWS)
+        rule = (LOOKBACK, REFERENCE_ROWS, STRIKE_TREND)
+        if state.get("rule") != rule:  # first reading, or the rule was changed
+            state["win_ce"], state["win_pe"], state["trend"] = _recent(day)
+            state["rule"] = rule
         if second != state["last_second"] and (in_market_hours(now) or not only_market_hours):
             # signal: this second's intrinsic vs the last LOOKBACK entries, CE and PE separately
             state["win_ce"], state["win_pe"] = state.get("win_ce", []), state.get("win_pe", [])
             state["cur_ce"], state["cur_pe"] = float(ce_intrinsic), float(pe_intrinsic)
             # compared with the window BEFORE this second is added to it
-            state["sig_ce"] = signal(state["win_ce"], state["cur_ce"])
-            state["sig_pe"] = signal(state["win_pe"], state["cur_pe"])
+            state["trend"] = next_trend(state.get("trend", NO_TREND), (extra or {}).get("strike"))
+            ok_ce, ok_pe = strike_ok("CE", state["trend"]), strike_ok("PE", state["trend"])
+            state["sig_ce"] = signal(state["win_ce"], state["cur_ce"]) if ok_ce else "NO BUY"
+            state["sig_pe"] = signal(state["win_pe"], state["cur_pe"]) if ok_pe else "NO BUY"
             state["ref_ce"] = max(state["win_ce"]) if len(state["win_ce"]) >= LOOKBACK else None
             state["ref_pe"] = max(state["win_pe"]) if len(state["win_pe"]) >= LOOKBACK else None
             # zero intrinsic (the leg is out of the money) is skipped: it neither signals nor enters the window
-            state["win_ce"] = next_window(state["win_ce"], state["cur_ce"])
-            state["win_pe"] = next_window(state["win_pe"], state["cur_pe"])
+            state["win_ce"] = next_window(state["win_ce"], state["cur_ce"], ok_ce)
+            state["win_pe"] = next_window(state["win_pe"], state["cur_pe"], ok_pe)
             state["ce"] += float(ce_intrinsic)
             state["pe"] += float(pe_intrinsic)
             state["count"] += 1
@@ -165,11 +175,33 @@ def signal(window, current):
     return "BUY" if current > max(window[-LOOKBACK:]) else "NO BUY"
 
 
-def next_window(window, current):
+NO_TREND = (None, 0)  # (latest strike, direction of its latest change: 1 up, -1 down, 0 no change yet)
+
+
+def next_trend(trend, strike):
+    """Track which way the strike last stepped. A missing or bad strike changes nothing."""
+    try:
+        strike = float(strike)
+    except (TypeError, ValueError):
+        return trend
+    if not strike > 0:
+        return trend
+    last, direction = trend
+    if last is not None and strike != last:
+        direction = 1 if strike > last else -1
+    return strike, direction
+
+
+def strike_ok(leg, trend):
+    """CE is blocked while the latest strike step was down, PE while it was up."""
+    return not STRIKE_TREND or trend[1] != (-1 if leg == "CE" else 1)
+
+
+def next_window(window, current, allowed=True):
     """The reference list after this second's value, following REFERENCE_ROWS."""
     if current <= 0:
         return window  # zero never enters
-    if REFERENCE_ROWS == "BUY" and len(window) >= LOOKBACK and signal(window, current) != "BUY":
+    if REFERENCE_ROWS == "BUY" and len(window) >= LOOKBACK and (not allowed or signal(window, current) != "BUY"):
         return window  # NO BUY is skipped: the previous BUY stays the reference
     return (window + [current])[-LOOKBACK:]
 
@@ -181,11 +213,13 @@ def build_window(values):
     return window
 
 
-def _badge(label, text, reference, current, filled):
+def _badge(label, text, reference, current, filled, blocked=""):
     if reference is None:
         detail = f"warming up {filled}/{LOOKBACK}"
     else:
         detail = f"{current:,.2f} vs top of last {LOOKBACK}: {reference:,.2f}"
+    if blocked:
+        detail = blocked
     if text == "BUY":
         box = ('<div style="background:#16a36a;color:#fff;font-weight:800;font-size:13px;padding:2px 8px;'
                'border-radius:6px;display:inline-block;letter-spacing:.5px">✔ BUY</div>')
@@ -212,9 +246,11 @@ def cum_html(state, now):
         + cell("Cumulative PUT intrinsic", f'{state["pe"]:,.2f}', "#e34b4b", "sum of every second")
         + cell("PUT − CALL", f'{net:+,.2f}', "#2563eb", bias)
         + _badge(f"CALL vs last {LOOKBACK}", state.get("sig_ce", "NO BUY"), state.get("ref_ce"),
-                 state.get("cur_ce"), len(state.get("win_ce", [])))
+                 state.get("cur_ce"), len(state.get("win_ce", [])),
+                 "" if strike_ok("CE", state.get("trend", NO_TREND)) else "blocked: strike stepped down")
         + _badge(f"PUT vs last {LOOKBACK}", state.get("sig_pe", "NO BUY"), state.get("ref_pe"),
-                 state.get("cur_pe"), len(state.get("win_pe", [])))
+                 state.get("cur_pe"), len(state.get("win_pe", [])),
+                 "" if strike_ok("PE", state.get("trend", NO_TREND)) else "blocked: strike stepped up")
         + cell("Seconds counted", f'{state["count"]:,}', sub=f"since {since} · now {now:%H:%M:%S}")
         + '</div></div>')
 
