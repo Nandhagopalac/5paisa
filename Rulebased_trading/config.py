@@ -30,11 +30,15 @@ class Settings:
     lot_size: int = 65
     last_entry: str = "15:15"
     max_orders: int = 3
+    signal_lookback: int = 10          # the next three drive the dashboard's BUY / NO BUY signal
+    signal_buy_only: bool = True
+    signal_show_no_buy: bool = False
 
 
-_BOOLS = {"allow_ce", "allow_pe", "use_top_stocks", "use_impact", "use_breadth", "use_itm", "intraday", "market_hours_only", "confirm_order"}
+_BOOLS = {"allow_ce", "allow_pe", "use_top_stocks", "use_impact", "use_breadth", "use_itm", "intraday", "market_hours_only", "confirm_order",
+          "signal_buy_only", "signal_show_no_buy"}
 _INTS = {"buy_streak": 0, "top_stocks": 1, "breadth_up_min": 0, "itm_steps": 1, "itm_points": 0, "lots": 1, "lot_size": 1,
-         "max_orders": 1}
+         "max_orders": 1, "signal_lookback": 1}
 _YES = {"yes", "y", "true", "1", "on"}
 _NO = {"no", "n", "false", "0", "off"}
 

@@ -40,6 +40,7 @@ def summarize(frame):
 def apply_rule(frame):
     """Signals recalculated for the whole day (oldest first) with the CURRENT rule, so rows saved before a
     rule change do not keep their old BUY. Only what is shown changes: the log file is not rewritten."""
+    ci.refresh_settings()
     frame = frame.copy()
     for leg in ("ce", "pe"):
         window, signals = [], []

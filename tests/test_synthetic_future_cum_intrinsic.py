@@ -133,3 +133,35 @@ class ReferenceRowsTests(unittest.TestCase):
             ci.add_second(at(9, 15 + i // 60, i % 60), value, 0, extra={})
         ci._state.clear()
         self.assertEqual(ci.add_second(at(10, 0, 0), 5, 0, extra={})["sig_ce"], "NO BUY")
+
+
+class LiveSettingsTests(unittest.TestCase):
+    def setUp(self):
+        ci._state.clear()
+        self.tmp = tempfile.TemporaryDirectory()
+        ci.STATE_DIR = Path(self.tmp.name)
+        self.saved = ci.RULES_PATH
+        ci.RULES_PATH = Path(self.tmp.name) / "rules.csv"
+
+    def tearDown(self):
+        ci.RULES_PATH.write_text("rule,value\n")        # back to the defaults for other tests
+        ci.refresh_settings()
+        ci.RULES_PATH = self.saved
+        self.tmp.cleanup()
+
+    def test_saved_change_applies_without_restart(self):
+        ci.RULES_PATH.write_text("rule,value\n")
+        for i, value in enumerate([1] * 10 + [9] + [2] * 5):
+            ci.add_second(at(9, 15, i), value, 0, extra={})
+        self.assertEqual(ci.add_second(at(9, 15, 20), 5, 0, extra={})["sig_ce"], "NO BUY")
+        ci.RULES_PATH.write_text("rule,value\nsignal_lookback,3\nsignal_buy_only,no\nsignal_show_no_buy,yes\n")
+        state = ci.add_second(at(9, 15, 21), 6, 0, extra={})   # last 3 values are now 2, 2, 5
+        self.assertEqual((state["sig_ce"], ci.LOOKBACK, ci.SHOW_NO_BUY), ("BUY", 3, True))
+        self.assertEqual(state["win_ce"], [2, 5, 6])
+
+    def test_bad_file_keeps_last_good_values(self):
+        ci.RULES_PATH.write_text("rule,value\nsignal_lookback,5\n")
+        ci.refresh_settings()
+        ci.RULES_PATH.write_text("rule,value\nsignal_lookback,zero\n")
+        ci.refresh_settings()
+        self.assertEqual(ci.LOOKBACK, 5)

@@ -16,6 +16,7 @@ from datetime import datetime
 
 import streamlit as st
 
+from Rulebased_trading import config as rules_config
 from Option_chain.synthetic_future import (
     HISTORY_PATH, INDIA_TIME, in_market_hours, leg_values,
 )
@@ -23,18 +24,37 @@ from Option_chain.synthetic_future import (
 REFRESH_SECONDS = 1
 SAVE_EVERY_SECONDS = 5
 
-# ===== SIGNAL RULE SETTINGS: change here, then restart the dashboard =====
-LOOKBACK = 10            # BUY needs the current value above each of the last LOOKBACK reference entries
-REFERENCE_ROWS = "BUY"   # "BUY" = after warm-up only BUY values enter the list (NO BUY values are skipped)
-                         # "ALL" = old rule: every non-zero value enters the list
-SHOW_NO_BUY = False      # False = the signal table hides NO BUY text and rows with no BUY on either side
+# SIGNAL RULE SETTINGS: change them on the dashboard's "Trading Rules" tab (saved in entry_rules.csv).
+# They are re-read automatically; the values below only mirror what was read last.
+RULES_PATH = rules_config.RULES_PATH
+LOOKBACK = 10            # signal_lookback: BUY needs the value above each of the last LOOKBACK list entries
+REFERENCE_ROWS = "BUY"   # signal_buy_only: yes = "BUY" (after warm-up only BUY values enter the list),
+                         #                  no = "ALL" (every non-zero value enters the list)
+SHOW_NO_BUY = False      # signal_show_no_buy: show NO BUY text and rows in the signal table
 # The first LOOKBACK non-zero values of the day always fill the list, otherwise there could be no first BUY.
 # CE and PE have separate lists.
-# =========================================================================
+_rules_seen = None
 STATE_DIR = HISTORY_PATH.parent
 
 _lock = threading.Lock()
 _state = {}  # day -> {"ce","pe","count","since","last_second","saved_at"}
+
+
+def refresh_settings():
+    """Apply the signal settings from the rules file if it changed. A bad file keeps the last good values."""
+    global LOOKBACK, REFERENCE_ROWS, SHOW_NO_BUY, _rules_seen
+    try:
+        info = RULES_PATH.stat()
+        seen = (str(RULES_PATH), info.st_mtime_ns, info.st_size)
+        if seen == _rules_seen:
+            return
+        settings = rules_config.load_settings(RULES_PATH)
+    except (OSError, ValueError):
+        return
+    LOOKBACK = settings.signal_lookback
+    REFERENCE_ROWS = "BUY" if settings.signal_buy_only else "ALL"
+    SHOW_NO_BUY = settings.signal_show_no_buy
+    _rules_seen = seen
 
 
 def _path(day):
@@ -103,9 +123,13 @@ def add_second(now, ce_intrinsic, pe_intrinsic, only_market_hours=True, extra=No
     """Add this second's intrinsic to today's running totals (once per second) and return them."""
     day, second = now.date().isoformat(), now.strftime("%H:%M:%S")
     with _lock:
+        refresh_settings()
         for old in [d for d in _state if d != day]:
             del _state[old]  # a new day starts from zero
         state = _state.setdefault(day, _load(day))
+        if state.get("rule") != (LOOKBACK, REFERENCE_ROWS):  # first reading, or the rule was changed
+            state["win_ce"], state["win_pe"] = _recent(day)
+            state["rule"] = (LOOKBACK, REFERENCE_ROWS)
         if second != state["last_second"] and (in_market_hours(now) or not only_market_hours):
             # signal: this second's intrinsic vs the last LOOKBACK entries, CE and PE separately
             state["win_ce"], state["win_pe"] = state.get("win_ce", []), state.get("win_pe", [])
@@ -196,6 +220,7 @@ def cum_html(state, now):
 
 
 def _render(live_rows):
+    refresh_settings()
     now = datetime.now(INDIA_TIME)
     atm = next((r for r in (live_rows or []) if r.get("mode") == "ATM"), None)
     if atm:

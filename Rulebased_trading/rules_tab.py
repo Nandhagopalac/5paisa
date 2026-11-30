@@ -25,6 +25,9 @@ EDIT_FLAG = "RULES_EDIT"
 GROUPS = {
     "Entry side": [("allow_ce", "Allow CE entries"), ("allow_pe", "Allow PE entries")],
     "Signals": [("buy_streak", "BUY signals needed in a row")],
+    "Signal rule": [("signal_lookback", "Compare with the last N values"),
+                    ("signal_buy_only", "Keep only BUY values in that list"),
+                    ("signal_show_no_buy", "Show NO BUY rows in the table")],
     "Confirmation": [("use_top_stocks", "Top 5 stocks must agree"), ("top_stocks", "How many must agree"),
                      ("use_impact", "Top 5 impact must agree"), ("use_breadth", "Market breadth must agree"),
                      ("breadth_up_min", "Breadth stock count")],
@@ -36,17 +39,26 @@ GROUPS = {
                          ("last_entry", "No new orders from (HH:MM)"), ("max_orders", "Maximum orders")],
 }
 LABELS = {name: label for items in GROUPS.values() for name, label in items}
-MAXIMUMS = {"top_stocks": 5, "breadth_up_min": 50}
+MAXIMUMS = {"top_stocks": 5, "breadth_up_min": 50, "signal_lookback": 100}
+HELP = {
+    "signal_lookback": "BUY needs this second's intrinsic above each of the last N values in the list. "
+                       "The first N non-zero values of the day only fill the list.",
+    "signal_buy_only": "On: NO BUY values are skipped, so each new BUY must beat the previous BUY (N then mostly "
+                       "sets the start-of-day warm-up). Off: every non-zero value enters, so the last N keep moving.",
+    "signal_show_no_buy": "Display only. The saved log and the trader are not affected.",
+}
 
 # screen layout: one list per card column, each entry is (card title, [rows]); a tuple row is side by side
 LAYOUT = [
     [("🎯 Entry and strike", ["allow_ce", "allow_pe", "use_itm", ("itm_points", "itm_steps")])],
     [("✅ Entry checks", ["buy_streak", "use_top_stocks", "top_stocks", "use_impact",
                           "use_breadth", "breadth_up_min"])],
-    [("🧾 Order", [("lots", "lot_size"), "intraday"])],
+    [("🧾 Order", [("lots", "lot_size"), "intraday"]),
+     ("📶 BUY signal rule", ["signal_lookback", "signal_buy_only", "signal_show_no_buy"])],
     [("🛡️ Safety limits", ["confirm_order", "market_hours_only", ("last_entry", "max_orders")])],
 ]
-SHORT_LABELS = {"itm_points": "ITM points", "itm_steps": "ITM strikes", "lot_size": "Qty per lot",
+SHORT_LABELS = {"signal_lookback": "Last N values", "signal_buy_only": "Compare with BUY values only",
+                "signal_show_no_buy": "Show NO BUY rows", "itm_points": "ITM points", "itm_steps": "ITM strikes", "lot_size": "Qty per lot",
                 "last_entry": "Stop at (HH:MM)", "max_orders": "Max orders"}
 
 STYLE = """
@@ -103,7 +115,7 @@ def updated_text(text, changes):
         if name in changes:  # every matching line, because the last one wins in the trader
             row[1:2] = [show(changes[name])]
             pending.pop(name, None)
-    rows += [[name, show(value), LABELS.get(name, "")] for name, value in pending.items()]
+    rows += [[name, show(value), HELP.get(name, LABELS.get(name, ""))] for name, value in pending.items()]
     out = io.StringIO()
     csv.writer(out, lineterminator="\n").writerows(rows)
     return out.getvalue()
@@ -157,7 +169,9 @@ def summary_html(values):
              ("Quantity per order", f"{values['lots']} × {values['lot_size']} = "
                                     f"{values['lots'] * values['lot_size']}", ""),
              ("Product", "Intraday" if values["intraday"] else "Delivery (NRML)", ""),
-             ("Max orders", values["max_orders"], "")]
+             ("Max orders", values["max_orders"], ""),
+             ("BUY signal", f"Last {values['signal_lookback']} · "
+                            f"{'BUY values only' if values['signal_buy_only'] else 'all values'}", "")]
     for title, key in (("Y-key confirm (not arrow keys)", "confirm_order"),
                        ("Market-hours limit", "market_hours_only")):
         chips.append((title, "ON" if values[key] else "OFF", "on" if values[key] else "off"))
@@ -210,7 +224,7 @@ def _render(path):
                     unsafe_allow_html=True)
     else:
         st.info(f"View only: {reason}.")
-    help_texts = descriptions(text)
+    help_texts = {**HELP, **descriptions(text)}
     # widgets are rebuilt from the file whenever the file or the lock state changes
     version = f"{abs(hash((text, allowed)))}_{st.session_state.get('rules_reset', 0)}"
     new = {}
@@ -221,9 +235,10 @@ def _render(path):
                             not allowed or unused(name, values), f"rule_{name}_{version}")
 
     for index, (column, cards) in enumerate(zip(st.columns(len(LAYOUT)), LAYOUT)):
+        titles = [title for title, _ in cards]
         with column:
             for title, rows in cards:
-                with st.container(border=True, key=f"rules_card_{index}"):
+                with st.container(border=True, key=f"rules_card_{index}_{titles.index(title)}"):
                     st.markdown(f'<div class="rules-card">{title}</div>', unsafe_allow_html=True)
                     for row in rows:
                         if isinstance(row, tuple):
