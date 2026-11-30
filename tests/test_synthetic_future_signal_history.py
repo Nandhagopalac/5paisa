@@ -41,6 +41,17 @@ class SignalHistoryTests(unittest.TestCase):
         self.assertEqual((len(frame), len(sh.shown_rows(frame))), (12, 1))
         self.assertNotIn("NO BUY", sh._table(sh.shown_rows(frame)))
 
+    def test_rows_saved_under_the_old_rule_are_recalculated(self):
+        # PE values from the 30-Nov screenshot, saved as BUY on every row; zeros in between are skipped
+        values = [1.0] * 10 + [4.0, 5.2, 6.2, 0, 3.0, 3.5, 3.4, 4.5, 5.95] + [0] * 15 + [7.05, 7.5, 8.0, 8.05, 1.35]
+        saved = sh.pd.DataFrame({"time": "11:56:00", "ce_intrinsic": 0.0, "pe_intrinsic": values,
+                                 "ce_signal": "BUY", "pe_signal": "BUY"})
+        shown = sh.shown_rows(sh.apply_rule(saved))
+        self.assertEqual(list(shown["pe_intrinsic"]), [4.0, 5.2, 6.2, 7.05, 7.5, 8.0, 8.05])
+        self.assertEqual(set(shown["ce_signal"]), {"NO BUY"})
+        self.assertEqual(set(saved["pe_signal"]), {"BUY"})          # the recorded data is not modified
+        self.assertTrue(sh.apply_rule(sh.load_log("2026-01-01")).empty)
+
     def test_empty(self):
         self.assertEqual(sh.summarize(sh.load_log("2026-01-01"))["seconds"], 0)
 

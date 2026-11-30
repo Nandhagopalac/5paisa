@@ -37,6 +37,19 @@ def summarize(frame):
             "both": int((ce & pe).sum()), "by_slot": by_slot}
 
 
+def apply_rule(frame):
+    """Signals recalculated for the whole day (oldest first) with the CURRENT rule, so rows saved before a
+    rule change do not keep their old BUY. Only what is shown changes: the log file is not rewritten."""
+    frame = frame.copy()
+    for leg in ("ce", "pe"):
+        window, signals = [], []
+        for value in pd.to_numeric(frame[f"{leg}_intrinsic"], errors="coerce").fillna(0.0):
+            signals.append(ci.signal(window, value))
+            window = ci.next_window(window, value)
+        frame[f"{leg}_signal"] = pd.Series(signals, index=frame.index, dtype=object)
+    return frame
+
+
 def shown_rows(frame):
     """Rows for the on-screen table, filtered BEFORE the row limit. The log itself keeps every second."""
     if ci.SHOW_NO_BUY or frame.empty:
@@ -103,7 +116,8 @@ def _body():
     if today not in days:
         days = [today] + days
     day = st.selectbox("Day", days, key="sig_day")
-    frame = load_log(day)
+    recorded = load_log(day)
+    frame = apply_rule(recorded)
     if frame.empty:
         st.info("No signals recorded for this day yet. Seconds are recorded while the "
                 "'Synthetic future & strike monitor' tab is open (09:15 – 15:30).")
@@ -118,7 +132,7 @@ def _body():
     newest = shown_rows(frame).iloc[::-1]
     shown = newest if rows == "All" else newest.head(int(rows))
     st.markdown(_table(shown), unsafe_allow_html=True)
-    st.download_button("Download day as CSV", frame.to_csv(index=False), f"intrinsic_signals_{day}.csv", "text/csv")
+    st.download_button("Download day as CSV (signals as recorded)", recorded.to_csv(index=False), f"intrinsic_signals_{day}.csv", "text/csv")
     entries = "BUY entries (NO BUY values are skipped)" if ci.REFERENCE_ROWS == "BUY" else "entries"
     st.caption(f"BUY = this second's intrinsic value is higher than each of the last {ci.LOOKBACK} {entries}. CE and PE "
                f"are judged separately; zeros are skipped, and the first {ci.LOOKBACK} non-zero values only fill the list. "
@@ -134,7 +148,7 @@ def render_signal_history_tab():
 
 def _second_by_second():
     today = datetime.now(INDIA_TIME).date().isoformat()
-    frame = load_log(today)
+    frame = apply_rule(load_log(today))
     st.markdown('<div style="font-size:12px;font-weight:700;color:#334155">'
                 'Second by second (newest first)</div>', unsafe_allow_html=True)
     if frame.empty:
