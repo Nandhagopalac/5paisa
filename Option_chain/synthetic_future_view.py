@@ -148,7 +148,9 @@ def strike_ranges(day, path=None):
 def range_status(entry, now):
     """"near maximum" starts at near_max_pct (Trading Rules tab; 80 = top 20%) of today's MIN to MAX range.
 
-    'near maximum', 'above min', 'at minimum', or 'range just started' while MIN and MAX are the same."""
+    "near min" (up to near_min_points above MIN) is checked first, so it wins when the day's range is small.
+
+    'near min', 'near maximum', 'above min', 'at minimum', or 'range just started' while MIN and MAX are the same."""
     # the live value counts too: the saved log can be a second behind
     low = min(entry["min"][0], now) if entry else now
     high = max(entry["max"][0], now) if entry else now
@@ -156,6 +158,8 @@ def range_status(entry, now):
         return "range just started"
     if round(now - low, 2) <= 0:
         return "at minimum"
+    if _signal.NEAR_MIN_POINTS and round(now - low, 2) <= _signal.NEAR_MIN_POINTS:
+        return "near min"
     return "near maximum" if (now - low) / (high - low) * 100 >= _signal.NEAR_MAX_PCT - 1e-9 else "above min"
 
 
@@ -181,7 +185,8 @@ def _range_html(current, ranges, now_ce, now_pe):
         text = range_status(entry, now)
         look = {"near maximum": "background:#0b6b3a;color:#fff;font-weight:800",
                 "above min": "background:#bbf7d0;color:#166534;font-weight:700",
-                "at minimum": "background:#fde68a;color:#92400e;font-weight:700"}.get(text, "color:#64748b")
+                "near min": "background:#dc2626;color:#fff;font-weight:800",
+                "at minimum": "background:#dc2626;color:#fff;font-weight:800"}.get(text, "color:#64748b")
         return (f'<span style="display:block;text-align:center;border-radius:4px;padding:1px 8px;{look}">'
                 f'{text}</span>')
 

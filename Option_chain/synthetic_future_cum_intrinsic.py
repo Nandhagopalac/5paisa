@@ -35,6 +35,7 @@ STRIKE_TREND = True      # signal_strike_trend: no CE BUY after the strike stepp
 # The first LOOKBACK non-zero values of the day always fill the list, otherwise there could be no first BUY.
 # CE and PE have separate lists.
 NEAR_MAX_PCT = 80        # near_max_pct: the strike range table's "near maximum" label (display only)
+NEAR_MIN_POINTS = 8      # near_min_points: the table's "near min" label, in points above MIN (display only, 0 = off)
 _rules_seen = None
 STATE_DIR = HISTORY_PATH.parent
 
@@ -44,7 +45,7 @@ _state = {}  # day -> {"ce","pe","count","since","last_second","saved_at"}
 
 def refresh_settings():
     """Apply the signal settings from the rules file if it changed. A bad file keeps the last good values."""
-    global LOOKBACK, REFERENCE_ROWS, SHOW_NO_BUY, STRIKE_TREND, NEAR_MAX_PCT, _rules_seen
+    global LOOKBACK, REFERENCE_ROWS, SHOW_NO_BUY, STRIKE_TREND, NEAR_MAX_PCT, NEAR_MIN_POINTS, _rules_seen
     try:
         info = RULES_PATH.stat()
         seen = (str(RULES_PATH), info.st_mtime_ns, info.st_size)
@@ -58,6 +59,7 @@ def refresh_settings():
     SHOW_NO_BUY = settings.signal_show_no_buy
     STRIKE_TREND = settings.signal_strike_trend
     NEAR_MAX_PCT = settings.near_max_pct
+    NEAR_MIN_POINTS = settings.near_min_points
     _rules_seen = seen
 
 

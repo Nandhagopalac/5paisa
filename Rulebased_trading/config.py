@@ -34,6 +34,7 @@ class Settings:
     signal_buy_only: bool = True
     signal_show_no_buy: bool = False
     signal_strike_trend: bool = True
+    near_min_points: int = 8           # range table label only: "near min" up to this many points above MIN (0 = off)
     near_max_pct: int = 80             # range table label only: "near maximum" from this % of MIN to MAX
 
 
@@ -41,7 +42,7 @@ _BOOLS = {"allow_ce", "allow_pe", "use_top_stocks", "use_impact", "use_breadth",
           "signal_buy_only", "signal_show_no_buy",
           "signal_strike_trend"}
 _INTS = {"buy_streak": 0, "top_stocks": 1, "breadth_up_min": 0, "itm_steps": 1, "itm_points": 0, "lots": 1, "lot_size": 1,
-         "max_orders": 1, "signal_lookback": 1, "near_max_pct": 1}
+         "max_orders": 1, "signal_lookback": 1, "near_max_pct": 1, "near_min_points": 0}
 _YES = {"yes", "y", "true", "1", "on"}
 _NO = {"no", "n", "false", "0", "off"}
 

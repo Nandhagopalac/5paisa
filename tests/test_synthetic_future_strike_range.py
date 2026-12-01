@@ -56,7 +56,30 @@ class StrikeRangeTests(unittest.TestCase):
         self.assertEqual(text.count("◀ now"), 1)
         self.assertIn("<b>26,000</b>", view._range_html(26000, {}, 0, 0))    # current strike with no log yet
 
+    def use_rules(self, text):
+        self.addCleanup(lambda: (ci.RULES_PATH.write_text("rule,value\n"), ci.refresh_settings()))
+        ci.RULES_PATH.write_text("rule,value\n" + text)
+        ci.refresh_settings()
+
+    def test_near_min_in_points_and_saved_change(self):
+        entry = {"min": (0.5, "a"), "max": (44.0, "b")}
+        for now, words in ((0.5, "at minimum"), (5, "near min"), (8, "near min"), (8.5, "near min"),
+                           (8.55, "above min"), (40, "near maximum")):
+            self.assertEqual(view.range_status(entry, now), words, now)
+        small = {"min": (5.0, "a"), "max": (10.0, "b")}                  # whole range inside 8 points
+        self.assertEqual(view.range_status(small, 10), "near min")
+        self.use_rules("near_min_points,3\n")
+        self.assertEqual((view.range_status(entry, 5), view.range_status(entry, 3)), ("above min", "near min"))
+        self.assertEqual(view.range_status(small, 10), "near maximum")
+        with self.assertRaises(ValueError):
+            ci.rules_config.parse("near_min_points,-1")
+
+    def test_zero_turns_near_min_off(self):
+        self.use_rules("near_min_points,0\n")
+        self.assertEqual(view.range_status({"min": (5.0, "a"), "max": (35.0, "b")}, 5.05), "above min")
+
     def test_status_words(self):
+        self.use_rules("near_min_points,0\n")
         entry = {"min": (5.0, "a"), "max": (35.0, "b")}                  # the top 20% starts at 29
         for now, words in ((5, "at minimum"), (4, "at minimum"), (7.8, "above min"), (28.99, "above min"),
                            (29, "near maximum"), (35, "near maximum"), (40, "near maximum")):
@@ -75,6 +98,7 @@ class StrikeRangeTests(unittest.TestCase):
                 ci.rules_config.parse(f"near_max_pct,{bad}")
 
     def test_status_only_on_current_strike(self):
+        self.use_rules("near_min_points,0\n")
         ranges = view.strike_ranges("x", self.path)                     # 25,950: CE 2.5 to 22.0
         rows = view._range_html(25950, ranges, 10, 0).split("<tbody>")[1].split("</tr>")
         current = next(r for r in rows if "◀ now" in r)
