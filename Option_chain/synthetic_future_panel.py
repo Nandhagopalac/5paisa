@@ -155,23 +155,23 @@ def _row(label, value, value_bg=None, label_bg=None, tint=None, big=False):
     value_bg / label_bg (used by the OI bias line) fill the whole line with that colour;
     tint = (background, text colour) is a softer highlight; big = larger value.
     """
-    base = "padding:4px 8px;border-bottom:1px solid #e5e9f0;line-height:1.3;"
+    base = "padding:2px 7px;border-bottom:1px solid #e5e9f0;line-height:1.2;"
     if value_bg or label_bg:
         fill = value_bg or label_bg
-        label_style = f"{base}background:{fill};color:#fff;font-weight:600;font-size:11px;text-align:left;"
-        value_style = f"{base}background:{fill};color:#fff;font-weight:700;font-size:12px;text-align:right;"
+        label_style = f"{base}background:{fill};color:#fff;font-weight:600;font-size:10px;text-align:left;"
+        value_style = f"{base}background:{fill};color:#fff;font-weight:700;font-size:11px;text-align:right;"
     else:
         background, ink = tint or ("#ffffff", "#0f172a")
         label_style = (f"{base}background:{background if tint else '#f8fafc'};color:#475569;"
-                       f"font-size:11px;text-align:left;border-left:4px solid {_accent(label)};")
+                       f"font-size:10px;text-align:left;border-left:3px solid {_accent(label)};")
         value_style = (f"{base}background:{background};color:{ink};font-weight:700;"
-                       f"font-size:{15 if big else 12}px;text-align:right;font-variant-numeric:tabular-nums;")
+                       f"font-size:{13 if big else 11}px;text-align:right;font-variant-numeric:tabular-nums;")
     return (f'<tr><td style="{label_style}">{html.escape(label)}</td>'
             f'<td style="{value_style}">{value}</td></tr>')
 
 
 def _section(title):
-    return (f'<tr><td colspan="2" style="padding:5px 8px 2px;background:#eef2f8;color:#64748b;font-size:10px;'
+    return (f'<tr><td colspan="2" style="padding:3px 7px 1px;background:#eef2f8;color:#64748b;font-size:9px;'
             f'font-weight:700;letter-spacing:.06em;border-bottom:1px solid #d5dce8">{html.escape(title)}</td></tr>')
 
 
@@ -182,7 +182,7 @@ def panel_html(d):
         future_text = _n(d["future"])
     else:
         colour = "#15803d" if d["basis"] >= 0 else "#b91c1c"
-        future_text = (f'{_n(d["future"])} <span style="color:{colour};font-size:11px">'
+        future_text = (f'{_n(d["future"])} <span style="color:{colour};font-size:10px">'
                        f'(basis {d["basis"]:+.2f})</span>')
     future_name = (f'NIFTY FUT {d["future_expiry"]:%d %b %Y}' if d["future_expiry"] else "-")
     summary = "".join([
@@ -235,7 +235,7 @@ def panel_html(d):
     # summary on the left, strike chain on the right; wraps to one column in a narrow / split window
     return (f'<div style="max-width:900px;font-family:sans-serif">{title}'
             '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:flex-start">'
-            f'<div style="flex:1 1 300px;min-width:0;border:1px solid #d5dce8;border-radius:6px;overflow:hidden">'
+            f'<div style="flex:1 1 260px;min-width:0;border:1px solid #d5dce8;border-radius:6px;overflow:hidden">'
             f'<table style="border-collapse:collapse;width:100%;table-layout:fixed;margin:0">'
             f'<colgroup><col style="width:46%"><col style="width:54%"></colgroup>{summary}</table></div>'
             f'<div style="flex:1.3 1 380px;min-width:0"><table style="border-collapse:collapse;width:100%;'
