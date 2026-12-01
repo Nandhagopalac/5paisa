@@ -35,13 +35,16 @@ GROUPS = {
     "Strike": [("use_itm", "Use in-the-money strike"), ("itm_points", "Points in the money"),
                ("itm_steps", "Strikes in the money (when points = 0)")],
     "Order": [("lots", "Number of lots"), ("lot_size", "Quantity in one lot"), ("intraday", "Intraday order")],
+    "Range label": [("near_max_pct", '"near maximum" starts at this % of MIN to MAX')],
     "⚠️ Safety limits": [("confirm_order", "Ask for the Y key before each order"),
                          ("market_hours_only", "Real orders only in market hours"),
                          ("last_entry", "No new orders from (HH:MM)"), ("max_orders", "Maximum orders")],
 }
 LABELS = {name: label for items in GROUPS.values() for name, label in items}
-MAXIMUMS = {"top_stocks": 5, "breadth_up_min": 50, "signal_lookback": 100}
+MAXIMUMS = {"top_stocks": 5, "breadth_up_min": 50, "signal_lookback": 100, "near_max_pct": 100}
 HELP = {
+    "near_max_pct": "Label in the strike range table only (not a BUY rule). Today's MIN is 0% and MAX is 100%. "
+                    "80 shows near maximum in the top 20%; 90 only in the top 10%; 100 only at the MAX.",
     "signal_strike_trend": "On: after the strike steps down (25900 to 25850) there is no CE BUY until it steps up "
                            "again. After a step up there is no PE BUY until it steps down. Before the first step "
                            "of the day both are allowed.",
@@ -59,9 +62,10 @@ LAYOUT = [
                           "use_breadth", "breadth_up_min"])],
     [("🧾 Order", [("lots", "lot_size"), "intraday"]),
      ("📶 BUY signal rule", ["signal_lookback", "signal_buy_only", "signal_strike_trend", "signal_show_no_buy"])],
-    [("🛡️ Safety limits", ["confirm_order", "market_hours_only", ("last_entry", "max_orders")])],
+    [("🛡️ Safety limits", ["confirm_order", "market_hours_only", ("last_entry", "max_orders")]),
+     ("📏 Range table label", ["near_max_pct"])],
 ]
-SHORT_LABELS = {"signal_lookback": "Last N values", "signal_buy_only": "Compare with BUY values only",
+SHORT_LABELS = {"near_max_pct": "Near maximum from (%)", "signal_lookback": "Last N values", "signal_buy_only": "Compare with BUY values only",
                 "signal_show_no_buy": "Show NO BUY rows",
                 "signal_strike_trend": "Follow strike direction", "itm_points": "ITM points", "itm_steps": "ITM strikes", "lot_size": "Qty per lot",
                 "last_entry": "Stop at (HH:MM)", "max_orders": "Max orders"}

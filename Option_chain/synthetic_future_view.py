@@ -20,6 +20,7 @@ from Option_chain.synthetic_future import (
     load_history, record_reading, append_tick, load_ticks, last_tick_tokens, take_reading, upcoming_expiries, in_market_hours,
 )
 from Option_chain import synthetic_future as _core
+from Option_chain import synthetic_future_cum_intrinsic as _signal
 from Option_chain.synthetic_future_cum_intrinsic import log_path, render_cum_intrinsic
 
 LIVE_REFRESH_SECONDS = 1
@@ -144,11 +145,10 @@ def strike_ranges(day, path=None):
     return found
 
 
-NEAR_MAX_PCT = 80   # "near maximum" = at or above this % of today's MIN to MAX range (80 = top 20%)
-
-
 def range_status(entry, now):
-    """'near maximum', 'above min', 'at minimum', or 'range just started' while MIN and MAX are the same."""
+    """"near maximum" starts at near_max_pct (Trading Rules tab; 80 = top 20%) of today's MIN to MAX range.
+
+    'near maximum', 'above min', 'at minimum', or 'range just started' while MIN and MAX are the same."""
     # the live value counts too: the saved log can be a second behind
     low = min(entry["min"][0], now) if entry else now
     high = max(entry["max"][0], now) if entry else now
@@ -156,7 +156,7 @@ def range_status(entry, now):
         return "range just started"
     if round(now - low, 2) <= 0:
         return "at minimum"
-    return "near maximum" if (now - low) / (high - low) * 100 >= NEAR_MAX_PCT - 1e-9 else "above min"
+    return "near maximum" if (now - low) / (high - low) * 100 >= _signal.NEAR_MAX_PCT - 1e-9 else "above min"
 
 
 def _range_html(current, ranges, now_ce, now_pe):
@@ -171,6 +171,8 @@ def _range_html(current, ranges, now_ce, now_pe):
             return "-"
         value, when = entry[key]
         return f'<b>{value:,.2f}</b> <span style="font-size:10px;color:#64748b">at {html.escape(when)}</span>'
+
+    _signal.refresh_settings()  # a saved change on the Trading Rules tab applies at the next redraw
 
     def status(entry, now):
         """The current value's place in today's range at this strike, in words (current strike only)."""

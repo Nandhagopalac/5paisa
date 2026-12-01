@@ -34,13 +34,14 @@ class Settings:
     signal_buy_only: bool = True
     signal_show_no_buy: bool = False
     signal_strike_trend: bool = True
+    near_max_pct: int = 80             # range table label only: "near maximum" from this % of MIN to MAX
 
 
 _BOOLS = {"allow_ce", "allow_pe", "use_top_stocks", "use_impact", "use_breadth", "use_itm", "intraday", "market_hours_only", "confirm_order",
           "signal_buy_only", "signal_show_no_buy",
           "signal_strike_trend"}
 _INTS = {"buy_streak": 0, "top_stocks": 1, "breadth_up_min": 0, "itm_steps": 1, "itm_points": 0, "lots": 1, "lot_size": 1,
-         "max_orders": 1, "signal_lookback": 1}
+         "max_orders": 1, "signal_lookback": 1, "near_max_pct": 1}
 _YES = {"yes", "y", "true", "1", "on"}
 _NO = {"no", "n", "false", "0", "off"}
 
@@ -68,6 +69,8 @@ def parse(text):
                 raise ValueError(f"{where}: {name} must be a whole number, got '{raw}'") from None
             if value < _INTS[name]:
                 raise ValueError(f"{where}: {name} must be at least {_INTS[name]}, got {value}")
+            if name == "near_max_pct" and value > 100:
+                raise ValueError(f"{where}: {name} must be at most 100, got {value}")
             values[name] = value
         elif name == "last_entry":
             try:

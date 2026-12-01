@@ -2,7 +2,23 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from Option_chain import synthetic_future_cum_intrinsic as ci
 from Option_chain import synthetic_future_view as view
+
+
+def setUpModule():
+    """Tests use the default settings, never the values saved in your entry_rules.csv."""
+    global _saved_rules, _rules_folder
+    _rules_folder = tempfile.TemporaryDirectory()
+    _saved_rules = ci.RULES_PATH
+    ci.RULES_PATH = Path(_rules_folder.name) / "rules.csv"
+    ci.RULES_PATH.write_text("rule,value\n")
+    ci.refresh_settings()
+
+
+def tearDownModule():
+    ci.RULES_PATH = _saved_rules
+    _rules_folder.cleanup()
 
 LOG = """time,spot,strike,ce,pe,ce_intrinsic,pe_intrinsic,ce_signal,pe_signal,cum_ce,cum_pe
 10:00:00,1,25950,1,1,13.6,0.0,NO BUY,NO BUY,0,0
@@ -47,6 +63,16 @@ class StrikeRangeTests(unittest.TestCase):
             self.assertEqual(view.range_status(entry, now), words, now)
         self.assertEqual(view.range_status(None, 7), "range just started")
         self.assertEqual(view.range_status({"min": (7.0, "a"), "max": (7.0, "a")}, 7), "range just started")
+
+    def test_saved_percentage_applies_without_restart(self):
+        ranges = view.strike_ranges("x", self.path)                     # 25,950: CE 2.5 to 22.0
+        self.addCleanup(lambda: (ci.RULES_PATH.write_text("rule,value\n"), ci.refresh_settings()))
+        self.assertIn(">near maximum</span>", view._range_html(25950, ranges, 19, 0))     # 85% of the range
+        ci.RULES_PATH.write_text("rule,value\nnear_max_pct,90\n")
+        self.assertIn(">above min</span>", view._range_html(25950, ranges, 19, 0))
+        for bad in ("0", "101"):
+            with self.assertRaises(ValueError):
+                ci.rules_config.parse(f"near_max_pct,{bad}")
 
     def test_status_only_on_current_strike(self):
         ranges = view.strike_ranges("x", self.path)                     # 25,950: CE 2.5 to 22.0
