@@ -213,6 +213,9 @@ for _candidate in (Path('/etc/secrets/config.ini'), CONFIG_PATH):  # Render secr
         break
 CSV_PATH = PROJECT_ROOT / 'nifty50_trading_data.csv'
 SNAPSHOT_PATH = PROJECT_ROOT / 'nifty50_last_snapshot.json'  # local backup of last data
+# Shown in the table only (from nifty50_sectors.csv). They have no weight here and are left out of the
+# gainer/loser counts, Top 5 and the rules snapshot, so those numbers stay exactly as before.
+TABLE_ONLY = {"BSE", "INDIGO", "MAXHEALTH"}
 WEIGHT_ESTIMATE_AS_OF = "2026-08-04"
 NIFTY50_WEIGHT_ESTIMATES = {
     "RELIANCE": 8.91, "BHARTIARTL": 6.22, "HDFCBANK": 5.80, "ICICIBANK": 5.28,
@@ -735,6 +738,8 @@ def live_view(part="all"):
             render_derivatives_volume()
         return
 
+    all_rows = rows
+    rows = [r for r in all_rows if r["sym"] not in TABLE_ONLY]
     gainers = sum(1 for r in rows if r["pct"] > 0)
     losers = sum(1 for r in rows if r["pct"] < 0)
     unch = len(rows) - gainers - losers
@@ -759,7 +764,7 @@ def live_view(part="all"):
         + chip("Market", market_status, "green" if is_open else "amber")
         + chip("Data", st.session_state.data_source, "green" if live else "amber")
         + chip("Time", datetime.now().strftime('%H:%M:%S'))
-        + chip("Stocks", f"{len(rows)}/{len(st.session_state.scrip_codes)}")
+        + chip("Stocks", f"{len(rows)}/{sum(1 for d in st.session_state.instrument_details.values() if d['symbol'] not in TABLE_ONLY)}")
         + chip("▲", gainers, "green") + chip("▼", losers, "red") + chip("●", unch)
         + chip("Top-5 impact", f"{net:+.3f} pp", bias_tone)
         + f'<span class="chip" title="{escape(NOTES_TEXT, quote=True)}">ℹ Notes</span>'
@@ -796,10 +801,10 @@ def live_view(part="all"):
     if part == "left":
         # NIFTY 50 block only: bar, the two stock tables on the left and the three summary cards
         # stacked on the right. The NSE card and the synthetic future table follow (see main()).
-        st.markdown(bar + '<div class="wrap">' + render_tables_html(rows) + side + '</div>',
+        st.markdown(bar + '<div class="wrap">' + render_tables_html(all_rows) + side + '</div>',
                     unsafe_allow_html=True)
         return
-    html = bar + '<div class="wrap">' + render_tables_html(rows) + side + '</div>'
+    html = bar + '<div class="wrap">' + render_tables_html(all_rows) + side + '</div>'
     st.markdown(html, unsafe_allow_html=True)
     st.divider()
     render_derivatives_volume()

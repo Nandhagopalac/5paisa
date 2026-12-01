@@ -35,10 +35,19 @@ class SectorOrderTests(unittest.TestCase):
     def test_only_stocks_in_the_csv_are_listed_once(self):
         shown = [r["sym"] for g in self.groups for r in g["rows"]]
         self.assertEqual(len(shown), len(set(shown)))
-        self.assertEqual(set(self.rows_syms()) - set(shown), {"INDUSINDBK", "HEROMOTOCO", "WIPRO", "TATAMOTORS"})
+        self.assertEqual(set(self.rows_syms()) - set(shown), {"INDUSINDBK", "HEROMOTOCO", "WIPRO"})
         self.assertNotIn(ns.OTHER, [g["name"] for g in self.groups])
         financials = next(g for g in self.groups if g["name"] == "Financial Services")
         self.assertNotIn("INDUSINDBK", [r["sym"] for r in financials["rows"]])
+
+    def test_bse_indigo_maxhealth_are_in_the_dashboard_list_and_sectors(self):
+        shown = {r["sym"]: g["name"] for g in self.groups for r in g["rows"]}
+        self.assertEqual(shown["BSE"], "Financial Services")
+        self.assertEqual(shown["INDIGO"], "Services")
+        self.assertEqual(shown["MAXHEALTH"], "Healthcare")
+        self.assertEqual(shown["TATAMOTORS"], "Automobile and Auto Components")
+        self.assertEqual(len(self.groups), 15)
+        self.assertEqual(len(shown), 50)
 
     def rows_syms(self):
         return [r["sym"] for r in self.rows]
@@ -48,7 +57,9 @@ class SectorOrderTests(unittest.TestCase):
         self.assertEqual(totals, sorted(totals, reverse=True))
         for group in self.groups:
             weights = [r["wt"] for r in group["rows"]]
-            self.assertEqual(weights, sorted(weights, reverse=True))
+            known = [w for w in weights if w is not None]
+            self.assertEqual(known, sorted(known, reverse=True))
+            self.assertEqual(weights[:len(known)], known)      # stocks without a weight come last
             self.assertAlmostEqual(group["pct"], 1.0)
 
     def test_the_weight_sorted_list_used_by_the_rules_is_unchanged(self):

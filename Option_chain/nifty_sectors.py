@@ -8,6 +8,8 @@ import pandas as pd
 
 SECTORS_PATH = Path(__file__).resolve().parents[1] / "nifty50_sectors.csv"
 OTHER = "Other"
+# The dashboard still calls Tata Motors by its old symbol; the sector file uses the new one (same 5paisa code).
+ALIASES = {"TMPV": "TATAMOTORS"}
 SHORT_NAMES = {"Automobile and Auto Components": "Automobile & Auto",
                "Fast Moving Consumer Goods": "FMCG",
                "Oil Gas & Consumable Fuels": "Oil, Gas & Fuels"}
@@ -21,6 +23,9 @@ def load_sectors(path=None):
         sectors.update(zip(frame["Symbol"].str.strip(), frame["Industry"].str.strip()))
     except (OSError, KeyError, ValueError, AttributeError):
         pass
+    for new, old in ALIASES.items():
+        if new in sectors:
+            sectors[old] = sectors[new]
     return sectors
 
 
