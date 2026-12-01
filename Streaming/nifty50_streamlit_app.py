@@ -17,6 +17,7 @@ import os
 from html import escape
 from pathlib import Path
 from Option_chain.derivatives_history import record_sample
+from Option_chain.nifty_sectors import SHORT_NAMES, group_by_sector, load_sectors, split_columns
 try:
     from Option_chain.nifty_history_view import render_nifty_history
 except Exception as _nifty_history_import_error:  # keep the live dashboard working
@@ -148,6 +149,9 @@ td.dn { color: #dc2626 !important; }
 td.pct.up { background: #ecfdf5; font-weight: 600; }
 td.pct.dn { background: #fef2f2; font-weight: 600; }
 td.dim { color: #94a3b8 !important; }
+[data-testid="stMarkdownContainer"] table.tbl tr.sector td {
+    background: #e8eefb; font-weight: 700; border-top: 1px solid #c7d4ee !important;
+}
 
 .side { display: flex; flex-direction: column; gap: 6px; }
 @media (max-width: 760px) { .wrap { grid-template-columns: 1fr; } .tables { grid-template-columns: 1fr; } }
@@ -225,7 +229,8 @@ NIFTY50_WEIGHT_ESTIMATES = {
 }
 
 NOTES_TEXT = (
-    f"Sorted by estimated index weight (highest first). Main weight snapshot: "
+    f"Grouped by sector: biggest total weight first, then biggest stock first in each sector. "
+    f"Sector line: total Wt%, weight-averaged Chg%, total Imp. Main weight snapshot: "
     f"{WEIGHT_ESTIMATE_AS_OF} (third-party source); HEROMOTOCO, INDUSINDBK, NESTLEIND "
     "and TATAMOTORS use older project estimates. Weights drift over time and the local "
     "constituent list may not match current NIFTY 50 membership. Imp = estimated index "
@@ -542,25 +547,32 @@ def tone_class(value):
 
 
 def render_tables_html(rows):
-    per = -(-len(rows) // TABLE_COLUMNS)  # ceiling division
+    """Sector + weight order, for display only: `rows` stays weight-sorted for Top 5 and the rules."""
     out = ['<div class="tables">']
-    for c in range(TABLE_COLUMNS):
-        chunk = rows[c * per:(c + 1) * per]
-        if not chunk:
-            continue
+    for column in split_columns(group_by_sector(rows, load_sectors()), TABLE_COLUMNS):
         out.append('<table class="tbl"><thead><tr><th>Stock</th><th>Wt%</th><th>LTP</th>'
                    '<th>Chg%</th><th>Imp</th></tr></thead><tbody>')
-        for r in chunk:
-            cls = tone_class(r["pct"])
-            wt = f'{r["wt"]:.2f}' if r["wt"] is not None else "-"
-            imp = f'{r["imp"]:+.3f}' if r["imp"] is not None else "-"
+        for group in column:
+            cls = tone_class(group["imp"])
+            name = SHORT_NAMES.get(group["name"], group["name"])
+            change = f'{group["pct"]:+.2f}%' if group["pct"] is not None else "-"
             out.append(
-                f'<tr><td>{escape(r["sym"])}</td>'
-                f'<td class="dim">{wt}</td>'
-                f'<td class="{cls}">{r["ltp"]:,.2f}</td>'
-                f'<td class="pct {cls}">{r["pct"]:+.2f}%</td>'
-                f'<td class="{cls}">{imp}</td></tr>'
+                f'<tr class="sector"><td>{escape(name)} ({len(group["rows"])})</td>'
+                f'<td>{group["wt"]:.2f}</td><td></td>'
+                f'<td class="{cls}">{change}</td>'
+                f'<td class="{cls}">{group["imp"]:+.3f}</td></tr>'
             )
+            for r in group["rows"]:
+                cls = tone_class(r["pct"])
+                wt = f'{r["wt"]:.2f}' if r["wt"] is not None else "-"
+                imp = f'{r["imp"]:+.3f}' if r["imp"] is not None else "-"
+                out.append(
+                    f'<tr><td>{escape(r["sym"])}</td>'
+                    f'<td class="dim">{wt}</td>'
+                    f'<td class="{cls}">{r["ltp"]:,.2f}</td>'
+                    f'<td class="pct {cls}">{r["pct"]:+.2f}%</td>'
+                    f'<td class="{cls}">{imp}</td></tr>'
+                )
         out.append('</tbody></table>')
     out.append('</div>')
     return "".join(out)

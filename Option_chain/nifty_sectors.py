@@ -1,0 +1,71 @@
+"""Sector + weight ordering for the Live tab's NIFTY 50 table (display order only).
+
+Sector names come from nifty50_sectors.csv (columns: Symbol, Industry). Replace that file to change them.
+"""
+from pathlib import Path
+
+import pandas as pd
+
+SECTORS_PATH = Path(__file__).resolve().parents[1] / "nifty50_sectors.csv"
+OTHER = "Other"
+# Symbols still in the dashboard's stock list that are not in the sector file.
+EXTRA_SECTORS = {
+    "TATAMOTORS": "Automobile and Auto Components", "HEROMOTOCO": "Automobile and Auto Components",
+    "WIPRO": "Information Technology", "INDUSINDBK": "Financial Services",
+}
+SHORT_NAMES = {"Automobile and Auto Components": "Automobile & Auto",
+               "Fast Moving Consumer Goods": "FMCG",
+               "Oil Gas & Consumable Fuels": "Oil, Gas & Fuels"}
+
+
+def load_sectors(path=None):
+    """{symbol: sector}. If the file cannot be read, only the extra symbols are known."""
+    sectors = dict(EXTRA_SECTORS)
+    try:
+        frame = pd.read_csv(path or SECTORS_PATH).dropna(subset=["Symbol", "Industry"])
+        sectors.update(zip(frame["Symbol"].str.strip(), frame["Industry"].str.strip()))
+    except (OSError, KeyError, ValueError, AttributeError):
+        pass
+    return sectors
+
+
+def group_by_sector(rows, sectors):
+    """Biggest sector (total weight) first; inside a sector, biggest stock first. "Other" is last.
+
+    rows: dicts with sym, wt, pct, imp. The list passed in is not changed.
+    Returns dicts: name, rows, wt, imp, pct (weight-averaged change, None without weights).
+    """
+    found = {}
+    for row in rows:
+        found.setdefault(sectors.get(row["sym"], OTHER), []).append(row)
+    groups = []
+    for name, members in found.items():
+        members = sorted(members, key=lambda r: (r["wt"] is None, -(r["wt"] or 0), r["sym"]))
+        weight = sum(r["wt"] or 0 for r in members)
+        impact = sum(r["imp"] or 0 for r in members)
+        groups.append({"name": name, "rows": members, "wt": weight, "imp": impact,
+                       "pct": impact / weight * 100 if weight else None})
+    groups.sort(key=lambda g: (g["name"] == OTHER, -round(g["wt"], 6), g["name"]))
+    return groups
+
+
+def split_columns(groups, columns):
+    """Split into at most `columns` lists, keeping the order and whole sectors, as evenly as possible."""
+    if not groups:
+        return []
+    sizes = [1 + len(g["rows"]) for g in groups]       # heading line + stocks
+
+    def pack(limit):
+        out, used = [[]], 0
+        for group, size in zip(groups, sizes):
+            if out[-1] and used + size > limit:
+                out.append([])
+                used = 0
+            out[-1].append(group)
+            used += size
+        return out
+
+    limit = max(sizes)
+    while len(pack(limit)) > columns:
+        limit += 1
+    return pack(limit)
