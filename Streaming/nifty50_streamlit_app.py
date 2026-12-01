@@ -17,7 +17,7 @@ import os
 from html import escape
 from pathlib import Path
 from Option_chain.derivatives_history import record_sample
-from Option_chain.nifty_sectors import SHORT_NAMES, group_by_sector, listed_rows, load_sectors, split_columns
+from Option_chain.nifty_sectors import SHORT_NAMES, group_by_sector, listed_rows, load_sectors, shade, split_columns
 try:
     from Option_chain.nifty_history_view import render_nifty_history
 except Exception as _nifty_history_import_error:  # keep the live dashboard working
@@ -168,8 +168,13 @@ td.dim { color: #94a3b8 !important; }
 [data-testid="stMarkdownContainer"] table.tbl tr.sector td {
     background: #e8eefb; font-weight: 700; border-top: 1px solid #c7d4ee !important;
 }
-[data-testid="stMarkdownContainer"] table.tbl tr.sector.up td { background: #15803d; color: #ffffff !important; }
-[data-testid="stMarkdownContainer"] table.tbl tr.sector.dn td { background: #c62828; color: #ffffff !important; }
+[data-testid="stMarkdownContainer"] table.tbl tr.sector.flat td { background: #e2e8f0; color: #334155 !important; }
+[data-testid="stMarkdownContainer"] table.tbl tr.sector.up1 td { background: #bbf7d0; color: #166534 !important; }
+[data-testid="stMarkdownContainer"] table.tbl tr.sector.up2 td { background: #16a34a; color: #ffffff !important; }
+[data-testid="stMarkdownContainer"] table.tbl tr.sector.up3 td { background: #14532d; color: #ffffff !important; }
+[data-testid="stMarkdownContainer"] table.tbl tr.sector.dn1 td { background: #fecaca; color: #991b1b !important; }
+[data-testid="stMarkdownContainer"] table.tbl tr.sector.dn2 td { background: #ef4444; color: #ffffff !important; }
+[data-testid="stMarkdownContainer"] table.tbl tr.sector.dn3 td { background: #991b1b; color: #ffffff !important; }
 
 .side { display: flex; flex-direction: column; gap: 6px; }
 @media (max-width: 760px) { .wrap { grid-template-columns: 1fr; } .tables { grid-template-columns: 1fr; } }
@@ -251,7 +256,7 @@ NIFTY50_WEIGHT_ESTIMATES = {
 
 NOTES_TEXT = (
     f"Grouped by sector (stocks in nifty50_sectors.csv only): biggest total weight first, then biggest stock first. "
-    f"Sector line (green = up, red = down): total Wt%, weight-averaged Chg%. Main weight snapshot: "
+    f"Sector line (green = up, red = down; darker = bigger move: under 0.10% grey, under 0.50% light, under 1% medium, above that dark): total Wt%, weight-averaged Chg%. Main weight snapshot: "
     f"{WEIGHT_ESTIMATE_AS_OF} (third-party source); HEROMOTOCO, INDUSINDBK, NESTLEIND "
     "and TATAMOTORS use older project estimates. Weights drift over time and the local "
     "constituent list may not match current NIFTY 50 membership. Imp = estimated index "
@@ -576,8 +581,7 @@ def render_tables_html(rows):
         out.append('<table class="tbl"><thead><tr><th>Stock</th><th>Wt%</th><th>LTP</th>'
                    '<th>Chg%</th></tr></thead><tbody>')
         for group in column:
-            # green / red from the change as displayed, so a line showing 0.00% stays neutral
-            cls = tone_class(round(group["pct"] or 0, 2))
+            cls = shade(group["pct"])      # green / red, darker for a bigger move (see SHADE_LIMITS)
             name = SHORT_NAMES.get(group["name"], group["name"])
             change = f'{group["pct"]:+.2f}%' if group["pct"] is not None else "-"
             out.append(

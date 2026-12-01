@@ -49,6 +49,15 @@ class SectorOrderTests(unittest.TestCase):
         self.assertEqual(len(self.groups), 15)
         self.assertEqual(len(shown), 50)
 
+    def test_shade_follows_the_size_and_direction_of_the_change(self):
+        cases = [(None, "flat"), (0, "flat"), (0.04, "flat"), (-0.09, "flat"), (0.10, "up1"), (-0.10, "dn1"),
+                 (0.49, "up1"), (-0.49, "dn1"), (0.50, "up2"), (-0.50, "dn2"), (-0.99, "dn2"),
+                 (1.00, "up3"), (-1.00, "dn3"), (-2.63, "dn3"), (2.17, "up3")]
+        for value, expected in cases:
+            self.assertEqual(ns.shade(value), expected, value)
+        self.assertEqual(ns.shade(0.0999), "flat" if round(0.0999, 2) < 0.10 else "up1")
+        self.assertEqual(ns.shade(0.495), ns.shade(round(0.495, 2)))     # judged on the number shown
+
     def rows_syms(self):
         return [r["sym"] for r in self.rows]
 
