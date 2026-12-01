@@ -144,6 +144,21 @@ def strike_ranges(day, path=None):
     return found
 
 
+NEAR_MAX_PCT = 80   # "near maximum" = at or above this % of today's MIN to MAX range (80 = top 20%)
+
+
+def range_status(entry, now):
+    """'near maximum', 'above min', 'at minimum', or 'range just started' while MIN and MAX are the same."""
+    # the live value counts too: the saved log can be a second behind
+    low = min(entry["min"][0], now) if entry else now
+    high = max(entry["max"][0], now) if entry else now
+    if round(high - low, 2) <= 0:
+        return "range just started"
+    if round(now - low, 2) <= 0:
+        return "at minimum"
+    return "near maximum" if (now - low) / (high - low) * 100 >= NEAR_MAX_PCT - 1e-9 else "above min"
+
+
 def _range_html(current, ranges, now_ce, now_pe):
     """One row per strike, highest strike on top; the current strike is highlighted."""
     th = ("padding:3px 10px;border:1px solid #d5dce8;font-size:10px;color:#334155;text-align:center;"
@@ -157,14 +172,16 @@ def _range_html(current, ranges, now_ce, now_pe):
         value, when = entry[key]
         return f'<b>{value:,.2f}</b> <span style="font-size:10px;color:#64748b">at {html.escape(when)}</span>'
 
-    def above_min(entry, now):
-        """How far the current value is above today's MIN at this strike (current strike only)."""
+    def status(entry, now):
+        """The current value's place in today's range at this strike, in words (current strike only)."""
         if not now:  # this leg has no intrinsic right now
             return "-"
-        gap = round(now - entry["min"][0], 2) if entry else 0.0
-        if gap <= 0:  # the live value is today's low (the saved log can be a second behind)
-            return f'<b style="color:{BLUE}">at MIN</b>'
-        return f'<b style="color:{BLUE}">+{gap:,.2f}</b>'
+        text = range_status(entry, now)
+        look = {"near maximum": "background:#0b6b3a;color:#fff;font-weight:800",
+                "above min": "background:#bbf7d0;color:#166534;font-weight:700",
+                "at minimum": "background:#fde68a;color:#92400e;font-weight:700"}.get(text, "color:#64748b")
+        return (f'<span style="display:block;text-align:center;border-radius:4px;padding:1px 8px;{look}">'
+                f'{text}</span>')
 
     now_values = {"ce": now_ce, "pe": now_pe}
     strikes = sorted({*ranges, float(current)}, reverse=True)
@@ -178,7 +195,7 @@ def _range_html(current, ranges, now_ce, now_pe):
         for leg, bg in (("ce", "#f0fdf4"), ("pe", "#fef2f2")):
             style = f'{td}background:{"#fef3c7" if is_now else bg}'
             values = [point(data.get(leg), "min"), point(data.get(leg), "max"),
-                      above_min(data.get(leg), now_values[leg]) if is_now else "-"]
+                      status(data.get(leg), now_values[leg]) if is_now else "-"]
             cells += "".join(f'<td style="{style}">{value}</td>' for value in values)
         seen = f'{html.escape(data["first"])} – {html.escape(data["last"])}' if data else "-"
         body += (f'<tr><td style="{td}text-align:left;{mark}">{name}</td>{cells}'
@@ -187,7 +204,7 @@ def _range_html(current, ranges, now_ce, now_pe):
             f'<th style="{th}color:{GREEN}" colspan="3">CE intrinsic</th>'
             f'<th style="{th}color:{RED}" colspan="3">PE intrinsic</th>'
             f'<th style="{th}" rowspan="2">First – last reading</th></tr><tr>'
-            + "".join(f'<th style="{th}">{h}</th>' for h in ("MIN", "MAX", "Now above MIN", "MIN", "MAX", "Now above MIN")) + "</tr>")
+            + "".join(f'<th style="{th}">{h}</th>' for h in ("MIN", "MAX", "Now", "MIN", "MAX", "Now")) + "</tr>")
     count = len(strikes)
     return (f'<div style="font-size:11px;font-weight:700;color:#14213d;margin:8px 0 3px">Intrinsic range today · '
             f'{count} strike{"s" if count != 1 else ""} · zeros left out'
