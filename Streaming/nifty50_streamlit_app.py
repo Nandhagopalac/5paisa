@@ -251,7 +251,7 @@ NIFTY50_WEIGHT_ESTIMATES = {
 
 NOTES_TEXT = (
     f"Grouped by sector (stocks in nifty50_sectors.csv only): biggest total weight first, then biggest stock first. "
-    f"Sector line (green = up, red = down): total Wt%, weight-averaged Chg%, total Imp. Main weight snapshot: "
+    f"Sector line (green = up, red = down): total Wt%, weight-averaged Chg%. Main weight snapshot: "
     f"{WEIGHT_ESTIMATE_AS_OF} (third-party source); HEROMOTOCO, INDUSINDBK, NESTLEIND "
     "and TATAMOTORS use older project estimates. Weights drift over time and the local "
     "constituent list may not match current NIFTY 50 membership. Imp = estimated index "
@@ -574,7 +574,7 @@ def render_tables_html(rows):
     # only the stocks in nifty50_sectors.csv are listed; the other stocks still count for Top 5 and the rules
     for column in split_columns(group_by_sector(listed_rows(rows, sectors), sectors), TABLE_COLUMNS):
         out.append('<table class="tbl"><thead><tr><th>Stock</th><th>Wt%</th><th>LTP</th>'
-                   '<th>Chg%</th><th>Imp</th></tr></thead><tbody>')
+                   '<th>Chg%</th></tr></thead><tbody>')
         for group in column:
             # green / red from the change as displayed, so a line showing 0.00% stays neutral
             cls = tone_class(round(group["pct"] or 0, 2))
@@ -583,19 +583,16 @@ def render_tables_html(rows):
             out.append(
                 f'<tr class="sector {cls}"><td>{escape(name)} ({len(group["rows"])})</td>'
                 f'<td>{group["wt"]:.2f}</td><td></td>'
-                f'<td>{change}</td>'
-                f'<td>{group["imp"]:+.3f}</td></tr>'
+                f'<td>{change}</td></tr>'
             )
             for r in group["rows"]:
                 cls = tone_class(r["pct"])
                 wt = f'{r["wt"]:.2f}' if r["wt"] is not None else "-"
-                imp = f'{r["imp"]:+.3f}' if r["imp"] is not None else "-"
                 out.append(
                     f'<tr><td>{escape(r["sym"])}</td>'
                     f'<td class="dim">{wt}</td>'
                     f'<td class="{cls}">{r["ltp"]:,.2f}</td>'
-                    f'<td class="pct {cls}">{r["pct"]:+.2f}%</td>'
-                    f'<td class="{cls}">{imp}</td></tr>'
+                    f'<td class="pct {cls}">{r["pct"]:+.2f}%</td></tr>'
                 )
         out.append('</tbody></table>')
     out.append('</div>')
@@ -606,43 +603,57 @@ PALETTE = ("#0f766e", "#2563eb", "#ea580c", "#9333ea", "#0891b2")
 
 
 def render_chart_svg(chart_df, symbols):
-    width, height = 420, 165
-    left, right, top, bottom = 38, 412, 8, 134
+    """Impact of the top-5 stocks over the last 5 minutes. Drawn at about the size it is shown at,
+    so the text stays readable: green zone above zero, red below, names at the end of each line."""
+    width, height = 290, 176
+    left, right, top, bottom = 40, 206, 10, 142
     values = [float(v) for s in symbols for v in chart_df[s].dropna()]
-    scale = max(max((abs(v) for v in values), default=0.0) * 1.15, 0.02)
-
-    def xp(i, n):
-        return left if n <= 1 else left + i * (right - left) / (n - 1)
+    scale = max(max((abs(v) for v in values), default=0.0) * 1.25, 0.02)
 
     def yp(v):
         return top + (scale - v) * (bottom - top) / (2 * scale)
 
     n = len(chart_df)
+
+    def xp(i):
+        return right if n <= 1 else left + i * (right - left) / (n - 1)
+
+    zero = yp(0)
     p = [f'<svg viewBox="0 0 {width} {height}" style="display:block;width:100%;height:auto;'
-         f'font-family:Arial,sans-serif">']
-    for tick in (-scale, 0, scale):
+         f'font-family:Arial,sans-serif">',
+         f'<rect x="{left}" y="{top}" width="{right - left}" height="{zero - top:.1f}" fill="#ecfdf5"/>',
+         f'<rect x="{left}" y="{zero:.1f}" width="{right - left}" height="{bottom - zero:.1f}" fill="#fef2f2"/>']
+    for tick in (scale, scale / 2, 0, -scale / 2, -scale):
         y = yp(tick)
-        stroke = "#94a3b8" if tick == 0 else "#edf1f6"
-        p.append(f'<line x1="{left}" y1="{y:.1f}" x2="{right}" y2="{y:.1f}" stroke="{stroke}"/>')
-        p.append(f'<text x="{left - 4}" y="{y + 3:.1f}" text-anchor="end" font-size="9" '
-                 f'fill="#64748b">{tick:+.3f}</text>')
+        zero_line = abs(tick) < 1e-12
+        p.append(f'<line x1="{left}" y1="{y:.1f}" x2="{right}" y2="{y:.1f}" '
+                 f'stroke="{"#64748b" if zero_line else "#dbe3ee"}" stroke-width="{1.2 if zero_line else 1}"'
+                 f'{"" if zero_line else " stroke-dasharray=\"3 3\""}/>')
+        p.append(f'<text x="{left - 5}" y="{y + 3.5:.1f}" text-anchor="end" font-size="10" '
+                 f'fill="{"#334155" if zero_line else "#64748b"}">{tick:+.3f}</text>')
+    ends = []
     for si, sym in enumerate(symbols):
+        color = PALETTE[si % len(PALETTE)]
         series = chart_df[sym].tolist()
-        pts = [f'{xp(i, n):.1f},{yp(float(v)):.1f}' for i, v in enumerate(series) if pd.notna(v)]
+        pts = [f'{xp(i):.1f},{yp(float(v)):.1f}' for i, v in enumerate(series) if pd.notna(v)]
+        last = next(((i, float(v)) for i, v in reversed(list(enumerate(series))) if pd.notna(v)), None)
         if pts:
-            color = PALETTE[si % len(PALETTE)]
-            p.append(f'<polyline fill="none" stroke="{color}" stroke-width="2" '
+            p.append(f'<polyline fill="none" stroke="{color}" stroke-width="2.4" '
                      f'stroke-linejoin="round" stroke-linecap="round" points="{" ".join(pts)}"/>')
-            last = next(((i, float(v)) for i, v in reversed(list(enumerate(series))) if pd.notna(v)), None)
-            if last:
-                p.append(f'<circle cx="{xp(last[0], n):.1f}" cy="{yp(last[1]):.1f}" r="3" '
-                         f'fill="#fff" stroke="{color}" stroke-width="2"/>')
-        lx = 6 + si * 82
-        p.append(f'<rect x="{lx}" y="153" width="8" height="3" rx="1" fill="{PALETTE[si % len(PALETTE)]}"/>'
-                 f'<text x="{lx + 11}" y="157" font-size="9" font-weight="600" fill="#334155">{escape(sym)}</text>')
+        if last:
+            p.append(f'<circle cx="{xp(last[0]):.1f}" cy="{yp(last[1]):.1f}" r="3.6" '
+                     f'fill="#fff" stroke="{color}" stroke-width="2.4"/>')
+            ends.append([yp(last[1]), color, sym])
+    ends.sort()
+    for k in range(1, len(ends)):                      # keep the names from sitting on top of each other
+        ends[k][0] = max(ends[k][0], ends[k - 1][0] + 12)
+    for y, color, sym in ends:
+        p.append(f'<text x="{right + 9}" y="{y + 3.5:.1f}" font-size="10" font-weight="700" fill="{color}">'
+                 f'{escape(sym)}</text>')
     if n:
-        p.append(f'<text x="{left}" y="146" font-size="8" fill="#94a3b8">{chart_df.index[0].strftime("%H:%M:%S")}</text>'
-                 f'<text x="{right}" y="146" text-anchor="end" font-size="8" fill="#94a3b8">'
+        p.append(f'<text x="{left}" y="{bottom + 16}" font-size="10" fill="#64748b">'
+                 f'{chart_df.index[0].strftime("%H:%M:%S")}</text>'
+                 f'<text x="{right}" y="{bottom + 16}" text-anchor="end" font-size="10" fill="#64748b">'
                  f'{chart_df.index[-1].strftime("%H:%M:%S")}</text>')
     p.append('</svg>')
     return "".join(p)
@@ -808,7 +819,7 @@ def live_view(part="all"):
     chart = render_chart_svg(chart_df, symbols) if symbols else ""
     side = (
         '<div class="side">'
-        f'<div class="card"><h4>TOP 5 BY WEIGHT - IMPACT (5 MIN, pp)</h4>{chart}</div>'
+        f'<div class="card"><h4>TOP 5 BY WEIGHT · IMPACT, LAST 5 MIN (pp)</h4>{chart}</div>'
         f'<div class="card"><h4>TOP 5 NOW (Chg%  Imp)</h4>{"".join(t5_rows)}</div>'
         f'<div class="card"><h4>MARKET BREADTH</h4>{breadth}</div>'
         '</div>'
