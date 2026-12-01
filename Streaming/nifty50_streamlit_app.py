@@ -108,6 +108,22 @@ CSS = """
 }
 [data-testid="stVerticalBlock"] { gap: 0.3rem; }
 
+/* main tabs: big, bold, a filled tab for the selected page */
+[data-testid="stTabs"] [data-baseweb="tab-list"] {
+    gap: 6px; background: #dfe6f3; padding: 5px 6px; border-radius: 12px; border-bottom: none !important;
+}
+[data-testid="stTabs"] button[data-baseweb="tab"] {
+    height: auto; padding: 8px 20px; border-radius: 9px; background: transparent;
+    transition: background .15s, box-shadow .15s;
+}
+[data-testid="stTabs"] button[data-baseweb="tab"] p { font-size: 1.05rem !important; font-weight: 700 !important; color: #475569; }
+[data-testid="stTabs"] button[data-baseweb="tab"]:hover { background: #eef2fa; }
+[data-testid="stTabs"] button[data-baseweb="tab"][aria-selected="true"] {
+    background: #14213d; box-shadow: 0 2px 6px rgba(20, 33, 61, .35);
+}
+[data-testid="stTabs"] button[data-baseweb="tab"][aria-selected="true"] p { color: #ffffff; }
+[data-testid="stTabs"] div[data-baseweb="tab-highlight"], [data-testid="stTabs"] div[data-baseweb="tab-border"] { display: none !important; }
+
 .topbar {
     display: flex; flex-wrap: wrap; align-items: center; gap: 5px;
     background: #14213d; border-radius: 10px; padding: 5px 10px; margin-bottom: 6px;
