@@ -9,6 +9,7 @@ from datetime import datetime, timedelta
 import pandas as pd
 import streamlit as st
 
+from Option_chain import nifty_monthly_returns
 from Option_chain.nifty_ohlc_panel import market_closed
 from Option_chain.synthetic_future import INDIA_TIME, SPOT_REQUEST
 
@@ -133,6 +134,7 @@ def _body(client):
         cache.update(day=now.date(), tried=time.monotonic())
         try:
             cache["data"], cache["error"] = fetch_daily(client, now.date()), ""
+            cache["fetched"] = now.date()  # the day the candles in "data" were downloaded
         except Exception as error:  # keep the last good data; never break the page
             cache["error"] = f"Could not load daily history from 5paisa: {error}"
     if cache.get("error"):
@@ -148,6 +150,11 @@ def _body(client):
         if day > daily["date"].iloc[-1] + timedelta(days=4):
             st.warning(f"Daily history ends on {daily['date'].iloc[-1]:%d %b %Y}: 'yesterday' may be out of date.")
         st.markdown(checks_html(current, levels(daily, day), label), unsafe_allow_html=True)
+    try:
+        nifty_monthly_returns.render(daily, cache.get("fetched", now.date()), now, point)
+    except Exception as error:  # the rest of the history must still show
+        st.warning(f"Monthly returns could not be shown: {error}")
+    st.markdown("**Daily records**")
     table = records(daily)
     rows = st.selectbox("Days shown", [20, 60, 120, "All"], key="nifty_daily_rows")
     shown = table if rows == "All" else table.head(int(rows))
