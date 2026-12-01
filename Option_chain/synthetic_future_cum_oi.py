@@ -273,14 +273,16 @@ def rows_html(d, row):
             pair = delta.get(key)
             if pair:
                 bits.append(f"{label} {_lakh(pair[index], True)}")
-        extra = f' <span style="opacity:.8">({" · ".join(bits)})</span>' if bits else ""
+        extra = (f'<br><span style="font-size:10px;font-weight:600;color:#64748b">{" · ".join(bits)}</span>'
+                 if bits else "")
         return f"{_lakh(oi['ce' if index == 0 else 'pe'])}{extra}"
 
     text, colour = bias(oi["ce"], oi["pe"])
     low, high = oi["strikes"][0], oi["strikes"][-1]
     return (row(f"Cumulative OI CE ({low}–{high})", line(0))
             + row(f"Cumulative OI PE ({low}–{high})", line(1))
-            + row("PE − CE OI", f"{_lakh(oi['pe'] - oi['ce'], True)} · {html.escape(text)}", colour, colour)
+            + row("PE − CE OI", f"{_lakh(oi['pe'] - oi['ce'], True)}<br>"
+                  f'<span style="font-size:10px;font-weight:600">{html.escape(text)}</span>', colour, colour)
             + (row("OI feed update", html.escape(d["oi_update"])) if d.get("oi_update") else ""))
 
 

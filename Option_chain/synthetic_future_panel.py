@@ -139,25 +139,64 @@ def _n(value, decimals=2):
     return text.rstrip("0").rstrip(".") if decimals and "." in text else text
 
 
-def _row(label, value, value_bg=VALUE_BG, label_bg=LABEL_BG):
-    cell = "padding:2px 6px;color:#fff;text-align:center;border:1px solid #fff;font-size:11px;line-height:1.25;"
-    return (f'<tr><td style="{cell}background:{label_bg}">{html.escape(label)}</td>'
-            f'<td style="{cell}background:{value_bg}">{value}</td></tr>')
+def _accent(label):
+    """Left bar colour: green for a CE row, red for a PE row (same colours as the range table)."""
+    words = label.replace("(", " ").split()
+    if "CE" in words:
+        return "#16a34a"
+    if "PE" in words:
+        return "#dc2626"
+    return "transparent"
+
+
+def _row(label, value, value_bg=None, label_bg=None, tint=None, big=False):
+    """One summary line: label on the left, value on the right.
+
+    value_bg / label_bg (used by the OI bias line) fill the whole line with that colour;
+    tint = (background, text colour) is a softer highlight; big = larger value.
+    """
+    base = "padding:4px 8px;border-bottom:1px solid #e5e9f0;line-height:1.3;"
+    if value_bg or label_bg:
+        fill = value_bg or label_bg
+        label_style = f"{base}background:{fill};color:#fff;font-weight:600;font-size:11px;text-align:left;"
+        value_style = f"{base}background:{fill};color:#fff;font-weight:700;font-size:12px;text-align:right;"
+    else:
+        background, ink = tint or ("#ffffff", "#0f172a")
+        label_style = (f"{base}background:{background if tint else '#f8fafc'};color:#475569;"
+                       f"font-size:11px;text-align:left;border-left:4px solid {_accent(label)};")
+        value_style = (f"{base}background:{background};color:{ink};font-weight:700;"
+                       f"font-size:{15 if big else 12}px;text-align:right;font-variant-numeric:tabular-nums;")
+    return (f'<tr><td style="{label_style}">{html.escape(label)}</td>'
+            f'<td style="{value_style}">{value}</td></tr>')
+
+
+def _section(title):
+    return (f'<tr><td colspan="2" style="padding:5px 8px 2px;background:#eef2f8;color:#64748b;font-size:10px;'
+            f'font-weight:700;letter-spacing:.06em;border-bottom:1px solid #d5dce8">{html.escape(title)}</td></tr>')
 
 
 def panel_html(d):
-    future_text = "-" if d["future"] is None else (
-        f'{_n(d["future"])} (basis {d["basis"]:+.2f})' if d["basis"] is not None else _n(d["future"]))
+    if d["future"] is None:
+        future_text = "-"
+    elif d["basis"] is None:
+        future_text = _n(d["future"])
+    else:
+        colour = "#15803d" if d["basis"] >= 0 else "#b91c1c"
+        future_text = (f'{_n(d["future"])} <span style="color:{colour};font-size:11px">'
+                       f'(basis {d["basis"]:+.2f})</span>')
     future_name = (f'NIFTY FUT {d["future_expiry"]:%d %b %Y}' if d["future_expiry"] else "-")
     summary = "".join([
-        _row("Spot", _n(d["spot"])),
+        _section("PRICES"),
+        _row("Spot", _n(d["spot"]), big=True),
         _row(f'CE {d["atm"]} LTP', _n(d["ce"])),
         _row(f'PE {d["atm"]} LTP', _n(d["pe"])),
         _row("Strike + (CE-PE)", _n(d["diff"])),
-        _row("Synthetic Future", _n(d["synthetic"]), ORANGE, ORANGE),
-        _row("Future", future_text, TEAL, TEAL),
+        _section("FUTURES"),
+        _row("Synthetic Future", _n(d["synthetic"]), tint=("#ffedd5", "#9a3412"), big=True),
+        _row("Future", future_text, tint=("#ccfbf1", "#115e59")),
         _row("Future symbol", html.escape(future_name)),
         _row("Last option trade", html.escape(d["last_trade"] or "-")),
+        _section("OPEN INTEREST"),
         oi_view.rows_html(d, _row),
     ])
 
@@ -196,8 +235,9 @@ def panel_html(d):
     # summary on the left, strike chain on the right; wraps to one column in a narrow / split window
     return (f'<div style="max-width:900px;font-family:sans-serif">{title}'
             '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:flex-start">'
-            f'<div style="flex:1 1 300px;min-width:0"><table style="border-collapse:collapse;width:100%;'
-            f'table-layout:fixed;margin:0">{summary}</table></div>'
+            f'<div style="flex:1 1 300px;min-width:0;border:1px solid #d5dce8;border-radius:6px;overflow:hidden">'
+            f'<table style="border-collapse:collapse;width:100%;table-layout:fixed;margin:0">'
+            f'<colgroup><col style="width:46%"><col style="width:54%"></colgroup>{summary}</table></div>'
             f'<div style="flex:1.3 1 380px;min-width:0"><table style="border-collapse:collapse;width:100%;'
             f'table-layout:fixed;margin:0">{"".join(chain)}</table></div></div>'
             f'<div style="font-size:10px;color:#64748b;margin-top:4px">Basis = future − synthetic future. '
