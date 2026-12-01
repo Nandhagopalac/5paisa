@@ -28,12 +28,20 @@ def make_rows():
 class SectorOrderTests(unittest.TestCase):
     def setUp(self):
         self.rows = make_rows()
-        self.groups = ns.group_by_sector(self.rows, ns.load_sectors())
+        self.sectors = ns.load_sectors()
+        self.shown = ns.listed_rows(self.rows, self.sectors)
+        self.groups = ns.group_by_sector(self.shown, self.sectors)
 
-    def test_every_dashboard_stock_has_a_sector_and_appears_once(self):
+    def test_only_stocks_in_the_csv_are_listed_once(self):
         shown = [r["sym"] for g in self.groups for r in g["rows"]]
-        self.assertEqual(sorted(shown), sorted(r["sym"] for r in self.rows))
+        self.assertEqual(len(shown), len(set(shown)))
+        self.assertEqual(set(self.rows_syms()) - set(shown), {"INDUSINDBK", "HEROMOTOCO", "WIPRO", "TATAMOTORS"})
         self.assertNotIn(ns.OTHER, [g["name"] for g in self.groups])
+        financials = next(g for g in self.groups if g["name"] == "Financial Services")
+        self.assertNotIn("INDUSINDBK", [r["sym"] for r in financials["rows"]])
+
+    def rows_syms(self):
+        return [r["sym"] for r in self.rows]
 
     def test_sectors_and_stocks_are_ordered_by_weight(self):
         totals = [g["wt"] for g in self.groups]
@@ -58,7 +66,8 @@ class SectorOrderTests(unittest.TestCase):
         self.assertEqual(ns.split_columns([], 2), [])
 
     def test_missing_sector_file_still_shows_every_stock(self):
-        groups = ns.group_by_sector(self.rows, ns.load_sectors(ROOT / "no_such_file.csv"))
+        none = ns.load_sectors(ROOT / "no_such_file.csv")
+        groups = ns.group_by_sector(ns.listed_rows(self.rows, none), none)
         self.assertEqual(sum(len(g["rows"]) for g in groups), len(self.rows))
         self.assertEqual(groups[-1]["name"], ns.OTHER)
 

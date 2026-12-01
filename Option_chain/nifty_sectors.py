@@ -8,25 +8,25 @@ import pandas as pd
 
 SECTORS_PATH = Path(__file__).resolve().parents[1] / "nifty50_sectors.csv"
 OTHER = "Other"
-# Symbols still in the dashboard's stock list that are not in the sector file.
-EXTRA_SECTORS = {
-    "TATAMOTORS": "Automobile and Auto Components", "HEROMOTOCO": "Automobile and Auto Components",
-    "WIPRO": "Information Technology", "INDUSINDBK": "Financial Services",
-}
 SHORT_NAMES = {"Automobile and Auto Components": "Automobile & Auto",
                "Fast Moving Consumer Goods": "FMCG",
                "Oil Gas & Consumable Fuels": "Oil, Gas & Fuels"}
 
 
 def load_sectors(path=None):
-    """{symbol: sector}. If the file cannot be read, only the extra symbols are known."""
-    sectors = dict(EXTRA_SECTORS)
+    """{symbol: sector} for the stocks in the file ({} if it cannot be read)."""
+    sectors = {}
     try:
         frame = pd.read_csv(path or SECTORS_PATH).dropna(subset=["Symbol", "Industry"])
         sectors.update(zip(frame["Symbol"].str.strip(), frame["Industry"].str.strip()))
     except (OSError, KeyError, ValueError, AttributeError):
         pass
     return sectors
+
+
+def listed_rows(rows, sectors):
+    """Only the stocks named in the sector file. If the file is unusable, every stock is kept."""
+    return [r for r in rows if r["sym"] in sectors] if sectors else list(rows)
 
 
 def group_by_sector(rows, sectors):

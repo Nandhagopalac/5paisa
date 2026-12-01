@@ -17,7 +17,7 @@ import os
 from html import escape
 from pathlib import Path
 from Option_chain.derivatives_history import record_sample
-from Option_chain.nifty_sectors import SHORT_NAMES, group_by_sector, load_sectors, split_columns
+from Option_chain.nifty_sectors import SHORT_NAMES, group_by_sector, listed_rows, load_sectors, split_columns
 try:
     from Option_chain.nifty_history_view import render_nifty_history
 except Exception as _nifty_history_import_error:  # keep the live dashboard working
@@ -231,7 +231,7 @@ NIFTY50_WEIGHT_ESTIMATES = {
 }
 
 NOTES_TEXT = (
-    f"Grouped by sector: biggest total weight first, then biggest stock first in each sector. "
+    f"Grouped by sector (stocks in nifty50_sectors.csv only): biggest total weight first, then biggest stock first. "
     f"Sector line (green = up, red = down): total Wt%, weight-averaged Chg%, total Imp. Main weight snapshot: "
     f"{WEIGHT_ESTIMATE_AS_OF} (third-party source); HEROMOTOCO, INDUSINDBK, NESTLEIND "
     "and TATAMOTORS use older project estimates. Weights drift over time and the local "
@@ -551,7 +551,9 @@ def tone_class(value):
 def render_tables_html(rows):
     """Sector + weight order, for display only: `rows` stays weight-sorted for Top 5 and the rules."""
     out = ['<div class="tables">']
-    for column in split_columns(group_by_sector(rows, load_sectors()), TABLE_COLUMNS):
+    sectors = load_sectors()
+    # only the stocks in nifty50_sectors.csv are listed; the other stocks still count for Top 5 and the rules
+    for column in split_columns(group_by_sector(listed_rows(rows, sectors), sectors), TABLE_COLUMNS):
         out.append('<table class="tbl"><thead><tr><th>Stock</th><th>Wt%</th><th>LTP</th>'
                    '<th>Chg%</th><th>Imp</th></tr></thead><tbody>')
         for group in column:
