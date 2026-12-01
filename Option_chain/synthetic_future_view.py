@@ -157,6 +157,16 @@ def _range_html(current, ranges, now_ce, now_pe):
         value, when = entry[key]
         return f'<b>{value:,.2f}</b> <span style="font-size:10px;color:#64748b">at {html.escape(when)}</span>'
 
+    def above_min(entry, now):
+        """How far the current value is above today's MIN at this strike (current strike only)."""
+        if not now:  # this leg has no intrinsic right now
+            return "-"
+        gap = round(now - entry["min"][0], 2) if entry else 0.0
+        if gap <= 0:  # the live value is today's low (the saved log can be a second behind)
+            return f'<b style="color:{BLUE}">at MIN</b>'
+        return f'<b style="color:{BLUE}">+{gap:,.2f}</b>'
+
+    now_values = {"ce": now_ce, "pe": now_pe}
     strikes = sorted({*ranges, float(current)}, reverse=True)
     body = ""
     for strike in strikes:
@@ -164,24 +174,27 @@ def _range_html(current, ranges, now_ce, now_pe):
         is_now = strike == float(current)
         mark = "background:#fef3c7;" if is_now else ""
         name = f'<b>{strike:,.0f}</b>' + (' <span style="font-size:10px;color:#b45309">◀ now</span>' if is_now else "")
-        cells = "".join(
-            f'<td style="{td}background:{"#fef3c7" if is_now else bg}">{point(data.get(leg), key)}</td>'
-            for leg, bg in (("ce", "#f0fdf4"), ("pe", "#fef2f2")) for key in ("min", "max"))
+        cells = ""
+        for leg, bg in (("ce", "#f0fdf4"), ("pe", "#fef2f2")):
+            style = f'{td}background:{"#fef3c7" if is_now else bg}'
+            values = [point(data.get(leg), "min"), point(data.get(leg), "max"),
+                      above_min(data.get(leg), now_values[leg]) if is_now else "-"]
+            cells += "".join(f'<td style="{style}">{value}</td>' for value in values)
         seen = f'{html.escape(data["first"])} – {html.escape(data["last"])}' if data else "-"
         body += (f'<tr><td style="{td}text-align:left;{mark}">{name}</td>{cells}'
                  f'<td style="{td}font-size:10px;color:#64748b;{mark}">{seen}</td></tr>')
     head = (f'<tr><th style="{th}" rowspan="2">Strike</th>'
-            f'<th style="{th}color:{GREEN}" colspan="2">CE intrinsic</th>'
-            f'<th style="{th}color:{RED}" colspan="2">PE intrinsic</th>'
+            f'<th style="{th}color:{GREEN}" colspan="3">CE intrinsic</th>'
+            f'<th style="{th}color:{RED}" colspan="3">PE intrinsic</th>'
             f'<th style="{th}" rowspan="2">First – last reading</th></tr><tr>'
-            + "".join(f'<th style="{th}">{h}</th>' for h in ("MIN", "MAX", "MIN", "MAX")) + "</tr>")
+            + "".join(f'<th style="{th}">{h}</th>' for h in ("MIN", "MAX", "Now above MIN", "MIN", "MAX", "Now above MIN")) + "</tr>")
     count = len(strikes)
     return (f'<div style="font-size:11px;font-weight:700;color:#14213d;margin:8px 0 3px">Intrinsic range today · '
             f'{count} strike{"s" if count != 1 else ""} · zeros left out'
             f'<span style="font-weight:600;color:{BLUE};margin-left:14px">Now at {current:,.0f}: '
             f'CE {_dash(now_ce)} · PE {_dash(now_pe)}</span></div>'
             '<div style="max-height:330px;overflow:auto"><table style="border-collapse:collapse;'
-            f'font-family:sans-serif;min-width:640px"><thead style="position:sticky;top:0;z-index:1">{head}</thead><tbody>{body}</tbody></table></div>')
+            f'font-family:sans-serif;min-width:820px"><thead style="position:sticky;top:0;z-index:1">{head}</thead><tbody>{body}</tbody></table></div>')
 
 
 def _live_card(rows):

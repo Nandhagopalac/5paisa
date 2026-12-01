@@ -40,6 +40,20 @@ class StrikeRangeTests(unittest.TestCase):
         self.assertEqual(text.count("◀ now"), 1)
         self.assertIn("<b>26,000</b>", view._range_html(26000, {}, 0, 0))    # current strike with no log yet
 
+    def test_now_above_min_only_on_current_strike(self):
+        ranges = view.strike_ranges("x", self.path)                     # 25,950: CE min 2.5, PE min 7.5
+        rows = view._range_html(25950, ranges, 32.9, 0).split("<tbody>")[1].split("</tr>")
+        current = next(r for r in rows if "◀ now" in r)
+        other = next(r for r in rows if "<b>25,900</b>" in r)
+        self.assertIn("+30.40", current)
+        self.assertEqual(current.count("<td"), 8)
+        self.assertNotIn("+", other)
+        self.assertNotIn("at MIN", other)
+        for now in (2.5, 1.0):                                            # equal to, or below, the saved MIN
+            self.assertIn("at MIN", view._range_html(25950, ranges, now, 0))
+        self.assertIn("at MIN", view._range_html(26000, {}, 0, 5))       # first reading at a new strike
+        self.assertIn("+1.50", view._range_html(25950, ranges, 0, 9))    # PE side
+
     def test_card_follows_strike_and_put_future_column_is_gone(self):
         table = view._calc_table(view._calc_rows([{"time": "a", "strike": 25950, "ce": 90, "pe": 100}]))
         self.assertNotIn("Strike − IV", table)
