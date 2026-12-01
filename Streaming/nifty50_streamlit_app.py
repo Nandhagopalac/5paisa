@@ -152,6 +152,8 @@ td.dim { color: #94a3b8 !important; }
 [data-testid="stMarkdownContainer"] table.tbl tr.sector td {
     background: #e8eefb; font-weight: 700; border-top: 1px solid #c7d4ee !important;
 }
+[data-testid="stMarkdownContainer"] table.tbl tr.sector.up td { background: #15803d; color: #ffffff !important; }
+[data-testid="stMarkdownContainer"] table.tbl tr.sector.dn td { background: #c62828; color: #ffffff !important; }
 
 .side { display: flex; flex-direction: column; gap: 6px; }
 @media (max-width: 760px) { .wrap { grid-template-columns: 1fr; } .tables { grid-template-columns: 1fr; } }
@@ -230,7 +232,7 @@ NIFTY50_WEIGHT_ESTIMATES = {
 
 NOTES_TEXT = (
     f"Grouped by sector: biggest total weight first, then biggest stock first in each sector. "
-    f"Sector line: total Wt%, weight-averaged Chg%, total Imp. Main weight snapshot: "
+    f"Sector line (green = up, red = down): total Wt%, weight-averaged Chg%, total Imp. Main weight snapshot: "
     f"{WEIGHT_ESTIMATE_AS_OF} (third-party source); HEROMOTOCO, INDUSINDBK, NESTLEIND "
     "and TATAMOTORS use older project estimates. Weights drift over time and the local "
     "constituent list may not match current NIFTY 50 membership. Imp = estimated index "
@@ -553,14 +555,15 @@ def render_tables_html(rows):
         out.append('<table class="tbl"><thead><tr><th>Stock</th><th>Wt%</th><th>LTP</th>'
                    '<th>Chg%</th><th>Imp</th></tr></thead><tbody>')
         for group in column:
-            cls = tone_class(group["imp"])
+            # green / red from the change as displayed, so a line showing 0.00% stays neutral
+            cls = tone_class(round(group["pct"] or 0, 2))
             name = SHORT_NAMES.get(group["name"], group["name"])
             change = f'{group["pct"]:+.2f}%' if group["pct"] is not None else "-"
             out.append(
-                f'<tr class="sector"><td>{escape(name)} ({len(group["rows"])})</td>'
+                f'<tr class="sector {cls}"><td>{escape(name)} ({len(group["rows"])})</td>'
                 f'<td>{group["wt"]:.2f}</td><td></td>'
-                f'<td class="{cls}">{change}</td>'
-                f'<td class="{cls}">{group["imp"]:+.3f}</td></tr>'
+                f'<td>{change}</td>'
+                f'<td>{group["imp"]:+.3f}</td></tr>'
             )
             for r in group["rows"]:
                 cls = tone_class(r["pct"])
