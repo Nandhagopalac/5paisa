@@ -47,6 +47,21 @@ class OiTests(unittest.TestCase):
         self.assertIn("DOWN", oi.bias(300, 200)[0])
         self.assertIn("neutral", oi.bias(5, 5)[0])
 
+    def test_panel_bias_follows_the_bigger_side(self):
+        def page(ce, pe):
+            d = snapshot()
+            d["oi"] = {**d["oi"], "ce": ce, "pe": pe}
+            return panel.panel_html(d)
+        down = page(2.54e7, 2.35e7)              # CE higher: bias DOWN, red, PE - CE negative
+        self.assertIn("CE OI higher: bias DOWN", down)
+        self.assertNotIn("PE OI higher", down)
+        self.assertIn("#c62828", down)
+        self.assertIn("−19.00 L", down)
+        up = page(2.35e7, 2.54e7)                # PE higher: bias UP, green
+        self.assertIn("PE OI higher: bias UP", up)
+        self.assertNotIn("CE OI higher", up)
+        self.assertIn("+19.00 L", up)
+
     def test_missing_oi_is_reported_not_crashed(self):
         d = panel.take_panel(PanelClient(25367.5), make_contracts(), FUTURES, date(2026, 12, 1))
         self.assertFalse(d["oi"]["available"])
