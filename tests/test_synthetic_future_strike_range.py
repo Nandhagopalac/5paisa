@@ -56,6 +56,26 @@ class StrikeRangeTests(unittest.TestCase):
         self.assertEqual(text.count("◀ now"), 1)
         self.assertIn("<b>26,000</b>", view._range_html(26000, {}, 0, 0))    # current strike with no log yet
 
+    def test_median_is_the_middle_of_min_and_max(self):
+        entry = {"min": (0.50, "a"), "max": (44.00, "b")}
+        self.assertEqual(view.median_status(entry, 30), (22.25, "above median"))
+        self.assertEqual(view.median_status(entry, 22.25), (22.25, "at median"))
+        self.assertEqual(view.median_status(entry, 8), (22.25, "below median"))
+        self.assertEqual(view.median_status(entry, None), (22.25, ""))      # other strikes: no live value
+        # a live value outside the saved range moves the middle with it
+        self.assertEqual(view.median_status(entry, 50), (25.25, "above median"))
+        self.assertEqual(view.median_status(None, 7), (7.0, "at median"))
+        self.assertIsNone(view.median_status(None, None))
+
+    def test_range_table_shows_a_median_column(self):
+        ranges = {25650.0: {"ce": {"min": (0.5, "09:58:00"), "max": (44.0, "09:36:36")}, "pe": None,
+                            "first": "09:23:04", "last": "13:07:15"}}
+        page = view._range_html(25650, ranges, 30.0, None)
+        self.assertEqual(page.count(">Median<"), 2)
+        self.assertIn("22.25", page)
+        self.assertIn("above median", page)
+        self.assertEqual(page.count("above median") + page.count("below median"), 1)
+
     def use_rules(self, text):
         self.addCleanup(lambda: (ci.RULES_PATH.write_text("rule,value\n"), ci.refresh_settings()))
         ci.RULES_PATH.write_text("rule,value\n" + text)
@@ -104,7 +124,7 @@ class StrikeRangeTests(unittest.TestCase):
         current = next(r for r in rows if "◀ now" in r)
         other = next(r for r in rows if "<b>25,900</b>" in r)
         self.assertIn(">above min</span>", current)
-        self.assertEqual((current.count("<span style=\"display:block"), current.count("<td")), (1, 8))
+        self.assertEqual((current.count("<span style=\"display:block"), current.count("<td")), (2, 10))
         self.assertNotIn("display:block", other)
         self.assertIn(">near maximum</span>", view._range_html(25950, ranges, 21, 0))
 

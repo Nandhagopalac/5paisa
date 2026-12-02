@@ -145,6 +145,24 @@ def strike_ranges(day, path=None):
     return found
 
 
+def median_status(entry, now):
+    """(median, text) for one leg: the middle of today's MIN and MAX, and where the current value sits.
+
+    Text is "above median", "below median" or "at median". The live value counts as part of the range,
+    as in range_status. Returns None when there is no value to compare.
+    """
+    lows = ([entry["min"][0]] if entry else []) + ([now] if now else [])
+    highs = ([entry["max"][0]] if entry else []) + ([now] if now else [])
+    if not lows:
+        return None
+    low, high = min(lows), max(highs)
+    middle = round((low + high) / 2, 2)
+    if not now:
+        return middle, ""
+    gap = round(now - middle, 2)
+    return middle, "above median" if gap > 0 else "below median" if gap < 0 else "at median"
+
+
 def range_status(entry, now):
     """"near maximum" starts at near_max_pct (Trading Rules tab; 80 = top 20%) of today's MIN to MAX range.
 
@@ -190,6 +208,20 @@ def _range_html(current, ranges, now_ce, now_pe):
         return (f'<span style="display:block;text-align:center;border-radius:4px;padding:1px 8px;{look}">'
                 f'{text}</span>')
 
+    def median(entry, now, is_now):
+        """Middle of MIN and MAX; the current strike also says whether the value is above or below it."""
+        result = median_status(entry, now if is_now else None)
+        if not result:
+            return "-"
+        middle, text = result
+        if not text:
+            return f"<b>{middle:,.2f}</b>"
+        look = {"above median": "background:#bbf7d0;color:#166534",
+                "below median": "background:#fde68a;color:#92400e"}.get(text, "background:#e2e8f0;color:#334155")
+        return (f"<b>{middle:,.2f}</b>"
+                f'<span style="display:block;text-align:center;border-radius:4px;padding:0 6px;margin-top:2px;'
+                f'font-size:10px;font-weight:700;{look}">{text}</span>')
+
     now_values = {"ce": now_ce, "pe": now_pe}
     strikes = sorted({*ranges, float(current)}, reverse=True)
     body = ""
@@ -202,23 +234,24 @@ def _range_html(current, ranges, now_ce, now_pe):
         for leg, bg in (("ce", "#f0fdf4"), ("pe", "#fef2f2")):
             style = f'{td}background:{"#fef3c7" if is_now else bg}'
             values = [point(data.get(leg), "min"), point(data.get(leg), "max"),
+                      median(data.get(leg), now_values[leg], is_now),
                       status(data.get(leg), now_values[leg]) if is_now else "-"]
             cells += "".join(f'<td style="{style}">{value}</td>' for value in values)
         seen = f'{html.escape(data["first"])} – {html.escape(data["last"])}' if data else "-"
         body += (f'<tr><td style="{td}text-align:left;{mark}">{name}</td>{cells}'
                  f'<td style="{td}font-size:10px;color:#64748b;{mark}">{seen}</td></tr>')
     head = (f'<tr><th style="{th}" rowspan="2">Strike</th>'
-            f'<th style="{th}color:{GREEN}" colspan="3">CE intrinsic</th>'
-            f'<th style="{th}color:{RED}" colspan="3">PE intrinsic</th>'
+            f'<th style="{th}color:{GREEN}" colspan="4">CE intrinsic</th>'
+            f'<th style="{th}color:{RED}" colspan="4">PE intrinsic</th>'
             f'<th style="{th}" rowspan="2">First – last reading</th></tr><tr>'
-            + "".join(f'<th style="{th}">{h}</th>' for h in ("MIN", "MAX", "Now", "MIN", "MAX", "Now")) + "</tr>")
+            + "".join(f'<th style="{th}">{h}</th>' for h in ("MIN", "MAX", "Median", "Now", "MIN", "MAX", "Median", "Now")) + "</tr>")
     count = len(strikes)
     return (f'<div style="font-size:11px;font-weight:700;color:#14213d;margin:8px 0 3px">Intrinsic range today · '
             f'{count} strike{"s" if count != 1 else ""} · zeros left out'
             f'<span style="font-weight:600;color:{BLUE};margin-left:14px">Now at {current:,.0f}: '
             f'CE {_dash(now_ce)} · PE {_dash(now_pe)}</span></div>'
             '<div style="max-height:330px;overflow:auto"><table style="border-collapse:collapse;'
-            f'font-family:sans-serif;min-width:820px"><thead style="position:sticky;top:0;z-index:1">{head}</thead><tbody>{body}</tbody></table></div>')
+            f'font-family:sans-serif;min-width:960px"><thead style="position:sticky;top:0;z-index:1">{head}</thead><tbody>{body}</tbody></table></div>')
 
 
 def _live_card(rows):
