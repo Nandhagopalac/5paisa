@@ -17,7 +17,7 @@ market_hours_only,no,yes = real orders only 09:15 to last_entry on weekdays / no
 confirm_order,no,yes = ask for the Y key before each order / no = place the order immediately with no question
 last_entry,15:15,no new real orders from this time (used when market_hours_only is yes)
 max_orders,2,stop after this many real orders in a day
-signal_lookback,5,BUY needs this second's intrinsic above each of the last N values in the list. The first N non-zero values of the day only fill the list.
+signal_lookback,1,BUY needs this second's intrinsic above each of the last N values in the list. The first N non-zero values of the day only fill the list.
 signal_show_no_buy,yes,Display only. The saved log and the trader are not affected.
 signal_buy_only,no,"On: NO BUY values are skipped, so each new BUY must beat the previous BUY (N then mostly sets the start-of-day warm-up). Off: every non-zero value enters, so the last N keep moving."
 signal_strike_trend,no,On: after the strike steps down (25900 to 25850) there is no CE BUY until it steps up again. After a step up there is no PE BUY until it steps down. Before the first step of the day both are allowed.
