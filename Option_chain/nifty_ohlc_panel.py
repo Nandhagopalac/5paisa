@@ -127,18 +127,37 @@ def direction(points):
     return "No change", GREY
 
 
+SOFT = {GREEN: ("#d1fae5", "#065f46"), RED: ("#fee2e2", "#991b1b"), ORANGE: ("#ffedd5", "#9a3412")}
+
+
 def table_html(title, rows):
-    cell = "border:1px solid #fff;padding:2px 6px;text-align:center;width:50%"
-    body = "".join(
-        f'<tr style="background:{color};color:#fff">'
-        f'<td style="{cell}">{label}</td><td style="{cell}">{value}</td></tr>'
-        for label, value, color in rows
-    )
+    """A card like the synthetic-future summary: label left, bold value right.
+
+    rows: (label, value, colour[, style]). colour GREY = plain; GREEN / RED / ORANGE = a soft tint;
+    style "solid" fills the whole line with the colour, "big" enlarges the value.
+    """
+    base = "padding:2px 7px;border-bottom:1px solid #e5e9f0;line-height:1.2;vertical-align:middle;"
+    body = ""
+    for row in rows:
+        label, value, colour = row[:3]
+        style = row[3] if len(row) > 3 else ""
+        if style == "solid":
+            label_css = f"{base}background:{colour};color:#fff;font-weight:600;font-size:10px;text-align:left;"
+            value_css = f"{base}background:{colour};color:#fff;font-weight:700;font-size:11px;text-align:right;"
+        else:
+            background, ink = SOFT.get(colour, ("#ffffff", "#0f172a"))
+            label_css = (f"{base}background:{background if colour in SOFT else '#f8fafc'};color:#475569;"
+                         "font-size:10px;text-align:left;")
+            value_css = (f"{base}background:{background};color:{ink};font-weight:700;text-align:right;"
+                         f"font-size:{13 if style == 'big' else 11}px;font-variant-numeric:tabular-nums;")
+        body += f'<tr><td style="{label_css}">{label}</td><td style="{value_css}">{value}</td></tr>'
     return (
-        '<table style="width:100%;border-collapse:collapse;font-family:Arial;'
-        'font-size:11px;line-height:1.25;margin:0 0 8px 0">'
-        f'<tr><th colspan="2" style="background:{BLUE};color:#fff;padding:3px;'
-        f'text-align:center">{title}</th></tr>{body}</table>'
+        '<div style="border:1px solid #d5dce8;border-radius:6px;overflow:hidden;margin:0 0 8px 0;'
+        'font-family:Arial,sans-serif">'
+        f'<div style="background:{BLUE};color:#fff;padding:3px 7px;font-size:11px;font-weight:700;'
+        f'text-align:center">{title}</div>'
+        '<table style="width:100%;border-collapse:collapse;table-layout:fixed;margin:0">'
+        f'<colgroup><col style="width:46%"><col style="width:54%"></colgroup>{body}</table></div>'
     )
 
 
@@ -150,8 +169,8 @@ def build_tables(o, h, l, c, avg=AVG_RANGE):
         ("Open", f"{o:,.2f}", GREY),
         ("High", f"{h:,.2f} (+{d['up_from_open']:,.2f} from open)", GREEN),
         ("Low", f"{l:,.2f} ({0 - d['down_from_open']:+,.2f} from open)", RED),
-        ("Current", f"{c:,.2f}", ORANGE),
-        ("Current vs Open", move_text, move_color),
+        ("Current", f"{c:,.2f}", ORANGE, "big"),
+        ("Current vs Open", move_text, move_color, "solid" if move_color != GREY else ""),
         ("Current from High", f"{d['from_high']:,.2f}", GREY),
         ("Current from Low", f"+{d['from_low']:,.2f}", GREY),
     ]

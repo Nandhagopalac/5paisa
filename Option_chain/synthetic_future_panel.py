@@ -155,7 +155,7 @@ def _row(label, value, value_bg=None, label_bg=None, tint=None, big=False):
     value_bg / label_bg (used by the OI bias line) fill the whole line with that colour;
     tint = (background, text colour) is a softer highlight; big = larger value.
     """
-    base = "padding:2px 7px;border-bottom:1px solid #e5e9f0;line-height:1.2;"
+    base = "padding:2px 7px;border-bottom:1px solid #e5e9f0;line-height:1.2;vertical-align:middle;"
     if value_bg or label_bg:
         fill = value_bg or label_bg
         label_style = f"{base}background:{fill};color:#fff;font-weight:600;font-size:10px;text-align:left;"
