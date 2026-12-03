@@ -684,17 +684,23 @@ def update_history(rows):
 
 def render_derivatives_volume():
     now = time.monotonic()
-    if now - st.session_state.nse_derivatives_last_poll >= DERIVATIVES_REFRESH_SECONDS:
+    failures = st.session_state.get("nse_derivatives_failures", 0)
+    wait = min(DERIVATIVES_REFRESH_SECONDS * 2 ** failures, 300)   # NSE refusing us: ask less and less often
+    if now - st.session_state.nse_derivatives_last_poll >= wait:
         st.session_state.nse_derivatives_last_poll = now
         try:
             st.session_state.nse_derivatives_data = fetch_market_data()
             st.session_state.nse_derivatives_error = None
+            st.session_state.nse_derivatives_failures = 0
             try:
                 record_sample(*st.session_state.nse_derivatives_data)  # saves one reading per 10 min
             except OSError as error:
                 st.session_state.nse_derivatives_error = f"Could not save history: {error}"
         except RuntimeError as error:
-            st.session_state.nse_derivatives_error = str(error)
+            st.session_state.nse_derivatives_failures = failures + 1
+            st.session_state.nse_derivatives_error = (
+                f"{error} (trying again in "
+                f"{min(DERIVATIVES_REFRESH_SECONDS * 2 ** (failures + 1), 300)} s)")
 
     data = st.session_state.nse_derivatives_data
     if data is None:

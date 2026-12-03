@@ -5,8 +5,24 @@ import requests
 from PIL import Image, ImageDraw, ImageFont
 
 
-PAGE_URL = "https://www.nseindia.in/market-data/equity-derivatives-watch"
-API_URL = "https://www.nseindia.in/api/liveEquity-derivatives?index=top20_contracts"
+HOSTS = ("https://www.nseindia.com", "https://www.nseindia.in")   # tried in this order
+PAGE_PATH = "/market-data/equity-derivatives-watch"
+API_PATH = "/api/liveEquity-derivatives?index=top20_contracts"
+PAGE_URL = HOSTS[0] + PAGE_PATH
+API_URL = HOSTS[0] + API_PATH
+BROWSER_HEADERS = {
+    "User-Agent": ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                   "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"),
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+    "Accept-Language": "en-US,en;q=0.9",
+    "Accept-Encoding": "gzip, deflate",
+    "Connection": "keep-alive",
+    "Upgrade-Insecure-Requests": "1",
+}
+API_HEADERS = {"Accept": "application/json, text/plain, */*", "X-Requested-With": "XMLHttpRequest",
+               "Sec-Fetch-Dest": "empty", "Sec-Fetch-Mode": "cors", "Sec-Fetch-Site": "same-origin"}
+_session = None          # kept between calls: NSE hands out cookies on the first page visit
+_session_host = None
 DEFAULT_OUTPUT = Path(__file__).resolve().with_name("equity_derivatives_ce_pe.png")
 
 
@@ -32,25 +48,37 @@ def format_indian(value):
     return ",".join(reversed(groups)) + "," + last_three
 
 
-def fetch_market_data():
-    session = requests.Session()
-    session.headers.update(
-        {
-            "User-Agent": (
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                "AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36"
-            ),
-            "Referer": PAGE_URL,
-        }
-    )
-    try:
-        page_response = session.get(PAGE_URL, timeout=30)
-        page_response.raise_for_status()
-        response = session.get(API_URL, timeout=30)
-        response.raise_for_status()
-    except requests.RequestException as exc:
-        raise RuntimeError(f"Could not retrieve NSE market data: {exc}") from exc
+def _get_json_response():
+    """The API response, after the page visit NSE wants first (cookies). Reuses the cookies from the last call and
+    starts over on the other NSE host when NSE answers 403/401."""
+    global _session, _session_host
+    problems = []
+    order = ([_session_host] + [h for h in HOSTS if h != _session_host]) if _session is not None else list(HOSTS)
+    for attempt_host in order:
+        if _session is None or attempt_host != _session_host:
+            _session = requests.Session()
+            _session.headers.update(BROWSER_HEADERS)
+            _session_host = attempt_host
+            try:   # first visit: the home page and then the watch page give the cookies the API checks
+                _session.get(attempt_host + "/", timeout=20)
+                _session.get(attempt_host + PAGE_PATH, timeout=20, headers={"Referer": attempt_host + "/"})
+            except requests.RequestException as exc:
+                problems.append(f"{attempt_host}: {exc}")
+                _session = None
+                continue
+        try:
+            response = _session.get(attempt_host + API_PATH, timeout=30,
+                                    headers={**API_HEADERS, "Referer": attempt_host + PAGE_PATH})
+            response.raise_for_status()
+            return response
+        except requests.RequestException as exc:
+            problems.append(f"{attempt_host}: {exc}")
+            _session = None          # cookies may have expired: next try starts with a fresh visit
+    raise RuntimeError("Could not retrieve NSE market data: " + " | ".join(problems))
 
+
+def fetch_market_data():
+    response = _get_json_response()
     try:
         payload = response.json()
     except ValueError as exc:
