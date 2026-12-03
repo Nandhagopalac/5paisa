@@ -1,7 +1,6 @@
 rule,value,what it does
 allow_ce,yes,yes = CALL (CE) entries allowed
 allow_pe,yes,yes = PUT (PE) entries allowed
-buy_streak,4,BUY signals in a row needed (0 = skip the signal and place one entry per run)
 use_top_stocks,yes,yes = top stocks of TOP 5 NOW must agree (CE positive / PE negative)
 top_stocks,3,how many of the top 5 must agree
 use_impact,yes,yes = Top-5 impact must agree (CE above 0 / PE below 0)

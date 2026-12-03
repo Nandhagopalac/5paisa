@@ -71,12 +71,9 @@ def assess(cfg, moment, live):
     seconds = rules.now_seconds(moment)
     rows = trader.read_signal_rows(moment.date().isoformat())
     snapshot, _ = trader.read_snapshot()
-    side = (rules.market_side(snapshot, cfg.breadth_up_min) if cfg.buy_streak == 0
-            else rules.candidate_side(rows, seconds, cfg.buy_streak))
+    side = rules.market_side(snapshot, cfg.breadth_up_min)
     if side is None:
-        why = ("no fresh dashboard data" if cfg.buy_streak == 0
-               else f"waiting for {cfg.buy_streak} BUY in a row (CE or PE, not both)")
-        return State(rows=rows, blocked=why)
+        return State(rows=rows, blocked="no fresh dashboard data")
     checks = rules.evaluate(side, rows, snapshot, seconds, cfg,
                             trader.day_ranges(moment.date().isoformat()) if cfg.use_median else None)
     spot = None

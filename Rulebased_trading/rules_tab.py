@@ -24,7 +24,6 @@ EDIT_FLAG = "RULES_EDIT"
 # group -> (rule, label)
 GROUPS = {
     "Entry side": [("allow_ce", "Allow CE entries"), ("allow_pe", "Allow PE entries")],
-    "Signals": [("buy_streak", "BUY signals needed in a row")],
     "Signal rule": [("signal_lookback", "Compare with the last N values"),
                     ("signal_buy_only", "Keep only BUY values in that list"),
                     ("signal_show_no_buy", "Show NO BUY rows in the table"),
@@ -65,7 +64,7 @@ HELP = {
 # screen layout: one list per card column, each entry is (card title, [rows]); a tuple row is side by side
 LAYOUT = [
     [("🎯 Entry and strike", ["allow_ce", "allow_pe", "use_itm", ("itm_points", "itm_steps")])],
-    [("✅ Entry checks", ["buy_streak", "use_top_stocks", "top_stocks", "use_impact",
+    [("✅ Entry checks", ["use_top_stocks", "top_stocks", "use_impact",
                           "use_breadth", "breadth_up_min", "use_median"])],
     [("🧾 Order", [("lots", "lot_size"), "intraday"]),
      ("📶 BUY signal rule", ["signal_lookback", "signal_buy_only", "signal_strike_trend", "signal_show_no_buy"])],

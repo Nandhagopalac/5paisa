@@ -22,7 +22,6 @@ class Settings:
     intraday: bool = False
     market_hours_only: bool = True
     confirm_order: bool = True
-    buy_streak: int = 3
     top_stocks: int = 3
     breadth_up_min: int = 15
     itm_steps: int = 1
@@ -42,8 +41,9 @@ class Settings:
 _BOOLS = {"allow_ce", "allow_pe", "use_top_stocks", "use_impact", "use_breadth", "use_itm", "use_median", "intraday", "market_hours_only", "confirm_order",
           "signal_buy_only", "signal_show_no_buy",
           "signal_strike_trend"}
-_INTS = {"buy_streak": 0, "top_stocks": 1, "breadth_up_min": 0, "itm_steps": 1, "itm_points": 0, "lots": 1, "lot_size": 1,
+_INTS = {"top_stocks": 1, "breadth_up_min": 0, "itm_steps": 1, "itm_points": 0, "lots": 1, "lot_size": 1,
          "max_orders": 1, "signal_lookback": 1, "near_max_pct": 1, "near_min_points": 0}
+_RETIRED = {"buy_streak"}   # BUY-in-a-row rule was removed; an old line in entry_rules.csv is ignored
 _YES = {"yes", "y", "true", "1", "on"}
 _NO = {"no", "n", "false", "0", "off"}
 
@@ -74,6 +74,8 @@ def parse(text):
             if name == "near_max_pct" and value > 100:
                 raise ValueError(f"{where}: {name} must be at most 100, got {value}")
             values[name] = value
+        elif name in _RETIRED:
+            continue   # old line from an earlier version of the file: ignored
         elif name == "last_entry":
             try:
                 hour, minute = (int(part) for part in raw.split(":")[:2])

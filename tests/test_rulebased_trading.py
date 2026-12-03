@@ -23,29 +23,6 @@ def snap(net=0.2, up=20, pcts=(0.5, 0.3, 0.1, -0.2, -0.4)):
             "top5": [{"sym": f"S{i}", "pct": p, "imp": 0.0} for i, p in enumerate(pcts)]}
 
 
-class StreakTests(unittest.TestCase):
-    def test_three_in_a_row(self):
-        r = rows(("NO BUY", "NO BUY"), ("BUY", "NO BUY"), ("BUY", "NO BUY"), ("BUY", "NO BUY"))
-        now = 36003
-        self.assertEqual(rules.streak(r, "CE", now), 3)
-        self.assertEqual(rules.streak(r, "PE", now), 0)
-        self.assertEqual(rules.candidate_side(r, now), "CE")
-
-    def test_two_is_not_enough_and_a_break_resets(self):
-        r = rows(("BUY", "NO BUY"), ("BUY", "NO BUY"), ("NO BUY", "NO BUY"), ("BUY", "NO BUY"), ("BUY", "NO BUY"))
-        self.assertLess(rules.streak(r, "CE", 36004), 3)
-
-    def test_stale_or_gapped_rows_do_not_count(self):
-        r = rows(("BUY", "NO BUY"), ("BUY", "NO BUY"), ("BUY", "NO BUY"))
-        self.assertEqual(rules.streak(r, "CE", 36002 + 30), 0)           # dashboard stopped
-        r[1]["time"] = "10:00:10"                                          # gap in the seconds
-        self.assertLess(rules.streak(r, "CE", 36002), 3)
-
-    def test_both_legs_is_ambiguous(self):
-        r = rows(("BUY", "BUY"), ("BUY", "BUY"), ("BUY", "BUY"))
-        self.assertIsNone(rules.candidate_side(r, 36002))
-
-
 class StrikeTests(unittest.TestCase):
     def test_points_in_the_money(self):
         self.assertEqual(rules.itm_strike(25607.2, "CE", points=200), 25400)
@@ -87,17 +64,17 @@ class ConfigTests(unittest.TestCase):
         self.assertIsInstance(config.load_settings(), config.Settings)
 
     def test_ticks_and_numbers(self):
-        cfg = config.parse("rule,value,what\nuse_breadth,no,x\nallow_pe,YES,y\nallow_ce,no,z\nbuy_streak,5,\nlast_entry,14:45,")
+        cfg = config.parse("rule,value,what\nuse_breadth,no,x\nallow_pe,YES,y\nallow_ce,no,z\nlast_entry,14:45,")
         self.assertFalse(cfg.use_breadth)
         self.assertFalse(cfg.allow_ce)
-        self.assertEqual((cfg.buy_streak, cfg.last_entry), (5, "14:45"))
+        self.assertEqual(cfg.last_entry, "14:45")
 
     def test_excel_style_file(self):
-        cfg = config.parse("\ufeffrule,value,what it does\r\nlots,2,\"two, lots\"\r\n\r\nbuy_streak,0,\r\n")
-        self.assertEqual((cfg.lots, cfg.buy_streak), (2, 0))
+        cfg = config.parse("\ufeffrule,value,what it does\r\nlots,2,\"two, lots\"\r\n\r\n")
+        self.assertEqual(cfg.lots, 2)
 
     def test_bad_lines_fail_loudly(self):
-        for bad in ("use_typo,yes", "buy_streak,three", "lots,0", "last_entry,25:99", "nonsense,1", "use_itm,maybe"):
+        for bad in ("use_typo,yes", "lots,0", "last_entry,25:99", "nonsense,1", "use_itm,maybe"):
             with self.assertRaises(ValueError, msg=bad):
                 config.parse(bad)
 
@@ -111,11 +88,9 @@ class ConfigTests(unittest.TestCase):
         self.assertTrue(all("skipped" in c.detail for c in checks[2:]))
         self.assertTrue(all(c.ok for c in rules.evaluate("CE", r, None, 36002, off)))   # no snapshot needed
 
-    def test_side_switched_off_and_streak_length(self):
+    def test_side_switched_off(self):
         r = rows(("BUY", "NO BUY"), ("BUY", "NO BUY"), ("BUY", "NO BUY"))
         self.assertFalse(all(c.ok for c in rules.evaluate("CE", r, snap(), 36002, config.Settings(allow_ce=False))))
-        self.assertFalse(all(c.ok for c in rules.evaluate("CE", r, snap(), 36002, config.Settings(buy_streak=4))))
-        self.assertEqual(rules.candidate_side(r, 36002, need=4), None)
 
     def test_atm_when_itm_unticked(self):
         from tests.test_synthetic_future import make_contracts
@@ -130,16 +105,19 @@ class ConfigTests(unittest.TestCase):
                                               config.Settings(use_itm=False))[0], 25350)      # ATM
 
 
-class NoSignalModeTests(unittest.TestCase):
-    def test_zero_streak_skips_the_signal(self):
-        cfg = config.parse("buy_streak,0")
-        self.assertEqual(cfg.buy_streak, 0)
-        checks = rules.evaluate("CE", [], snap(), 36000, cfg)          # no signal rows at all
+class NoSignalRuleTests(unittest.TestCase):
+    def test_no_buy_in_a_row_rule_any_more(self):
+        checks = rules.evaluate("CE", [], snap(), 36000, config.Settings())   # no signal rows at all
         self.assertTrue(all(c.ok for c in checks))
-        self.assertIn("skipped", checks[1].detail)
+        self.assertFalse(any("in a row" in c.name or "BUY signal" in c.name for c in checks))
+        self.assertFalse(hasattr(config.Settings(), "buy_streak"))
+
+    def test_old_buy_streak_line_is_ignored(self):
+        cfg = config.parse("buy_streak,4\nlots,2")
+        self.assertEqual(cfg.lots, 2)
 
     def test_confirm_order_switch(self):
-        self.assertTrue(config.parse("buy_streak,1").confirm_order)
+        self.assertTrue(config.parse("lots,1").confirm_order)
         self.assertFalse(config.parse("confirm_order,no").confirm_order)
 
     def test_market_side(self):
@@ -149,17 +127,17 @@ class NoSignalModeTests(unittest.TestCase):
         self.assertEqual(rules.market_side(snap(net=0, up=10)), "PE")
         self.assertIsNone(rules.market_side(None))
 
-    def test_trader_places_one_paper_entry_with_zero_streak(self):
+    def test_trader_places_one_paper_entry(self):
         import types
         calls = []
         saved = (trader.execute, trader.press_key, trader.log_trade, trader.load_current_settings,
                  trader.read_snapshot, trader.read_signal_rows, trader.time.sleep,
-                 trader.latest_logged_spot, trader.core.load_contracts)
+                 trader.latest_logged_spot, trader.core.load_contracts, trader.core.upcoming_expiries)
         try:
             trader.execute = lambda cmd, env, cwd: (calls.append(cmd), (0, ""))[1]
             trader.press_key = lambda prompt: True
             trader.log_trade = lambda *a, **k: None
-            cfg = config.parse("buy_streak,0")
+            cfg = config.Settings(itm_points=200, confirm_order=False, market_hours_only=False)
             trader.load_current_settings = lambda e: (cfg, "")
             trader.read_signal_rows = lambda day, **k: []
             trader.read_snapshot = lambda *a, **k: (dict(snap(net=-0.2, up=10, pcts=(-1, -1, -1, 0, 0)), spot=25607.0), 0)
@@ -167,11 +145,12 @@ class NoSignalModeTests(unittest.TestCase):
             trader.time.sleep = lambda s: None
             args = types.SimpleNamespace(live=False, expiry=None)
             trader.core.load_contracts = lambda: __import__("tests.test_synthetic_future", fromlist=["x"]).make_contracts()
+            trader.core.upcoming_expiries = lambda contracts: sorted(contracts["Expiry"].unique())
             trader.run(args)
         finally:
             (trader.execute, trader.press_key, trader.log_trade, trader.load_current_settings,
              trader.read_snapshot, trader.read_signal_rows, trader.time.sleep,
-             trader.latest_logged_spot, trader.core.load_contracts) = saved
+             trader.latest_logged_spot, trader.core.load_contracts, trader.core.upcoming_expiries) = saved
         self.assertEqual(len(calls), 1)
         self.assertNotIn("--confirm", calls[0])                  # paper = dry run
         self.assertEqual(calls[0][calls[0].index("--scripcode") + 1], "258002")  # PE 25800 = spot 25607 + 200 points

@@ -192,7 +192,6 @@ def run(args):
             print("Fast order connection ready (logged in, connection kept warm).")
         except Exception as error:  # noqa: BLE001 - any failure falls back to the normal order script
             print(f"Fast path not available ({error}); will use Place_marketorder.py (slower).")
-    armed = {"CE": True, "PE": True}
     placed = 0
     last_line = ""
     last_error = error
@@ -210,53 +209,42 @@ def run(args):
         seconds = rules.now_seconds(moment)
         signal_rows = read_signal_rows(day)
         snapshot, _ = read_snapshot()
-        for side in ("CE", "PE"):  # a leg re-arms once its BUY streak has broken
-            if not signal_rows or signal_rows[-1].get("ce_signal" if side == "CE" else "pe_signal") != "BUY":
-                armed[side] = True
         spot = None
-        if cfg.buy_streak == 0:
-            # BUY signal skipped: the market rules pick the side. The spot comes from the dashboard's
-            # live snapshot, else the newest signal-log row; paper mode may also use the last logged spot.
-            side = rules.market_side(snapshot, cfg.breadth_up_min)
-            fresh_row = bool(signal_rows) and seconds - rules.seconds_of_day(signal_rows[-1]["time"]) <= rules.MAX_SIGNAL_AGE
-            if snapshot and snapshot.get("spot"):
-                spot = float(snapshot["spot"])
-            elif fresh_row:
-                spot = float(signal_rows[-1]["spot"])
-            else:
-                spot = None if args.live else latest_logged_spot()
-            if side is not None and spot is None:
-                if args.live and not entry_allowed_now(moment, cfg.last_entry, cfg.market_hours_only)[0]:
-                    status(f"{moment:%H:%M:%S}  market closed - real orders only on weekdays 09:15 to {cfg.last_entry}")
-                else:
-                    status(f"{moment:%H:%M:%S}  no fresh NIFTY spot from the dashboard yet "
-                           "(open the dashboard in this same project folder)")
-                time.sleep(1)
-                continue
+        # The market rules pick the side (no BUY-in-a-row rule). The spot comes from the dashboard's
+        # live snapshot, else the newest signal-log row; paper mode may also use the last logged spot.
+        side = rules.market_side(snapshot, cfg.breadth_up_min)
+        fresh_row = bool(signal_rows) and seconds - rules.seconds_of_day(signal_rows[-1]["time"]) <= rules.MAX_SIGNAL_AGE
+        if snapshot and snapshot.get("spot"):
+            spot = float(snapshot["spot"])
+        elif fresh_row:
+            spot = float(signal_rows[-1]["spot"])
         else:
-            side = rules.candidate_side(signal_rows, seconds, cfg.buy_streak)
+            spot = None if args.live else latest_logged_spot()
+        if side is not None and spot is None:
+            if args.live and not entry_allowed_now(moment, cfg.last_entry, cfg.market_hours_only)[0]:
+                status(f"{moment:%H:%M:%S}  market closed - real orders only on weekdays 09:15 to {cfg.last_entry}")
+            else:
+                status(f"{moment:%H:%M:%S}  no fresh NIFTY spot from the dashboard yet "
+                       "(open the dashboard in this same project folder)")
+            time.sleep(1)
+            continue
         if args.live:
             allowed, why = entry_allowed_now(moment, cfg.last_entry, cfg.market_hours_only)
         else:
             allowed, why = True, ""   # paper mode ignores market hours so you can rehearse any time
         if side is None:
-            line = (f"{moment:%H:%M:%S}  waiting for the dashboard data (no BUY signal needed)" if cfg.buy_streak == 0
-                    else f"{moment:%H:%M:%S}  waiting for {cfg.buy_streak} BUY in a row (CE or PE, not both)")
+            line = f"{moment:%H:%M:%S}  waiting for the dashboard data"
         else:
             checks = rules.evaluate(side, signal_rows, snapshot, seconds, cfg,
                                     day_ranges(day) if cfg.use_median else None)
-            ready = all(c.ok for c in checks) and allowed and armed[side] and placed < cfg.max_orders
+            ready = all(c.ok for c in checks) and allowed and placed < cfg.max_orders
             line = f"{moment:%H:%M:%S}  {side} - " + ("ALL RULES OK" if ready else "rules not all met")
             if ready:
                 print("\n" + line)
                 show(checks)
                 placed += handle_entry(args, cfg, contracts, expiry, side, signal_rows, moment, day, spot, orderer)
-                armed[side] = False
-                last_line = ""
-                if cfg.buy_streak == 0:
-                    print("\nbuy_streak = 0 places one entry per run. Start the trader again for another.")
-                    return
-                continue
+                print("\nOne entry per run. Start the trader again for another.")
+                return
             if line != last_line:
                 print("\n" + line + ("" if allowed else f" ({why})")
                       + (f" (max {cfg.max_orders} orders reached)" if placed >= cfg.max_orders else ""))

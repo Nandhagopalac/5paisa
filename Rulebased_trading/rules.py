@@ -1,9 +1,9 @@
 """Your entry rules as plain, testable functions (no orders are placed here).
 
-Direction comes from the second-by-second BUY signals; the other rules must agree:
+Direction comes from the market: Top-5 impact decides (above 0 = CE, below 0 = PE; exactly 0 falls back
+to market breadth). There is no BUY-signal-in-a-row rule any more. The other rules must agree:
 
               CALL (CE) entry                    PUT (PE) entry
-  signal      3 BUY in a row on CE signal        3 BUY in a row on PE signal
   top 3       top 3 of TOP 5 NOW all positive    top 3 of TOP 5 NOW all negative
   impact      Top-5 impact > 0                   Top-5 impact < 0
   breadth     advancing stocks  > 15             advancing stocks <= 15
@@ -22,11 +22,9 @@ LOT_SIZE = 65          # NIFTY lot size (same default as Order/market/market.ps1
 LOTS = 1
 STRIKE_STEP = 50
 ITM_STEPS = 1          # 1 = the first strike in the money
-BUY_STREAK = 3         # consecutive BUY seconds needed
 BREADTH_UP_MIN = 15    # CE needs more than this many advancing stocks, PE needs this many or fewer
 TOP_N = 3              # how many of the top-5 stocks must agree
 MAX_SIGNAL_AGE = 5.0   # seconds; older signal rows mean the dashboard stopped
-MAX_GAP = 3            # seconds allowed between two signal rows to still count as "in a row"
 
 
 @dataclass
@@ -39,23 +37,6 @@ class Check:
 def seconds_of_day(text):
     hour, minute, second = (int(part) for part in str(text).split(":")[:3])
     return hour * 3600 + minute * 60 + second
-
-
-def streak(rows, side, now_seconds, max_age=MAX_SIGNAL_AGE, max_gap=MAX_GAP):
-    """How many BUY rows in a row, ending at the newest row, for side 'CE' or 'PE'.
-
-    rows: chronological dicts with 'time' (HH:MM:SS) and 'ce_signal' / 'pe_signal'.
-    Returns 0 if the newest row is stale, is not BUY, or the rows are not consecutive seconds."""
-    key = "ce_signal" if side == "CE" else "pe_signal"
-    if not rows or now_seconds - seconds_of_day(rows[-1]["time"]) > max_age:
-        return 0
-    count, newer = 0, None
-    for row in reversed(rows):
-        stamp = seconds_of_day(row["time"])
-        if row.get(key) != "BUY" or (newer is not None and newer - stamp > max_gap):
-            break
-        count, newer = count + 1, stamp
-    return count
 
 
 def itm_strike(spot, side, step=STRIKE_STEP, steps=ITM_STEPS, points=0):
@@ -96,13 +77,7 @@ def evaluate(side, rows, snapshot, now_seconds, settings=None, ranges=None):
     cfg = settings or Settings()
     sign = 1 if side == "CE" else -1
     allowed = cfg.allow_ce if side == "CE" else cfg.allow_pe
-    run = streak(rows, side, now_seconds)
     checks = [Check(f"{side} entries switched on", allowed, "on" if allowed else "OFF in entry_rules.csv")]
-    if cfg.buy_streak == 0:
-        checks.append(Check("BUY signal", True, "skipped (buy_streak = 0)"))
-    else:
-        checks.append(Check(f"{cfg.buy_streak} BUY in a row ({side} signal)", run >= cfg.buy_streak,
-                            f"{run} in a row"))
     if cfg.use_median:
         checks.append(median_check(side, rows, ranges))
     needs_data = cfg.use_top_stocks or cfg.use_impact or cfg.use_breadth
@@ -134,7 +109,7 @@ def evaluate(side, rows, snapshot, now_seconds, settings=None, ranges=None):
 
 
 def market_side(snapshot, breadth_up_min=BREADTH_UP_MIN):
-    """Direction when the BUY signal is skipped (buy_streak = 0): Top-5 impact decides
+    """Direction of the entry: Top-5 impact decides
     (positive -> CE, negative -> PE); if it is exactly 0, market breadth decides."""
     if not snapshot:
         return None
@@ -142,15 +117,6 @@ def market_side(snapshot, breadth_up_min=BREADTH_UP_MIN):
     if net != 0:
         return "CE" if net > 0 else "PE"
     return "CE" if int(snapshot.get("gainers", 0)) > breadth_up_min else "PE"
-
-
-def candidate_side(rows, now_seconds, need=BUY_STREAK):
-    """'CE' or 'PE' when exactly one leg has the BUY streak; None when none or both (ambiguous)."""
-    ce = streak(rows, "CE", now_seconds) >= need
-    pe = streak(rows, "PE", now_seconds) >= need
-    if ce == pe:
-        return None
-    return "CE" if ce else "PE"
 
 
 def now_seconds(moment=None):
