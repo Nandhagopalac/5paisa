@@ -25,7 +25,7 @@ Your rules pick CE or PE and are checked again at the key press. `confirm_order`
 Holding the key does not repeat; presses made while not ready are not remembered. `max_orders` counts
 every live attempt today (sent or failed), also after a restart. There is no exit or stop-loss.
 
-Rules (rules.py): the side comes from Top-5 impact (> 0 = CE, < 0 = PE; 0 falls back to breadth). CE entry needs top 3 of TOP 5 NOW positive,
+Rules (rules.py): the side comes from the top stocks: top 3 of TOP 5 NOW all positive = CE, all negative = PE, mixed = wait (with that rule off, Top-5 impact decides). CE entry needs top 3 of TOP 5 NOW positive,
 Top-5 impact > 0 and advancing stocks > 15. PE entry is the mirror (top 3 negative,
 impact < 0, advancing <= 15). There is no BUY-in-a-row rule. First ITM strike, 1 lot (65), market order, via Order/market/Place_marketorder.py.
 Before sending, the rules are checked again after your keypress. No exit / stop-loss logic is included.

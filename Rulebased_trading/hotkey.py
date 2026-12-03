@@ -71,9 +71,11 @@ def assess(cfg, moment, live):
     seconds = rules.now_seconds(moment)
     rows = trader.read_signal_rows(moment.date().isoformat())
     snapshot, _ = trader.read_snapshot()
-    side = rules.market_side(snapshot, cfg.breadth_up_min)
+    side = rules.market_side(snapshot, cfg.breadth_up_min, cfg.top_stocks if cfg.use_top_stocks else 0)
     if side is None:
-        return State(rows=rows, blocked="no fresh dashboard data")
+        why = (f"top {cfg.top_stocks} of TOP 5 NOW are not all positive or all negative"
+               if snapshot and cfg.use_top_stocks else "no fresh dashboard data")
+        return State(rows=rows, blocked=why)
     checks = rules.evaluate(side, rows, snapshot, seconds, cfg,
                             trader.day_ranges(moment.date().isoformat()) if cfg.use_median else None)
     spot = None

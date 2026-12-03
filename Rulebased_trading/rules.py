@@ -1,7 +1,8 @@
 """Your entry rules as plain, testable functions (no orders are placed here).
 
-Direction comes from the market: Top-5 impact decides (above 0 = CE, below 0 = PE; exactly 0 falls back
-to market breadth). There is no BUY-signal-in-a-row rule any more. The other rules must agree:
+Direction comes from the market. With "Top 5 stocks must agree" on, the top N of TOP 5 NOW decide: all
+positive = CE, all negative = PE, mixed = wait. With that rule off, Top-5 impact decides (above 0 = CE,
+below 0 = PE; exactly 0 falls back to market breadth). There is no BUY-signal-in-a-row rule any more. The other rules must agree:
 
               CALL (CE) entry                    PUT (PE) entry
   top 3       top 3 of TOP 5 NOW all positive    top 3 of TOP 5 NOW all negative
@@ -108,11 +109,20 @@ def evaluate(side, rows, snapshot, now_seconds, settings=None, ranges=None):
     return checks
 
 
-def market_side(snapshot, breadth_up_min=BREADTH_UP_MIN):
-    """Direction of the entry: Top-5 impact decides
-    (positive -> CE, negative -> PE); if it is exactly 0, market breadth decides."""
+def market_side(snapshot, breadth_up_min=BREADTH_UP_MIN, top_stocks=0):
+    """Direction of the entry.
+
+    top_stocks > 0 (the "Top 5 stocks must agree" rule is on): the first N stocks of TOP 5 NOW decide.
+    All N positive -> CE, all N negative -> PE, mixed (or a zero) -> None (wait).
+    top_stocks = 0 (rule off): Top-5 impact decides (positive -> CE, negative -> PE);
+    if it is exactly 0, market breadth decides."""
     if not snapshot:
         return None
+    if top_stocks > 0:
+        first = [float(item["pct"]) for item in (snapshot.get("top5") or [])[:top_stocks]]
+        if len(first) < top_stocks:
+            return None
+        return "CE" if all(p > 0 for p in first) else "PE" if all(p < 0 for p in first) else None
     net = float(snapshot.get("net_impact", 0.0))
     if net != 0:
         return "CE" if net > 0 else "PE"

@@ -212,7 +212,7 @@ def run(args):
         spot = None
         # The market rules pick the side (no BUY-in-a-row rule). The spot comes from the dashboard's
         # live snapshot, else the newest signal-log row; paper mode may also use the last logged spot.
-        side = rules.market_side(snapshot, cfg.breadth_up_min)
+        side = rules.market_side(snapshot, cfg.breadth_up_min, cfg.top_stocks if cfg.use_top_stocks else 0)
         fresh_row = bool(signal_rows) and seconds - rules.seconds_of_day(signal_rows[-1]["time"]) <= rules.MAX_SIGNAL_AGE
         if snapshot and snapshot.get("spot"):
             spot = float(snapshot["spot"])
@@ -233,7 +233,8 @@ def run(args):
         else:
             allowed, why = True, ""   # paper mode ignores market hours so you can rehearse any time
         if side is None:
-            line = f"{moment:%H:%M:%S}  waiting for the dashboard data"
+            line = (f"{moment:%H:%M:%S}  waiting: top {cfg.top_stocks} of TOP 5 NOW are not all positive or all negative"
+                    if snapshot and cfg.use_top_stocks else f"{moment:%H:%M:%S}  waiting for the dashboard data")
         else:
             checks = rules.evaluate(side, signal_rows, snapshot, seconds, cfg,
                                     day_ranges(day) if cfg.use_median else None)

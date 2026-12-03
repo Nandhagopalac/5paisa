@@ -127,6 +127,16 @@ class NoSignalRuleTests(unittest.TestCase):
         self.assertEqual(rules.market_side(snap(net=0, up=10)), "PE")
         self.assertIsNone(rules.market_side(None))
 
+    def test_top_stocks_decide_the_side(self):
+        up = snap(net=-0.3, pcts=(0.5, 0.3, 0.1, -0.2, -0.4))      # impact says PE, top 3 say CE
+        down = snap(net=0.3, pcts=(-0.5, -0.3, -0.1, 0.2, 0.4))
+        mixed = snap(pcts=(0.5, -0.3, 0.1, 0.2, 0.4))
+        self.assertEqual(rules.market_side(up, top_stocks=3), "CE")
+        self.assertEqual(rules.market_side(down, top_stocks=3), "PE")
+        self.assertIsNone(rules.market_side(mixed, top_stocks=3))
+        self.assertEqual(rules.market_side(mixed, top_stocks=1), "CE")
+        self.assertEqual(rules.market_side(up, top_stocks=0), "PE")  # rule off: impact decides
+
     def test_trader_places_one_paper_entry(self):
         import types
         calls = []
