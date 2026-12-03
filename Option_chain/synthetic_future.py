@@ -27,6 +27,11 @@ from pathlib import Path
 
 import pandas as pd
 
+try:
+    from Option_chain import live_prices
+except ImportError:  # run as a plain script from inside Option_chain
+    import live_prices
+
 INDIA_TIME = timezone(timedelta(hours=5, minutes=30), name="IST")
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SCRIP_MASTER_PATH = PROJECT_ROOT / "scrip_master.csv"
@@ -114,9 +119,23 @@ def option_codes(contracts, expiry, strike):
 
 # ---------------- live quotes ----------------
 def fetch_quotes(client, requests):
-    """{token: tick} from one REST market-feed call (ticks carry LastRate, PClose, ...)."""
-    response = client.fetch_market_feed_scrip(requests)
-    result = {}
+    """{token: tick} (ticks carry LastRate, PClose, ...).
+
+    Prices the dashboard's WebSocket delivered within the last 2 seconds (the NIFTY index and the near
+    future) are used as they are; one REST market-feed call asks for the rest. If the WebSocket is not
+    running everything comes from REST, as before."""
+    result, missing = {}, []
+    for request in requests:
+        tick = live_prices.get(request.get("ExchType"), request.get("ScripCode"))
+        if tick is None:
+            missing.append(request)
+        else:
+            result[int(request["ScripCode"])] = tick
+    live_prices.count("ws", len(result))
+    if not missing:
+        return result
+    live_prices.count("rest", len(missing))
+    response = client.fetch_market_feed_scrip(missing)
     for tick in (response.get("Data") if isinstance(response, dict) else None) or []:
         try:
             result[int(tick.get("Token"))] = tick

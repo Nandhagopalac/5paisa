@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 import pandas as pd
 import streamlit as st
 
+from Option_chain import live_prices
 from Option_chain import nifty_ohlc_panel as ohlc_view
 from Option_chain import synthetic_future as core
 from Option_chain import synthetic_future_cum_oi as oi_view
@@ -128,6 +129,7 @@ def take_panel(client, contracts, futures, expiry, last_spot=None):
         "last_trade": last_trade, "chain": chain,
         "oi": oi_summary,
         "spot_quote": quotes.get(SPOT_REQUEST["ScripCode"]),
+        "spot_feed": "WebSocket" if live_prices.get("C", SPOT_REQUEST["ScripCode"]) else "REST",
     }
 
 
@@ -196,6 +198,7 @@ def panel_html(d):
         _row("Future", future_text, tint=("#ccfbf1", "#115e59")),
         _row("Future symbol", html.escape(future_name)),
         _row("Last option trade", html.escape(d["last_trade"] or "-")),
+        _row("Spot price from", html.escape(d.get("spot_feed", "REST"))),
         _section("OPEN INTEREST"),
         oi_view.rows_html(d, _row),
     ])

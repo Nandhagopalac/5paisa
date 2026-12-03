@@ -33,6 +33,7 @@ except Exception as _history_import_error:  # keep the live dashboard working
     def render_history():
         st.error(f"History charts could not load: {_HISTORY_IMPORT_ERROR}")
         st.code("pip install -r requirements.txt")
+from Option_chain import live_prices
 try:
     from Option_chain.synthetic_future_view import render_synthetic_tab
 except Exception as _synthetic_import_error:  # keep the live dashboard working
@@ -359,7 +360,8 @@ def load_nifty50_data():
 # --- Start WebSocket with Better Error Handling ---
 def start_websocket(client, req_list, event_queue):
     try:
-        req_data = client.Request_Feed('mf', 's', req_list)
+        # the NIFTY index and the near-month future ride on the same connection (prices go to live_prices)
+        req_data = client.Request_Feed('mf', 's', list(req_list) + live_prices.extra_items())
         client.connect(req_data)
         if client.ws is None:
             raise RuntimeError("5paisa did not initialize its WebSocket.")
@@ -372,6 +374,7 @@ def start_websocket(client, req_list, event_queue):
             event_queue.put(("status", "WebSocket Connected"))
 
         def handle_message(_ws, message):
+            live_prices.store_message(message)
             event_queue.put(("message", message))
 
         def handle_error(_ws, error):
@@ -444,7 +447,7 @@ def process_websocket_events():
                 scrip_code = int(tick.get("Token"))
             except (TypeError, ValueError):
                 continue
-            if scrip_code in st.session_state.scrip_codes:
+            if tick.get("ExchType", "C") == "C" and scrip_code in st.session_state.scrip_codes:
                 st.session_state.current_data[scrip_code] = tick
                 st.session_state.data_received_count += 1
 
