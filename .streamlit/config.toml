@@ -2,3 +2,9 @@
 # (otherwise a dark browser/system theme makes text and tables unreadable).
 [theme]
 base = "light"
+
+# "Cached ForwardMsg MISS": the browser asked for a cached page piece the server had already dropped (after a
+# sleep, a reconnect or many quick refreshes). Never cache them: the dashboard sends big tables every second
+# anyway and it runs on this computer, so there is no cost.
+[global]
+minCachedMessageSize = 1000000000000

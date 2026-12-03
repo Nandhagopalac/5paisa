@@ -98,6 +98,9 @@ st.set_page_config(
     initial_sidebar_state="collapsed"
 )
 
+from Streaming.auto_reload import install as install_auto_reload
+install_auto_reload()   # the page reloads itself if Streamlit shows "Connection error"
+
 CSS = """
 <style>
 [data-testid="stHeader"], [data-testid="stToolbar"], [data-testid="stDecoration"],
