@@ -18,6 +18,7 @@ class Settings:
     use_impact: bool = True
     use_breadth: bool = True
     use_itm: bool = True
+    use_median: bool = False           # BUY only while the leg's intrinsic is above today's median (MIN + MAX) / 2
     intraday: bool = False
     market_hours_only: bool = True
     confirm_order: bool = True
@@ -38,7 +39,7 @@ class Settings:
     near_max_pct: int = 80             # range table label only: "near maximum" from this % of MIN to MAX
 
 
-_BOOLS = {"allow_ce", "allow_pe", "use_top_stocks", "use_impact", "use_breadth", "use_itm", "intraday", "market_hours_only", "confirm_order",
+_BOOLS = {"allow_ce", "allow_pe", "use_top_stocks", "use_impact", "use_breadth", "use_itm", "use_median", "intraday", "market_hours_only", "confirm_order",
           "signal_buy_only", "signal_show_no_buy",
           "signal_strike_trend"}
 _INTS = {"buy_streak": 0, "top_stocks": 1, "breadth_up_min": 0, "itm_steps": 1, "itm_points": 0, "lots": 1, "lot_size": 1,

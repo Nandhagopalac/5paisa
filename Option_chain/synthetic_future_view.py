@@ -21,6 +21,8 @@ from Option_chain.synthetic_future import (
 )
 from Option_chain import synthetic_future as _core
 from Option_chain import synthetic_future_cum_intrinsic as _signal
+from Option_chain import intrinsic_ranges as _ranges
+from Option_chain.intrinsic_ranges import median_status
 from Option_chain.synthetic_future_cum_intrinsic import log_path, render_cum_intrinsic
 
 LIVE_REFRESH_SECONDS = 1
@@ -119,48 +121,7 @@ def strike_ranges(day, path=None):
     """Every strike recorded on this day: lowest and highest CE / PE intrinsic with their times, and when the
     strike was first and last seen. Zeros (that leg is not in the money) are left out of min / max.
     Reads the one-line-per-second signal log."""
-    found = {}
-    try:
-        with open(path or log_path(day), encoding="utf-8", newline="") as handle:
-            for row in csv.DictReader(handle):
-                try:
-                    strike, when = float(row["strike"]), row["time"]
-                    values = {leg: float(row[f"{leg}_intrinsic"]) for leg in ("ce", "pe")}
-                except (KeyError, TypeError, ValueError):
-                    continue  # a half-written or damaged line
-                entry = found.setdefault(strike, {"ce": None, "pe": None, "first": when, "last": when})
-                entry["last"] = when
-                for leg, value in values.items():
-                    if value <= 0:
-                        continue
-                    if entry[leg] is None:
-                        entry[leg] = {"min": (value, when), "max": (value, when)}
-                    # strict comparisons: a repeated high or low keeps the FIRST time it was reached
-                    elif value < entry[leg]["min"][0]:
-                        entry[leg]["min"] = (value, when)
-                    elif value > entry[leg]["max"][0]:
-                        entry[leg]["max"] = (value, when)
-    except OSError:
-        pass
-    return found
-
-
-def median_status(entry, now):
-    """(median, text) for one leg: the middle of today's MIN and MAX, and where the current value sits.
-
-    Text is "above median", "below median" or "at median". The live value counts as part of the range,
-    as in range_status. Returns None when there is no value to compare.
-    """
-    lows = ([entry["min"][0]] if entry else []) + ([now] if now else [])
-    highs = ([entry["max"][0]] if entry else []) + ([now] if now else [])
-    if not lows:
-        return None
-    low, high = min(lows), max(highs)
-    middle = round((low + high) / 2, 2)
-    if not now:
-        return middle, ""
-    gap = round(now - middle, 2)
-    return middle, "above median" if gap > 0 else "below median" if gap < 0 else "at median"
+    return _ranges.strike_ranges(path or log_path(day))
 
 
 def range_status(entry, now):

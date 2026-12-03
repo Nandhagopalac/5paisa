@@ -29,6 +29,7 @@ GROUPS = {
                     ("signal_buy_only", "Keep only BUY values in that list"),
                     ("signal_show_no_buy", "Show NO BUY rows in the table"),
                     ("signal_strike_trend", "CE only on rising strike, PE only on falling")],
+    "Median": [("use_median", "BUY only above today's median")],
     "Confirmation": [("use_top_stocks", "Top 5 stocks must agree"), ("top_stocks", "How many must agree"),
                      ("use_impact", "Top 5 impact must agree"), ("use_breadth", "Market breadth must agree"),
                      ("breadth_up_min", "Breadth stock count")],
@@ -44,6 +45,9 @@ GROUPS = {
 LABELS = {name: label for items in GROUPS.values() for name, label in items}
 MAXIMUMS = {"top_stocks": 5, "breadth_up_min": 50, "signal_lookback": 100, "near_max_pct": 100}
 HELP = {
+    "use_median": "Off by default. On: an order also needs the leg's intrinsic value (at the strike of the newest "
+                  "signal row) to be above the middle of today's lowest and highest value for that strike, "
+                  "(MIN + MAX) / 2. Needs a few minutes of data: right at the start, MIN = MAX and nothing is above.",
     "near_min_points": "Red label in the strike range table only (it does not block any order). With 8 and MIN 0.50, "
                        "values up to 8.50 show near min. It wins over near maximum. 0 turns near min off.",
     "near_max_pct": "Label in the strike range table only (not a BUY rule). Today's MIN is 0% and MAX is 100%. "
@@ -62,7 +66,7 @@ HELP = {
 LAYOUT = [
     [("🎯 Entry and strike", ["allow_ce", "allow_pe", "use_itm", ("itm_points", "itm_steps")])],
     [("✅ Entry checks", ["buy_streak", "use_top_stocks", "top_stocks", "use_impact",
-                          "use_breadth", "breadth_up_min"])],
+                          "use_breadth", "breadth_up_min", "use_median"])],
     [("🧾 Order", [("lots", "lot_size"), "intraday"]),
      ("📶 BUY signal rule", ["signal_lookback", "signal_buy_only", "signal_strike_trend", "signal_show_no_buy"])],
     [("🛡️ Safety limits", ["confirm_order", "market_hours_only", ("last_entry", "max_orders")]),

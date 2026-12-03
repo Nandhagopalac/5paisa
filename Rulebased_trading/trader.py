@@ -21,7 +21,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from Option_chain import synthetic_future as core  # noqa: E402
+from Option_chain import intrinsic_ranges, synthetic_future as core  # noqa: E402
 from Rulebased_trading import config, rules  # noqa: E402
 from Rulebased_trading.snapshot import read_snapshot  # noqa: E402
 
@@ -32,6 +32,17 @@ POLL_SECONDS = 0.2   # how often the rules are re-checked
 HISTORY_DIR = PROJECT_ROOT / "data" / "history"
 SIGNAL_COLUMNS = ["time", "spot", "strike", "ce", "pe", "ce_intrinsic", "pe_intrinsic",
                   "ce_signal", "pe_signal", "cum_ce", "cum_pe"]
+
+
+_ranges = {"day": None, "keeper": None}
+
+
+def day_ranges(day, directory=HISTORY_DIR):
+    """Today's MIN / MAX per strike, updated from the new log lines only (used by the median rule)."""
+    if _ranges["day"] != (day, str(directory)):
+        _ranges["day"] = (day, str(directory))
+        _ranges["keeper"] = intrinsic_ranges.DayRanges(Path(directory) / SIGNAL_LOG.format(day=day))
+    return _ranges["keeper"].update()
 
 
 def read_signal_rows(day, count=8, directory=HISTORY_DIR):
@@ -232,7 +243,8 @@ def run(args):
             line = (f"{moment:%H:%M:%S}  waiting for the dashboard data (no BUY signal needed)" if cfg.buy_streak == 0
                     else f"{moment:%H:%M:%S}  waiting for {cfg.buy_streak} BUY in a row (CE or PE, not both)")
         else:
-            checks = rules.evaluate(side, signal_rows, snapshot, seconds, cfg)
+            checks = rules.evaluate(side, signal_rows, snapshot, seconds, cfg,
+                                    day_ranges(day) if cfg.use_median else None)
             ready = all(c.ok for c in checks) and allowed and armed[side] and placed < cfg.max_orders
             line = f"{moment:%H:%M:%S}  {side} - " + ("ALL RULES OK" if ready else "rules not all met")
             if ready:
@@ -291,7 +303,8 @@ def handle_entry(args, cfg, contracts, expiry, side, signal_rows, moment, day, s
         rows = read_signal_rows(day)
         snapshot, _ = read_snapshot()
         still = fresh is not None and all(
-            c.ok for c in rules.evaluate(side, rows, snapshot, rules.now_seconds(now), fresh))
+            c.ok for c in rules.evaluate(side, rows, snapshot, rules.now_seconds(now), fresh,
+                                         day_ranges(day) if fresh and fresh.use_median else None))
         hours_ok = entry_allowed_now(now, fresh.last_entry, fresh.market_hours_only)[0] if args.live else True
         if not still or not hours_ok or (fresh.lots, fresh.lot_size) != (cfg.lots, cfg.lot_size):
             print("   Rules no longer hold - order NOT sent.")

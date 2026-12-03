@@ -7,6 +7,7 @@ Direction comes from the second-by-second BUY signals; the other rules must agre
   top 3       top 3 of TOP 5 NOW all positive    top 3 of TOP 5 NOW all negative
   impact      Top-5 impact > 0                   Top-5 impact < 0
   breadth     advancing stocks  > 15             advancing stocks <= 15
+  median      (optional, off) the leg's intrinsic above today's median for that strike
 
 Strike is always one step in the money, quantity always 1 lot, order type always market.
 """
@@ -14,6 +15,7 @@ import math
 from dataclasses import dataclass
 from datetime import datetime
 
+from Option_chain.intrinsic_ranges import median_status
 from Rulebased_trading.config import Settings
 
 LOT_SIZE = 65          # NIFTY lot size (same default as Order/market/market.ps1)
@@ -70,7 +72,24 @@ def itm_strike(spot, side, step=STRIKE_STEP, steps=ITM_STEPS, points=0):
     return int((math.floor(spot / step) + 1) * step + (steps - 1) * step)
 
 
-def evaluate(side, rows, snapshot, now_seconds, settings=None):
+def median_check(side, rows, ranges):
+    """Is the leg's intrinsic value, at the strike of the newest signal row, above the middle of today's
+    lowest and highest value for that strike? ranges = Option_chain.intrinsic_ranges result for today."""
+    name = f"{side} intrinsic above today's median"
+    if not rows or ranges is None:
+        return Check(name, False, "no range data for today")
+    leg = "ce" if side == "CE" else "pe"
+    try:
+        strike, value = float(rows[-1]["strike"]), float(rows[-1][f"{leg}_intrinsic"])
+    except (KeyError, TypeError, ValueError):
+        return Check(name, False, "newest signal row is unreadable")
+    if value <= 0:
+        return Check(name, False, f"{side} intrinsic is 0 at {strike:.0f} (not in the money)")
+    middle, text = median_status((ranges.get(strike) or {}).get(leg), value)
+    return Check(name, text == "above median", f"{strike:.0f}: now {value:.2f}, median {middle:.2f} ({text})")
+
+
+def evaluate(side, rows, snapshot, now_seconds, settings=None, ranges=None):
     """All rule checks for one side. The entry is allowed only when every check is ok.
 
     A rule unticked in entry_rules.csv is shown as 'skipped' and counts as passed (next step)."""
@@ -84,6 +103,8 @@ def evaluate(side, rows, snapshot, now_seconds, settings=None):
     else:
         checks.append(Check(f"{cfg.buy_streak} BUY in a row ({side} signal)", run >= cfg.buy_streak,
                             f"{run} in a row"))
+    if cfg.use_median:
+        checks.append(median_check(side, rows, ranges))
     needs_data = cfg.use_top_stocks or cfg.use_impact or cfg.use_breadth
     if snapshot is None and needs_data:
         checks.append(Check("Live dashboard data (< 5 s old)", False, "no fresh data - is the dashboard running?"))

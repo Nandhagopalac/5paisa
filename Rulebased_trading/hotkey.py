@@ -77,7 +77,8 @@ def assess(cfg, moment, live):
         why = ("no fresh dashboard data" if cfg.buy_streak == 0
                else f"waiting for {cfg.buy_streak} BUY in a row (CE or PE, not both)")
         return State(rows=rows, blocked=why)
-    checks = rules.evaluate(side, rows, snapshot, seconds, cfg)
+    checks = rules.evaluate(side, rows, snapshot, seconds, cfg,
+                            trader.day_ranges(moment.date().isoformat()) if cfg.use_median else None)
     spot = None
     if snapshot and snapshot.get("spot"):
         spot = float(snapshot["spot"])
