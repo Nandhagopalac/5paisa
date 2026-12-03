@@ -74,6 +74,14 @@ class MedianRuleTests(unittest.TestCase):
         self.assertEqual(len(median), 1)
         self.assertFalse(median[0].ok)                                                      # 20 is below 25
 
+    def test_pe_is_not_judged_by_the_median(self):
+        rows_ = [dict(row(25650, ce=20.0, pe=20.0, second=s)) for s in range(3)]
+        ranges = ir.strike_ranges(self.path)
+        cfg = config.Settings(use_median=True, use_top_stocks=False, use_impact=False, use_breadth=False)
+        pe = rules.evaluate("PE", rows_, None, 33303, cfg, ranges)
+        self.assertTrue(all(c.ok for c in pe))
+        self.assertFalse(all(c.ok for c in rules.evaluate("CE", rows_, None, 33303, cfg, ranges)))
+
     def test_setting_is_read_from_the_rules_file(self):
         self.assertFalse(config.parse("").use_median)
         self.assertTrue(config.parse("use_median,yes,x\n").use_median)

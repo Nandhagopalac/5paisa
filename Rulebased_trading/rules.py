@@ -8,7 +8,7 @@ below 0 = PE; exactly 0 falls back to market breadth). There is no BUY-signal-in
   top 3       top 3 of TOP 5 NOW all positive    top 3 of TOP 5 NOW all negative
   impact      Top-5 impact > 0                   Top-5 impact < 0
   breadth     advancing stocks  > 15             advancing stocks <= 15
-  median      (optional, off) the leg's intrinsic above today's median for that strike
+  median      (optional, off) CE only: the CE intrinsic must be above today's median for that strike
 
 Strike is always one step in the money, quantity always 1 lot, order type always market.
 """
@@ -80,7 +80,9 @@ def evaluate(side, rows, snapshot, now_seconds, settings=None, ranges=None):
     allowed = cfg.allow_ce if side == "CE" else cfg.allow_pe
     checks = [Check(f"{side} entries switched on", allowed, "on" if allowed else "OFF in entry_rules.csv")]
     if cfg.use_median:
-        checks.append(median_check(side, rows, ranges))
+        # CE only: a PE entry is not judged by the median
+        checks.append(median_check(side, rows, ranges) if side == "CE"
+                      else Check("Median rule", True, "CE only (not used for PE)"))
     needs_data = cfg.use_top_stocks or cfg.use_impact or cfg.use_breadth
     if snapshot is None and needs_data:
         checks.append(Check("Live dashboard data (< 5 s old)", False, "no fresh data - is the dashboard running?"))
