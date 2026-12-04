@@ -118,15 +118,24 @@ def option_codes(contracts, expiry, strike):
 
 
 # ---------------- live quotes ----------------
-def fetch_quotes(client, requests):
+def fetch_quotes(client, requests, prices_only=False):
     """{token: tick} (ticks carry LastRate, PClose, ...).
 
     Prices the dashboard's WebSocket delivered within the last 2 seconds (the NIFTY index and the near
     future) are used as they are; one REST market-feed call asks for the rest. If the WebSocket is not
-    running everything comes from REST, as before."""
+    running everything comes from REST, as before.
+
+    prices_only=True (the caller needs LastRate only, no open interest) also accepts option prices from the
+    WebSocket, up to 3 seconds old while the connection is alive. WebSocket ticks carry no open interest, so
+    callers that need OI must leave this off."""
     result, missing = {}, []
     for request in requests:
-        tick = live_prices.get(request.get("ExchType"), request.get("ScripCode"))
+        if prices_only and request.get("ExchType") == "D":
+            tick = live_prices.get_option(request.get("ScripCode"))
+        elif request.get("ExchType") == "D" and not live_prices.is_future(request.get("ScripCode")):
+            tick = None   # option ticks from the WebSocket have no open interest: only prices_only callers may use them
+        else:
+            tick = live_prices.get(request.get("ExchType"), request.get("ScripCode"))
         if tick is None:
             missing.append(request)
         else:
@@ -149,6 +158,17 @@ def _price(quotes, code):
     return float(value) if value else None
 
 
+def follow_spot(client, contracts, expiry, spot, fixed_strike=None, each_side=3):
+    """Ask the WebSocket for the ATM strike and `each_side` strikes around it (and the fixed strike), so their
+    prices arrive without REST. Already-requested strikes are skipped; does nothing if the WebSocket is down."""
+    items = []
+    strikes = [atm_strike(spot) + STRIKE_STEP * k for k in range(-each_side, each_side + 1)]
+    for strike in strikes + ([fixed_strike] if fixed_strike else []):
+        for code in option_codes(contracts, expiry, strike) or ():
+            items.append({"Exch": "N", "ExchType": "D", "ScripCode": int(code)})
+    return live_prices.subscribe(client, items) if items else 0
+
+
 def take_reading(client, contracts, expiry, fixed_strike=None, last_spot=None, now=None):
     """One live reading as a list of rows: the ATM row first, then (optionally) a fixed-strike row.
 
@@ -163,6 +183,7 @@ def take_reading(client, contracts, expiry, fixed_strike=None, last_spot=None, n
         if spot is None:
             raise RuntimeError("Could not read the NIFTY spot price (index code 999920000).")
 
+    follow_spot(client, contracts, expiry, spot, fixed_strike)
     for _ in range(2):  # one retry if the spot has moved to a different ATM strike
         atm = atm_strike(spot)
         wanted = {}
@@ -179,7 +200,7 @@ def take_reading(client, contracts, expiry, fixed_strike=None, last_spot=None, n
             wanted[label] = (strike, codes)
             requests += [{"Exch": "N", "ExchType": "D", "ScripCode": c} for c in codes]
         unique = {(r["ExchType"], r["ScripCode"]): r for r in requests}
-        quotes = fetch_quotes(client, list(unique.values()))
+        quotes = fetch_quotes(client, list(unique.values()), prices_only=True)
         new_spot = _price(quotes, SPOT_REQUEST["ScripCode"])
         if new_spot is None:
             raise RuntimeError("Could not read the NIFTY spot price (index code 999920000).")

@@ -22,6 +22,9 @@ class LivePriceTests(unittest.TestCase):
     def setUp(self):
         lp._ticks.clear()
 
+    def tearDown(self):
+        lp._ticks.clear()
+
     def test_messages_are_stored_whatever_their_shape(self):
         self.assertEqual(lp.store_message(json.dumps([tick(999920000, 25581.0), tick(2885, 1340.0)]), now=10), 2)
         self.assertEqual(lp.store_message(json.dumps(tick(58875, 25730.0, "D")), now=10), 1)
@@ -67,3 +70,79 @@ class LivePriceTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OptionFeedTests(unittest.TestCase):
+    def setUp(self):
+        lp._ticks.clear()
+        lp._subscribed.clear()
+
+    def tearDown(self):
+        lp._ticks.clear()
+        lp._subscribed.clear()
+
+    def beat(self, now):
+        lp.store_message(json.dumps([tick(999920000, 25581.0)]), now=now)
+
+    def test_option_price_needs_a_live_connection_and_is_accepted_up_to_3_seconds(self):
+        lp.store_message(json.dumps([tick(42745, 197.45, "D")]), now=10)
+        self.assertIsNone(lp.get_option(42745, now=11))             # no index ticks: connection not proven
+        self.beat(11)
+        self.assertEqual(lp.get_option(42745, now=11.5)["LastRate"], 197.45)
+        self.beat(12.9)
+        self.assertIsNone(lp.get_option(42745, now=13.2))           # option tick older than 3 s
+        self.assertIsNone(lp.get_option(42745, now=14.0 + 5))       # index silent too
+
+    def test_prices_only_reads_options_from_the_websocket_otherwise_rest(self):
+        import time
+        client = FakeClient()
+        now = time.monotonic()
+        lp.store_message(json.dumps([tick(999920000, 25581.0), tick(42745, 197.45, "D")]), now=now)
+        reqs = [core.SPOT_REQUEST, {"Exch": "N", "ExchType": "D", "ScripCode": 42745}]
+        self.assertEqual(core.fetch_quotes(client, reqs, prices_only=True)[42745]["LastRate"], 197.45)
+        self.assertEqual(client.asked, [])
+        self.assertEqual(core.fetch_quotes(client, reqs)[42745]["LastRate"], 1.0)   # OI callers: REST
+        self.assertEqual(client.asked, [[42745]])
+
+    def test_subscribe_sends_each_instrument_once_and_only_while_alive(self):
+        import time
+        sent = []
+
+        class Ws:
+            def send(self, text):
+                sent.append(json.loads(text))
+
+        class Client:
+            ws = Ws()
+
+            def Request_Feed(self, *args):
+                return {"args": args[:2], "items": args[2]}
+
+        items = [{"Exch": "N", "ExchType": "D", "ScripCode": 1}, {"Exch": "N", "ExchType": "D", "ScripCode": 2}]
+        self.assertEqual(lp.subscribe(Client(), items), 0)                        # connection not alive
+        lp.store_message(json.dumps([tick(999920000, 25581.0)]), now=time.monotonic())
+        self.assertEqual(lp.subscribe(Client(), items), 2)
+        self.assertEqual(lp.subscribe(Client(), items + [{"Exch": "N", "ExchType": "D", "ScripCode": 3}]), 1)
+        self.assertEqual(lp.subscribe(Client(), items), 0)
+        self.assertEqual(len(sent), 2)
+
+    def test_broken_connection_never_raises(self):
+        import time
+        lp.store_message(json.dumps([tick(999920000, 25581.0)]), now=time.monotonic())
+        self.assertEqual(lp.subscribe(object(), [{"Exch": "N", "ExchType": "D", "ScripCode": 9}]), 0)
+
+
+class FutureTests(unittest.TestCase):
+    def tearDown(self):
+        lp._ticks.clear()
+        lp._futures.clear()
+
+    def test_future_comes_from_the_websocket_but_an_option_does_not_unless_prices_only(self):
+        import time
+        lp._futures.add(58875)
+        lp.store_message(json.dumps([tick(58875, 25730.0, "D"), tick(42745, 197.45, "D")]), now=time.monotonic())
+        client = FakeClient()
+        reqs = [{"Exch": "N", "ExchType": "D", "ScripCode": 58875}, {"Exch": "N", "ExchType": "D", "ScripCode": 42745}]
+        got = core.fetch_quotes(client, reqs)
+        self.assertEqual(got[58875]["LastRate"], 25730.0)
+        self.assertEqual(client.asked, [[42745]])        # the option still needs REST (open interest)
