@@ -193,6 +193,13 @@ td.dim { color: #94a3b8 !important; }
 .breadth .r { background: #ef4444; }
 .breadth .u { background: #94a3b8; }
 .legend2 { display: flex; justify-content: space-between; font-size: 0.68rem; color: #64748b; margin-top: 2px; }
+/* thick, easy-to-grab scroll bars (the default ones are only a few pixels wide) */
+@supports not selector(::-webkit-scrollbar) { * { scrollbar-width: auto; scrollbar-color: #64748b #dbe3ee; } }   /* Firefox */
+*::-webkit-scrollbar { width: 18px; height: 18px; }
+*::-webkit-scrollbar-track { background: #dbe3ee; border-radius: 9px; }
+*::-webkit-scrollbar-thumb { background: #64748b; border-radius: 9px; border: 2px solid #dbe3ee; }
+*::-webkit-scrollbar-thumb:hover { background: #334155; }
+*::-webkit-scrollbar-corner { background: #dbe3ee; }
 </style>
 """.replace("__FS__", str(ROW_FONT_PX)).replace("__COLS__", str(TABLE_COLUMNS))
 st.markdown(CSS, unsafe_allow_html=True)
