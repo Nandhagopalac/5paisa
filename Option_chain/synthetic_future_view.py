@@ -21,6 +21,7 @@ from Option_chain.synthetic_future import (
 )
 from Option_chain import synthetic_future as _core
 from Option_chain import synthetic_future_cum_intrinsic as _signal
+from Option_chain import implied_vol as _iv
 from Option_chain import intrinsic_ranges as _ranges
 from Option_chain.intrinsic_ranges import median_status
 from Option_chain.synthetic_future_cum_intrinsic import log_path, render_cum_intrinsic
@@ -60,8 +61,9 @@ def _dash(value, decimals=2):
     return "-" if not value else f"{value:,.{decimals}f}"
 
 
-def _calc_rows(rows):
-    """rows: [{time, strike, ce, pe}] -> display dicts in the 'future / premium / intrinsic / extrinsic' layout."""
+def _calc_rows(rows, expiry=None, now=None):
+    """rows: [{time, strike, ce, pe}] -> display dicts in the 'future / premium / intrinsic / extrinsic' layout.
+    With an expiry every row also gets "iv": the implied volatility (%) of the strike, or None."""
     out = []
     for r in rows:
         strike, ce, pe = float(r["strike"]), float(r["ce"]), float(r["pe"])
@@ -73,23 +75,26 @@ def _calc_rows(rows):
             "ce_state": "ITM" if diff > 0 else "ATM" if diff == 0 else "OTM",
             "pe_state": "ITM" if diff < 0 else "ATM" if diff == 0 else "OTM",
             "how": f"{strike:,.0f} + {ce:,.2f} − {pe:,.2f} = {future:,.2f}", **legs,
+            **({"iv": _iv.strike_ivs(strike, ce, pe, expiry, now)[0]} if expiry else {}),
         })
     return out
 
 
 def _calc_table(rows, max_height=None):
-    """Call | Strike | Put table: Future(strike+IV), ITM/OTM, premium, intrinsic, extrinsic."""
+    """Call | Strike | IV | Put table: Future(strike+intrinsic), ITM/OTM, premium, intrinsic, extrinsic."""
     th = "padding:3px 7px;border:1px solid #d5dce8;font-size:10px;color:#334155;white-space:nowrap;"
     td = "padding:3px 7px;border:1px solid #e3e8f0;font-size:11px;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;"
     call_bg, put_bg, mid_bg = "#f0fdf4", "#fef2f2", "#f1f5f9"
+    has_iv = bool(rows) and "iv" in rows[0]
+    iv_head = f'<th style="{th}background:{mid_bg}" rowspan="2">IV %</th>' if has_iv else ""
     head = (
         f'<tr><th style="{th}background:#fff" rowspan="2">Time</th>'
         f'<th style="{th}background:{call_bg};color:{GREEN}" colspan="5">CALL</th>'
-        f'<th style="{th}background:{mid_bg}" rowspan="2">STRIKE</th>'
+        f'<th style="{th}background:{mid_bg}" rowspan="2">STRIKE</th>{iv_head}'
         f'<th style="{th}background:{put_bg};color:{RED}" colspan="4">PUT</th>'
         f'<th class="hn" style="{th}background:#fff" rowspan="2">How it is calculated</th></tr><tr>'
         + "".join(f'<th style="{th}background:{call_bg}">{h}</th>' for h in
-                  ("FUTURE (Strike + IV)", "ITM / OTM", "Premium", "Intrinsic", "Extrinsic"))
+                  ("FUTURE (Strike + Intrinsic)", "ITM / OTM", "Premium", "Intrinsic", "Extrinsic"))
         + "".join(f'<th style="{th}background:{put_bg}">{h}</th>' for h in
                   ("Intrinsic", "Extrinsic", "Premium", "ITM / OTM"))
         + '</tr>')
@@ -106,14 +111,16 @@ def _calc_table(rows, max_height=None):
             f'<td style="{td}background:{call_bg}">{ci}</td>'
             f'<td style="{td}background:{call_bg}">{r["ce_extrinsic"]:,.2f}</td>'
             f'<td style="{td}background:{mid_bg};text-align:center"><b>{r["strike"]:,.0f}</b></td>'
+            + (f'<td style="{td}background:{mid_bg};text-align:center;color:{PURPLE}"><b>{_dash(r["iv"])}</b></td>'
+               if has_iv else "") +
             f'<td style="{td}background:{put_bg}">{pi}</td>'
             f'<td style="{td}background:{put_bg}">{r["pe_extrinsic"]:,.2f}</td>'
             f'<td style="{td}background:{put_bg}"><b>{r["pe"]:,.2f}</b></td>'
             f'<td style="{td}background:{put_bg};text-align:center">{r["pe_state"]}</td>'
             f'<td class="hn" style="{td}text-align:left;color:#64748b">{html.escape(r["how"])}</td></tr>')
-    box = f"max-height:{max_height}px;overflow:auto;" if max_height else "overflow-x:auto;"
+    box = f"max-height:{max_height}px;overflow:auto;" if max_height else "overflow-x:auto;overflow-y:hidden;"   # y hidden: no empty strip under the last row
     return (f'{NARROW_CSS}<div style="{box}border:1px solid #dde5f0;border-radius:6px;background:#fff">'
-            '<table style="border-collapse:collapse;width:100%;font-family:sans-serif">'
+            '<table style="border-collapse:collapse;width:100%;font-family:sans-serif;margin:0">'   # margin:0 - Streamlit adds 16px below every table
             f'<thead style="position:sticky;top:0;z-index:1">{head}</thead><tbody>{"".join(body)}</tbody></table></div>')
 
 
@@ -212,13 +219,14 @@ def _range_html(current, ranges, now_ce, now_pe):
             f'<span style="font-weight:600;color:{BLUE};margin-left:14px">Now at {current:,.0f}: '
             f'CE {_dash(now_ce)} · PE {_dash(now_pe)}</span></div>'
             '<div style="max-height:330px;overflow:auto"><table style="border-collapse:collapse;'
-            f'font-family:sans-serif;min-width:960px"><thead style="position:sticky;top:0;z-index:1">{head}</thead><tbody>{body}</tbody></table></div>')
+            f'font-family:sans-serif;min-width:960px;margin:0"><thead style="position:sticky;top:0;z-index:1">{head}</thead><tbody>{body}</tbody></table></div>')
 
 
 def _live_card(rows):
     r = rows[0]  # the ATM row (always present)
     leader = "CE" if r["atm_ce"] > r["atm_pe"] else "PE" if r["atm_pe"] > r["atm_ce"] else "Equal"
     lead = abs(r["atm_ce"] - r["atm_pe"])
+    atm_iv = _iv.strike_ivs(r["atm"], r["atm_ce"], r["atm_pe"], r["expiry"])[0]
     top = "".join([
         _cell("NIFTY spot", _num(r["spot"])),
         _cell("ATM strike", f'{r["atm"]:,}', f'CE {_num(r["atm_ce"])} · PE {_num(r["atm_pe"])}'),
@@ -227,17 +235,18 @@ def _live_card(rows):
         _cell("Synthetic − spot", _signed(r["basis"]), "premium over spot" if r["basis"] >= 0 else "discount to spot",
               _tone(r["basis"])),
         _cell("Total extrinsic (ATM)", _num(r["total_extrinsic"]), f'straddle {_num(r["straddle"])}', PURPLE),
+        _cell("ATM implied volatility", f'{_num(atm_iv)}%' if atm_iv else "-", "live, from the option price", "#0e7490"),
     ])
     shown = _calc_rows([
         {"time": ("ATM " if x["mode"] == "ATM" else "Fixed ") + x["recorded_at"][11:],
-         "strike": x["strike"], "ce": x["ce"], "pe": x["pe"]} for x in rows])
+         "strike": x["strike"], "ce": x["ce"], "pe": x["pe"]} for x in rows], expiry=r["expiry"])
     return (
         '<div style="background:#fff;border:1px solid #dde5f0;border-radius:8px;padding:8px 12px">'
         f'<div style="display:flex;gap:10px 22px;flex-wrap:wrap">{top}</div>'
         '<div style="height:8px"></div>' + _calc_table(shown) +
         _range_html(r["strike"], strike_ranges(datetime.fromisoformat(r["recorded_at"]).date().isoformat()),
                     shown[0]["ce_intrinsic"], shown[0]["pe_intrinsic"]) +
-        f'<div style="font-size:10px;color:#64748b;margin-top:4px">'
+        f'<div style="font-size:10px;color:#64748b;margin-top:10px">'
         f'ATM always follows the spot. Intrinsic = CE − PE on the ITM leg (the leg with the higher premium); '
         f'extrinsic = premium − intrinsic. Expiry {html.escape(r["expiry"])} · saved every {SLOT_MINUTES} min '
         f'between 09:15 and 15:30.</div></div>'
