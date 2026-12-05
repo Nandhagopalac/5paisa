@@ -75,7 +75,7 @@ def _calc_rows(rows, expiry=None, now=None):
             "ce_state": "ITM" if diff > 0 else "ATM" if diff == 0 else "OTM",
             "pe_state": "ITM" if diff < 0 else "ATM" if diff == 0 else "OTM",
             "how": f"{strike:,.0f} + {ce:,.2f} − {pe:,.2f} = {future:,.2f}", **legs,
-            **({"iv": _iv.strike_ivs(strike, ce, pe, expiry, now)[0]} if expiry else {}),
+            **(dict(zip(("ce_iv", "pe_iv"), _iv.strike_ivs(strike, ce, pe, expiry, now, r.get("spot")))) if expiry else {}),
         })
     return out
 
@@ -85,18 +85,18 @@ def _calc_table(rows, max_height=None):
     th = "padding:3px 7px;border:1px solid #d5dce8;font-size:10px;color:#334155;white-space:nowrap;"
     td = "padding:3px 7px;border:1px solid #e3e8f0;font-size:11px;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;"
     call_bg, put_bg, mid_bg = "#f0fdf4", "#fef2f2", "#f1f5f9"
-    has_iv = bool(rows) and "iv" in rows[0]
-    iv_head = f'<th style="{th}background:{mid_bg}" rowspan="2">IV %</th>' if has_iv else ""
+    has_iv = bool(rows) and "ce_iv" in rows[0]
     head = (
         f'<tr><th style="{th}background:#fff" rowspan="2">Time</th>'
-        f'<th style="{th}background:{call_bg};color:{GREEN}" colspan="5">CALL</th>'
-        f'<th style="{th}background:{mid_bg}" rowspan="2">STRIKE</th>{iv_head}'
-        f'<th style="{th}background:{put_bg};color:{RED}" colspan="4">PUT</th>'
+        f'<th style="{th}background:{call_bg};color:{GREEN}" colspan="{6 if has_iv else 5}">CALL</th>'
+        f'<th style="{th}background:{mid_bg}" rowspan="2">STRIKE</th>'
+        f'<th style="{th}background:{put_bg};color:{RED}" colspan="{5 if has_iv else 4}">PUT</th>'
         f'<th class="hn" style="{th}background:#fff" rowspan="2">How it is calculated</th></tr><tr>'
         + "".join(f'<th style="{th}background:{call_bg}">{h}</th>' for h in
-                  ("FUTURE (Strike + Intrinsic)", "ITM / OTM", "Premium", "Intrinsic", "Extrinsic"))
+                  ("FUTURE (Strike + Intrinsic)", "ITM / OTM", "Premium", "Intrinsic", "Extrinsic")
+                  + (("CALL IV %",) if has_iv else ()))
         + "".join(f'<th style="{th}background:{put_bg}">{h}</th>' for h in
-                  ("Intrinsic", "Extrinsic", "Premium", "ITM / OTM"))
+                  (("PUT IV %",) if has_iv else ()) + ("Intrinsic", "Extrinsic", "Premium", "ITM / OTM"))
         + '</tr>')
     body = []
     for r in rows:
@@ -110,10 +110,10 @@ def _calc_table(rows, max_height=None):
             f'<td style="{td}background:{call_bg}"><b>{r["ce"]:,.2f}</b></td>'
             f'<td style="{td}background:{call_bg}">{ci}</td>'
             f'<td style="{td}background:{call_bg}">{r["ce_extrinsic"]:,.2f}</td>'
-            f'<td style="{td}background:{mid_bg};text-align:center"><b>{r["strike"]:,.0f}</b></td>'
-            + (f'<td style="{td}background:{mid_bg};text-align:center;color:{PURPLE}"><b>{_dash(r["iv"])}</b></td>'
-               if has_iv else "") +
-            f'<td style="{td}background:{put_bg}">{pi}</td>'
+            + (f'<td style="{td}background:{call_bg};color:{PURPLE}"><b>{_dash(r["ce_iv"])}</b></td>' if has_iv else "")
+            + f'<td style="{td}background:{mid_bg};text-align:center"><b>{r["strike"]:,.0f}</b></td>'
+            + (f'<td style="{td}background:{put_bg};color:{PURPLE}"><b>{_dash(r["pe_iv"])}</b></td>' if has_iv else "")
+            + f'<td style="{td}background:{put_bg}">{pi}</td>'
             f'<td style="{td}background:{put_bg}">{r["pe_extrinsic"]:,.2f}</td>'
             f'<td style="{td}background:{put_bg}"><b>{r["pe"]:,.2f}</b></td>'
             f'<td style="{td}background:{put_bg};text-align:center">{r["pe_state"]}</td>'
@@ -226,7 +226,8 @@ def _live_card(rows):
     r = rows[0]  # the ATM row (always present)
     leader = "CE" if r["atm_ce"] > r["atm_pe"] else "PE" if r["atm_pe"] > r["atm_ce"] else "Equal"
     lead = abs(r["atm_ce"] - r["atm_pe"])
-    atm_iv = _iv.strike_ivs(r["atm"], r["atm_ce"], r["atm_pe"], r["expiry"])[0]
+    ce_iv, pe_iv = _iv.strike_ivs(r["atm"], r["atm_ce"], r["atm_pe"], r["expiry"], spot=r["spot"])
+    atm_iv = (ce_iv + pe_iv) / 2 if ce_iv and pe_iv else ce_iv or pe_iv
     top = "".join([
         _cell("NIFTY spot", _num(r["spot"])),
         _cell("ATM strike", f'{r["atm"]:,}', f'CE {_num(r["atm_ce"])} · PE {_num(r["atm_pe"])}'),
@@ -235,11 +236,12 @@ def _live_card(rows):
         _cell("Synthetic − spot", _signed(r["basis"]), "premium over spot" if r["basis"] >= 0 else "discount to spot",
               _tone(r["basis"])),
         _cell("Total extrinsic (ATM)", _num(r["total_extrinsic"]), f'straddle {_num(r["straddle"])}', PURPLE),
-        _cell("ATM implied volatility", f'{_num(atm_iv)}%' if atm_iv else "-", "live, from the option price", "#0e7490"),
+        _cell("ATM implied volatility", f'{_num(atm_iv)}%' if atm_iv else "-",
+              f'CE {_num(ce_iv)}% · PE {_num(pe_iv)}%', "#0e7490"),
     ])
     shown = _calc_rows([
         {"time": ("ATM " if x["mode"] == "ATM" else "Fixed ") + x["recorded_at"][11:],
-         "strike": x["strike"], "ce": x["ce"], "pe": x["pe"]} for x in rows], expiry=r["expiry"])
+         "strike": x["strike"], "ce": x["ce"], "pe": x["pe"], "spot": x["spot"]} for x in rows], expiry=r["expiry"])
     return (
         '<div style="background:#fff;border:1px solid #dde5f0;border-radius:8px;padding:8px 12px">'
         f'<div style="display:flex;gap:10px 22px;flex-wrap:wrap">{top}</div>'

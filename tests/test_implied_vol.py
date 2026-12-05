@@ -23,18 +23,25 @@ class ImpliedVolTests(unittest.TestCase):
         self.assertAlmostEqual(iv.years_to_expiry("2026-12-08", NOW) * 365, 4 + 4.5 / 24, places=3)
         self.assertEqual(iv.years_to_expiry("2026-12-01", NOW), 0.0)
 
-    def test_strike_iv_uses_the_synthetic_future_so_ce_and_pe_agree(self):
+    def test_without_spot_the_synthetic_future_makes_ce_and_pe_agree(self):
         ce, pe = iv.strike_ivs(25700, 167.0, 113.75, "2026-12-08", NOW)
         self.assertEqual(ce, pe)
         self.assertTrue(5 < ce < 40)
 
+    def test_with_spot_ce_and_pe_have_their_own_iv(self):
+        ce, pe = iv.strike_ivs(25700, 167.0, 113.75, "2026-12-08", NOW, spot=25698.9)
+        self.assertNotEqual(ce, pe)
+        self.assertGreater(ce, pe)           # synthetic future above the spot forward: the call is the dearer leg
+        self.assertTrue(all(5 < x < 60 for x in (ce, pe)))
+
 
 class IvColumnTests(unittest.TestCase):
     def test_live_table_has_an_iv_column_history_table_does_not(self):
-        rows = [{"time": "ATM 11:00:00", "strike": 25700, "ce": 167.0, "pe": 113.75}]
+        rows = [{"time": "ATM 11:00:00", "strike": 25700, "ce": 167.0, "pe": 113.75, "spot": 25698.9}]
         with_iv = view._calc_table(view._calc_rows(rows, expiry="2026-12-08", now=NOW))
         without = view._calc_table(view._calc_rows(rows))
-        self.assertIn("IV %", with_iv)
+        self.assertIn("CALL IV %", with_iv)
+        self.assertIn("PUT IV %", with_iv)
         self.assertNotIn("IV %", without)
         self.assertIn("Strike + Intrinsic", with_iv)
         self.assertIn("margin:0", with_iv)

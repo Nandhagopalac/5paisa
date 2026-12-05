@@ -8,6 +8,7 @@ from datetime import datetime, time as dtime, timedelta, timezone
 from math import erf, exp, log, sqrt
 
 RATE = 0.065                          # annual risk-free rate used for discounting
+DIVIDEND_YIELD = 0.012                # NIFTY's yearly dividend yield (about 1.2%), used for the spot-based forward
 EXPIRY_TIME = dtime(15, 30)
 INDIA_TIME = timezone(timedelta(hours=5, minutes=30))
 YEAR_SECONDS = 365 * 24 * 3600
@@ -58,8 +59,17 @@ def implied_vol(price, forward, strike, years, is_call, rate=RATE):
     return round((low + high) / 2 * 100, 2)
 
 
-def strike_ivs(strike, ce, pe, expiry, now=None):
-    """(CE IV %, PE IV %) of one strike, using the synthetic future strike + CE - PE as the forward."""
+def strike_ivs(strike, ce, pe, expiry, now=None, spot=None):
+    """(CE IV %, PE IV %) of one strike.
+
+    With the NIFTY spot the forward comes from the market, spot * e^((rate - dividend yield) * time), so CE and PE
+    get their own IV (they differ when the options' own forward, strike + CE - PE, differs from it).
+    Without a spot the synthetic future strike + CE - PE is the forward and both legs give the same IV."""
     years = years_to_expiry(expiry, now)
-    forward = float(strike) + float(ce) - float(pe)
+    try:
+        forward = float(spot) * exp((RATE - DIVIDEND_YIELD) * years) if spot else None
+    except (TypeError, ValueError):
+        forward = None
+    if not forward or forward <= 0:
+        forward = float(strike) + float(ce) - float(pe)
     return (implied_vol(ce, forward, strike, years, True), implied_vol(pe, forward, strike, years, False))
