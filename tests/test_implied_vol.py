@@ -49,3 +49,31 @@ class IvColumnTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class IvHistoryTests(unittest.TestCase):
+    def frame(self):
+        import pandas as pd
+        rows = [{"recorded_at": "2026-12-04 09:20:00", "expiry": "2026-12-08", "spot": 25700.0, "strike": 25700.0,
+                 "ce": 170.0, "pe": 120.0},
+                {"recorded_at": "2026-12-04 09:25:00", "expiry": "2026-12-08", "spot": 25710.0, "strike": 25700.0,
+                 "ce": 176.0, "pe": 116.0},
+                {"recorded_at": "2026-12-04 09:30:00", "expiry": "2026-12-08", "spot": 25705.0, "strike": 25700.0,
+                 "ce": 0.0, "pe": 118.0}]
+        frame = pd.DataFrame(rows)
+        frame["Time"] = pd.to_datetime(frame["recorded_at"])
+        return frame
+
+    def test_reading_ivs_and_bad_rows(self):
+        ce, pe = iv.reading_ivs(self.frame().to_dict("records")[0])
+        self.assertTrue(5 < ce < 40 and 5 < pe < 40)
+        self.assertEqual(iv.reading_ivs({"recorded_at": "2026-12-04 09:20:00"}), (None, None))
+
+    def test_history_gets_iv_columns_and_changes(self):
+        data = view._with_iv(self.frame())
+        self.assertEqual(list(data.columns[-4:]), ["ce_iv", "pe_iv", "iv", "iv_change"])
+        self.assertTrue(data["iv_change"].isna().iloc[0])
+        self.assertAlmostEqual(data["iv_change"].iloc[1], data["iv"].iloc[1] - data["iv"].iloc[0])
+        table = view._iv_table(data)
+        self.assertIn("CE IV %", table)
+        self.assertEqual(table.count("<tr>"), 4)        # header + 3 readings (the unusable one shows dashes)

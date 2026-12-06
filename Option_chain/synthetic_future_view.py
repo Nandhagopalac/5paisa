@@ -332,6 +332,64 @@ def _tick_log(day, choice):
             for t, k, c, p in zip(ticks["time"], ticks["strike"], ticks["ce"], ticks["pe"])]
 
 
+def _with_iv(frame):
+    """Copy of the saved 5-minute readings with ce_iv, pe_iv, iv (average of the two) and iv_change (vs the
+    previous reading). Worked out from the saved prices, so every past day has it too."""
+    frame = frame.copy()
+    pairs = [_iv.reading_ivs(r) for r in frame.to_dict("records")]
+    frame["ce_iv"] = [p[0] for p in pairs]
+    frame["pe_iv"] = [p[1] for p in pairs]
+    frame["iv"] = [(a + b) / 2 if a is not None and b is not None else (a if a is not None else b)
+                   for a, b in pairs]
+    frame["iv_change"] = frame["iv"].astype(float).diff()
+    return frame
+
+
+def _iv_table(frame, max_height=340):
+    """Table of the IV readings, newest first: time, spot, strike, CE IV, PE IV, average, change."""
+    th = "padding:5px 8px;border:1px solid #dde5f0;font-size:11px;background:#f1f5f9;position:sticky;top:0;text-align:right;"
+    td = "padding:4px 8px;border:1px solid #eef2f7;font-size:12px;text-align:right;"
+    head = "".join(f'<th style="{th}">{h}</th>' for h in
+                   ("Time", "NIFTY spot", "ATM strike", "CE IV %", "PE IV %", "Average IV %", "Change"))
+    body = []
+    for _, r in frame.iloc[::-1].iterrows():
+        change = r["iv_change"]
+        colour = GREEN if pd.notna(change) and change > 0 else RED if pd.notna(change) and change < 0 else "#64748b"
+        shown = "-" if pd.isna(change) else f"{change:+.2f}"
+        body.append(
+            f'<tr><td style="{td}text-align:left">{r["Time"]:%H:%M}</td><td style="{td}">{_num(r["spot"])}</td>'
+            f'<td style="{td}">{r["strike"]:,.0f}</td>'
+            f'<td style="{td}color:{GREEN}"><b>{_dash(r["ce_iv"])}</b></td>'
+            f'<td style="{td}color:{RED}"><b>{_dash(r["pe_iv"])}</b></td>'
+            f'<td style="{td}color:{PURPLE}"><b>{_dash(r["iv"])}</b></td>'
+            f'<td style="{td}color:{colour}">{shown}</td></tr>')
+    return (f'<div style="max-height:{max_height}px;overflow:auto;border:1px solid #dde5f0;border-radius:6px;'
+            f'background:#fff"><table style="border-collapse:collapse;width:100%;font-family:sans-serif;margin:0">'
+            f'<thead><tr>{head}</tr></thead><tbody>{"".join(body)}</tbody></table></div>')
+
+
+def _iv_section(frame):
+    """History details only: NIFTY implied volatility at every saved 5-minute reading of the chosen day."""
+    data = _with_iv(frame)
+    st.markdown("**Implied volatility · every 5 minutes**")
+    if data["iv"].dropna().empty:
+        st.caption("No IV could be worked out for this day (prices at or below intrinsic value, or no time left).")
+        return
+    first, last = data.dropna(subset=["iv"]).iloc[0], data.dropna(subset=["iv"]).iloc[-1]
+    low, high = data["iv"].min(), data["iv"].max()
+    st.caption(f"Average IV: first {first['iv']:.2f}% at {first['Time']:%H:%M} · last {last['iv']:.2f}% at "
+               f"{last['Time']:%H:%M} · low {low:.2f}% · high {high:.2f}%. Worked out from each saved CE/PE price "
+               "(Black-76, forward from spot).")
+    chart, table = st.columns([1, 1])
+    chart.markdown(_lines(data, [("ce_iv", GREEN, "CE IV"), ("pe_iv", RED, "PE IV"), ("iv", PURPLE, "Average")],
+                          "NIFTY implied volatility (%)", 190), unsafe_allow_html=True)
+    table.markdown(_iv_table(data), unsafe_allow_html=True)
+    st.download_button("Download IV history (CSV)", key="syn_iv_csv", file_name="nifty_iv_history.csv",
+                       mime="text/csv",
+                       data=data[["recorded_at", "spot", "strike", "ce", "pe", "ce_iv", "pe_iv", "iv"]]
+                       .rename(columns={"iv": "average_iv"}).to_csv(index=False))
+
+
 def _history():
     history = load_history()
     st.markdown("**History · every 5 minutes, 09:15 – 15:30**")
@@ -369,6 +427,8 @@ def _history():
                        "Extrinsic (time) value melting"), unsafe_allow_html=True)
     c3.markdown(_lines(frame, [("ce", GREEN, "CE"), ("pe", RED, "PE"), ("straddle", PURPLE, "Straddle")],
                        "Option prices at the strike"), unsafe_allow_html=True)
+
+    _iv_section(frame)
 
     view = st.radio("Calculation history", ["Every 5 minutes (saved all day)", "Every price change (saved all day)"],
                     horizontal=True, key="syn_view")

@@ -73,3 +73,17 @@ def strike_ivs(strike, ce, pe, expiry, now=None, spot=None):
     if not forward or forward <= 0:
         forward = float(strike) + float(ce) - float(pe)
     return (implied_vol(ce, forward, strike, years, True), implied_vol(pe, forward, strike, years, False))
+
+
+def reading_ivs(reading):
+    """(CE IV %, PE IV %) of one saved 5-minute reading: a dict with recorded_at (IST text or datetime),
+    expiry, spot, strike, ce and pe. (None, None) if anything is missing or unusable."""
+    try:
+        moment = reading["recorded_at"]
+        if isinstance(moment, str):
+            moment = datetime.fromisoformat(moment)
+        moment = moment.replace(tzinfo=INDIA_TIME) if moment.tzinfo is None else moment
+        return strike_ivs(float(reading["strike"]), float(reading["ce"]), float(reading["pe"]),
+                          reading["expiry"], moment, spot=float(reading["spot"]))
+    except (KeyError, TypeError, ValueError):
+        return None, None
