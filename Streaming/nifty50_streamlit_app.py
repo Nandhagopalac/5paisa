@@ -7,6 +7,8 @@ import streamlit as st
 import configparser
 import logging
 from py5paisa import FivePaisaClient
+from Option_chain import quiet_py5paisa
+quiet_py5paisa.quiet()   # no more 'Success' / 'Expecting value' line per REST call in this window
 import json
 import queue
 from datetime import datetime, timedelta
