@@ -48,9 +48,3 @@ entries across device changes.
 The 1:1:1 checklist item is intentionally not given a trading interpretation.
 Use **Rules** to write what it means for your process and edit any other daily
 checklist items.
-
-Run the journal tests from the project root:
-
-```powershell
-python -m unittest discover -s .\Tradezella -p "test_*.py"
-```
