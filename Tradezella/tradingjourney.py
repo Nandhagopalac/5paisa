@@ -1,5 +1,8 @@
 """Streamlit app and local storage for the A+ trading journal."""
 
+# C:\Users\agalya\OneDrive\Pictures\snipingtool
+# & '.\.venv_5paisa\Scripts\python.exe' -m streamlit run .\Tradezella\tradingjourney.py
+
 import calendar
 import hashlib
 import json
