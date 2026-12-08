@@ -146,3 +146,30 @@ class FutureTests(unittest.TestCase):
         got = core.fetch_quotes(client, reqs)
         self.assertEqual(got[58875]["LastRate"], 25730.0)
         self.assertEqual(client.asked, [[42745]])        # the option still needs REST (open interest)
+
+
+class ReconnectTests(unittest.TestCase):
+    def tearDown(self):
+        lp._ticks.clear()
+        lp._subscribed.clear()
+
+    def test_after_a_reconnect_late_subscriptions_are_sent_again(self):
+        import time
+        sent = []
+
+        class Ws:
+            def send(self, text):
+                sent.append(text)
+
+        class Client:
+            ws = Ws()
+
+            def Request_Feed(self, *args):
+                return {"n": len(args[2])}
+
+        lp.store_message(json.dumps([tick(999920000, 25581.0)]), now=time.monotonic())
+        items = [{"Exch": "N", "ExchType": "D", "ScripCode": 7}]
+        self.assertEqual(lp.subscribe(Client(), items), 1)
+        self.assertEqual(lp.subscribe(Client(), items), 0)
+        lp.new_connection()                                   # connection dropped and was reopened
+        self.assertEqual(lp.subscribe(Client(), items), 1)

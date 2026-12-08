@@ -381,6 +381,7 @@ def start_websocket(client, req_list, event_queue):
         sdk_on_open = client.ws.on_open
 
         def handle_open(ws):
+            live_prices.new_connection()
             if sdk_on_open is not None:
                 sdk_on_open(ws)
             event_queue.put(("status", "WebSocket Connected"))

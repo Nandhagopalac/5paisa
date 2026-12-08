@@ -100,6 +100,13 @@ def is_future(token):
         return False
 
 
+def new_connection():
+    """Call when a WebSocket connection opens (also after a reconnect): late subscriptions made on the old
+    connection are gone, so they must be requested again."""
+    with _lock:
+        _subscribed.clear()
+
+
 def count(source, number=1):
     with _lock:
         _counts[source] += number
