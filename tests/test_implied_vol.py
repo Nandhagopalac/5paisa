@@ -77,3 +77,41 @@ class IvHistoryTests(unittest.TestCase):
         table = view._iv_table(data)
         self.assertIn("CE IV %", table)
         self.assertEqual(table.count("<tr>"), 4)        # header + 3 readings (the unusable one shows dashes)
+
+
+class IvChangeTests(unittest.TestCase):
+    A = {"recorded_at": "2026-12-04 10:00:00", "expiry": "2026-12-08", "spot": 25700.0, "strike": 25700.0,
+         "ce": 170.0, "pe": 120.0}
+    B = {"recorded_at": "2026-12-04 10:05:00", "expiry": "2026-12-08", "spot": 25712.0, "strike": 25700.0,
+         "ce": 178.0, "pe": 115.0}
+
+    def test_three_steps_add_up_to_the_total(self):
+        why = iv.explain_change(self.A, self.B)
+        self.assertAlmostEqual(why["time"] + why["spot"] + why["repricing"], why["total"], places=6)
+        self.assertGreater(why["time"], 0)                    # less time left, same prices: IV rises
+        self.assertAlmostEqual(why["iv_after"] - why["iv_before"], why["total"], places=6)
+
+    def test_only_the_clock_moving_is_all_time_effect(self):
+        later = dict(self.B, spot=self.A["spot"], ce=self.A["ce"], pe=self.A["pe"])
+        why = iv.explain_change(self.A, later)
+        self.assertAlmostEqual(why["total"], why["time"], places=6)
+        self.assertEqual((why["spot"], why["repricing"]), (0.0, 0.0))
+
+    def test_a_new_atm_strike_gives_only_the_total(self):
+        why = iv.explain_change(self.A, dict(self.B, strike=25750.0, ce=140.0, pe=150.0))
+        self.assertIsNotNone(why["total"])
+        self.assertEqual((why["time"], why["spot"], why["repricing"]), (None, None, None))
+
+    def test_unusable_readings_give_none(self):
+        self.assertIsNone(iv.explain_change(self.A, dict(self.B, ce=0.0)))
+        self.assertIsNone(iv.explain_change(self.A, {}))
+
+    def test_section_rows_and_table(self):
+        import pandas as pd
+        frame = pd.DataFrame([self.A, self.B, dict(self.B, recorded_at="2026-12-04 10:10:00", strike=25750.0,
+                                                     ce=140.0, pe=150.0, spot=25740.0)])
+        frame["Time"] = pd.to_datetime(frame["recorded_at"])
+        rows = view._iv_changes(frame)
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[1]["driver"], "ATM strike moved")
+        self.assertIn("Main driver", view._iv_change_table(rows))

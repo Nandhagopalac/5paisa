@@ -87,3 +87,40 @@ def reading_ivs(reading):
                           reading["expiry"], moment, spot=float(reading["spot"]))
     except (KeyError, TypeError, ValueError):
         return None, None
+
+
+def explain_change(before, after):
+    """Why the average IV moved between two saved readings (dicts as for reading_ivs).
+
+    The move is split in three steps that add up to the total:
+      time      = same prices and spot, only the clock moved on (less time left)
+      spot      = same prices, the spot (so the forward) also moved
+      repricing = the option prices themselves changed (the market paid more or less)
+    Returns None when either reading has no IV. If the ATM strike or expiry changed the split would compare
+    different options, so only the total is given (steps are None)."""
+    ivs_before, ivs_after = reading_ivs(before), reading_ivs(after)
+    if None in ivs_before or None in ivs_after:
+        return None
+    total = (sum(ivs_after) - sum(ivs_before)) / 2
+    result = {"iv_before": sum(ivs_before) / 2, "iv_after": sum(ivs_after) / 2, "total": total,
+              "time": None, "spot": None, "repricing": None}
+    if float(before["strike"]) != float(after["strike"]) or str(before["expiry"]) != str(after["expiry"]):
+        return result
+    try:
+        def moment(row):
+            value = row["recorded_at"]
+            value = datetime.fromisoformat(value) if isinstance(value, str) else value
+            return value.replace(tzinfo=INDIA_TIME) if value.tzinfo is None else value
+        strike, ce, pe = float(before["strike"]), float(before["ce"]), float(before["pe"])
+        old_time, new_time = moment(before), moment(after)
+        old_spot, new_spot = float(before["spot"]), float(after["spot"])
+        after_time = strike_ivs(strike, ce, pe, before["expiry"], new_time, old_spot)
+        after_spot = strike_ivs(strike, ce, pe, before["expiry"], new_time, new_spot)
+    except (KeyError, TypeError, ValueError):
+        return result
+    if None in after_time or None in after_spot:
+        return result
+    result["time"] = (sum(after_time) - sum(ivs_before)) / 2
+    result["spot"] = (sum(after_spot) - sum(after_time)) / 2
+    result["repricing"] = (sum(ivs_after) - sum(after_spot)) / 2
+    return result

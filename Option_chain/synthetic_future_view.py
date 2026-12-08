@@ -390,6 +390,92 @@ def _iv_section(frame):
                        .rename(columns={"iv": "average_iv"}).to_csv(index=False))
 
 
+_DRIVERS = (("time", "Time passing"), ("spot", "Spot moved"), ("repricing", "Option prices repriced"))
+_FLAT = 0.05      # IV points: a smaller total move is shown as "flat"
+
+
+def _iv_changes(frame):
+    """One dict per pair of consecutive saved readings: what moved, and why the average IV changed."""
+    rows, readings = [], frame.to_dict("records")
+    for before, after in zip(readings, readings[1:]):
+        why = _iv.explain_change(before, after)
+        if why is None:
+            continue
+        rolled = why["time"] is None
+        effects = {k: why[k] for k, _ in _DRIVERS} if not rolled else {}
+        if rolled:
+            driver = "ATM strike moved"
+        elif abs(why["total"]) < _FLAT:
+            driver = "Flat"
+        else:
+            key = max(effects, key=lambda k: abs(effects[k]))
+            driver = dict(_DRIVERS)[key] + (" ↑" if effects[key] > 0 else " ↓")
+        rows.append({
+            "time": after["Time"], "recorded_at": after["recorded_at"], "spot": after["spot"],
+            "spot_change": after["spot"] - before["spot"], "strike": after["strike"],
+            "ce_change": after["ce"] - before["ce"] if not rolled else None,
+            "pe_change": after["pe"] - before["pe"] if not rolled else None,
+            "iv": why["iv_after"], "iv_change": why["total"],
+            "time_effect": why["time"], "spot_effect": why["spot"], "repricing_effect": why["repricing"],
+            "driver": driver})
+    return rows
+
+
+def _signed(value, digits=2, limit=_FLAT):
+    """Coloured +/- number; grey when it is (nearly) zero or missing."""
+    if value is None or pd.isna(value):
+        return '<span style="color:#94a3b8">-</span>'
+    colour = GREEN if value >= limit else RED if value <= -limit else "#64748b"
+    value = 0.0 if abs(value) < 0.5 * 10 ** -digits else value      # never show "-0.00"
+    return f'<span style="color:{colour}">{value:+.{digits}f}</span>'
+
+
+def _iv_change_table(rows, max_height=360):
+    th = "padding:5px 8px;border:1px solid #dde5f0;font-size:11px;background:#f1f5f9;position:sticky;top:0;text-align:right;"
+    td = "padding:4px 8px;border:1px solid #eef2f7;font-size:12px;text-align:right;"
+    heads = ("Time", "NIFTY", "Δ spot", "ATM", "Δ CE price", "Δ PE price", "IV %", "Δ IV",
+             "Time passing", "Spot moved", "Repriced", "Main driver")
+    head = "".join(f'<th style="{th}">{h}</th>' for h in heads)
+    body = "".join(
+        f'<tr><td style="{td}text-align:left">{r["time"]:%H:%M}</td><td style="{td}">{_num(r["spot"])}</td>'
+        f'<td style="{td}">{_signed(r["spot_change"], 1, 0.5)}</td><td style="{td}">{r["strike"]:,.0f}</td>'
+        f'<td style="{td}">{_signed(r["ce_change"], 1, 0.5)}</td><td style="{td}">{_signed(r["pe_change"], 1, 0.5)}</td>'
+        f'<td style="{td}color:{PURPLE}"><b>{r["iv"]:.2f}</b></td><td style="{td}"><b>{_signed(r["iv_change"])}</b></td>'
+        f'<td style="{td}">{_signed(r["time_effect"])}</td><td style="{td}">{_signed(r["spot_effect"])}</td>'
+        f'<td style="{td}">{_signed(r["repricing_effect"])}</td>'
+        f'<td style="{td}text-align:left;font-weight:600">{html.escape(r["driver"])}</td></tr>'
+        for r in rows[::-1])
+    return (f'<div style="max-height:{max_height}px;overflow:auto;border:1px solid #dde5f0;border-radius:6px;'
+            f'background:#fff;margin-bottom:12px"><table style="border-collapse:collapse;width:100%;font-family:sans-serif;margin:0">'
+            f'<thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>')
+
+
+def _iv_change_section(frame, history):
+    """History details only: what changed the IV between saved 5-minute readings, with a split of each move
+    into time passing, spot moving and the option prices being repriced."""
+    st.markdown("**IV changes · what moved the volatility**")
+    rows = _iv_changes(frame)
+    if not rows:
+        st.caption("Needs at least two saved readings with a usable IV.")
+        return
+    same = [r for r in rows if r["time_effect"] is not None]
+    rolled = sum(r["iv_change"] for r in rows if r["time_effect"] is None)
+    total = sum(r["iv_change"] for r in rows)
+    parts = {k: sum(r[f"{k}_effect"] for r in same) for k, _ in _DRIVERS}
+    st.caption(
+        f"Day move {total:+.2f} IV points over {len(rows)} steps = time passing {parts['time']:+.2f} · spot moving "
+        f"{parts['spot']:+.2f} · option prices repriced {parts['repricing']:+.2f} · ATM strike changes {rolled:+.2f} "
+        f"({len(rows) - len(same)} steps). Each step is split by recalculating the IV with only the clock, then "
+        "the spot, then the prices changed. \"Repriced\" is the part the market itself decided.")
+    st.markdown(_iv_change_table(rows), unsafe_allow_html=True)
+    every = []
+    for day, part in history[history["mode"] == "ATM"].groupby(history["Time"].dt.date):
+        every += _iv_changes(part.reset_index(drop=True))
+    export = pd.DataFrame(every).drop(columns=["time"]) if every else pd.DataFrame()
+    st.download_button("Download IV changes, all days (CSV)", key="syn_iv_change_csv",
+                       file_name="nifty_iv_changes.csv", mime="text/csv", data=export.to_csv(index=False))
+
+
 def _history():
     history = load_history()
     st.markdown("**History · every 5 minutes, 09:15 – 15:30**")
@@ -429,6 +515,7 @@ def _history():
                        "Option prices at the strike"), unsafe_allow_html=True)
 
     _iv_section(frame)
+    _iv_change_section(frame, history)
 
     view = st.radio("Calculation history", ["Every 5 minutes (saved all day)", "Every price change (saved all day)"],
                     horizontal=True, key="syn_view")
