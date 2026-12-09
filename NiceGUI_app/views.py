@@ -90,7 +90,7 @@ def glance(rows, ranges, view):
 
     def tile(label, value, color="#0f172a"):
         return (f'<div><div style="font-size:10px;color:#64748b">{label}</div>'
-                f'<div style="font-size:17px;font-weight:700;color:{color};font-variant-numeric:tabular-nums">{value}</div></div>')
+                f'<div style="font-size:15px;font-weight:700;color:{color};font-variant-numeric:tabular-nums">{value}</div></div>')
 
     tiles = "".join([tile("NIFTY", view._num(r["spot"])), tile("ATM", f'{r["atm"]:,}'),
                      tile("Syn − spot", view._signed(r["basis"]), view._tone(r["basis"])),
@@ -124,13 +124,13 @@ def glance(rows, ranges, view):
                 "near min": "background:#dc2626;color:#fff", "at minimum": "background:#dc2626;color:#fff"}.get(text, "color:#64748b")
         return chip(text, look)
 
-    td = "padding:2px 6px;border:1px solid #e3e8f0;font-size:13px;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;"
+    td = "padding:2px 6px;border:1px solid #e3e8f0;font-size:12px;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;"
 
     def line(label, ce, pe):
-        return (f'<tr><td style="{td}text-align:left;color:#475569;font-size:11px">{label}</td>'
+        return (f'<tr><td style="{td}text-align:left;color:#475569;font-size:10px">{label}</td>'
                 f'<td style="{td}background:#f0fdf4">{ce}</td><td style="{td}background:#fef2f2">{pe}</td></tr>')
 
-    th = "padding:2px 6px;border:1px solid #d5dce8;font-size:12px;"
+    th = "padding:2px 6px;border:1px solid #d5dce8;font-size:11px;"
     iv = lambda v: f'<b style="color:{pu}">{view._dash(v)}</b>'
     blue = lambda v: f'<b style="color:{bl}">{v:,.2f}</b>' if v else "-"
     body = "".join([

@@ -27,8 +27,12 @@ from Option_chain.synthetic_future import INDIA_TIME
 PORT = 8081
 engine = None
 
+FONT_LINK = ('<link rel="preconnect" href="https://fonts.googleapis.com">'
+             '<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700;800&display=swap" rel="stylesheet">')
 EXTRA_CSS = """
-body{background:#eef2f8;margin:0}
+/* the font of the Streamlit dashboard (Source Sans), so letters look the same */
+body,.q-field,.q-menu,.q-item,.q-table,.q-btn{font-family:"Source Sans 3","Source Sans Pro",-apple-system,"Segoe UI",Arial,sans-serif !important}
+body{background:#eef2f8;margin:0;font-size:14px}
 .nicegui-content{padding:6px 10px !important;gap:6px !important;align-items:stretch !important;max-width:100% !important}
 .q-field__control{min-height:28px !important;height:28px !important}
 .decide .verdict{font-weight:800;font-size:13px;padding:1px 8px;border-radius:5px;display:inline-block}
@@ -74,6 +78,7 @@ def decision_html(d):
 
 
 def build_page():
+    ui.add_head_html(FONT_LINK)
     ui.add_css(legacy.page_css() + EXTRA_CSS)
     with ui.element("div").classes("stack"):
         status = ui.label("").classes("text-xs text-slate-500 b-status")
@@ -98,12 +103,17 @@ def build_page():
     def refresh():
         snap = engine.snapshot()
         age = time.time() - snap["updated"] if snap["updated"] else None
-        speed = f"cycle {snap['cycle_ms']:.0f} ms · data {age:.1f}s old" if age is not None and snap.get("cycle_ms") else ""
+        speed = (f"updated {time.strftime('%H:%M:%S', time.localtime(snap['updated']))} ({age:.1f} s ago)"
+                 f" · cycle {snap['cycle_ms']:.0f} ms") if age is not None and snap.get("cycle_ms") else ""
         status.set_text(state["info"] + speed)
         if snap["version"] == state["version"]:
             return
         state["version"] = snap["version"]
-        state["info"] = (f"{snap['expiry']} · feed {snap['feed']} · ws {snap['ws']} · "
+        try:
+            expiry = datetime.fromisoformat(snap["expiry"]).strftime("%d-%b-%Y")
+        except ValueError:
+            expiry = snap["expiry"]
+        state["info"] = (f"Option expiry {expiry} · feed {snap['feed']} · ws {snap['ws']} · "
                          f"{'recording' if snap['record'] else 'not recording'}"
                          f"{' · ' + snap['error'] if snap.get('error') else ''} · ")
         blocks = snap.get("html") or {}
