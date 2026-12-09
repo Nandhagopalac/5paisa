@@ -26,3 +26,9 @@ their own 5paisa WebSocket connection.
 Entry decision (the same rule engine as the arrow-key trader: side from the top stocks, every check ticked or crossed), the ATM row (CE, PE, synthetic future, basis, CE/PE IV, intrinsic), newest signals, and the 50 stocks with weight,
 change and impact. The layout stacks for a half-width window (split screen) and uses two columns when wide. The top bar shows feed, WebSocket status, cycle time and data age.
 Not built yet: orders, the strike-range/median table, history tabs, IV history, the NSE volume card.
+
+## Inside the Streamlit dashboard
+The Streamlit dashboard has a **⚡ Live (fast)** tab that shows this page in a frame. Streamlit starts this app itself
+(display only, `--no-record`; Streamlit keeps recording) the first time the tab is drawn, so you just run Streamlit as
+always. The first time it says "Starting..." for a few seconds; switch tabs and back. Output of the background app: `data/nicegui.log`.
+Needs `pip install -r NiceGUI_app\requirements.txt` once. You can still open http://localhost:8081 alone, e.g. in a half-screen window.
