@@ -9,11 +9,13 @@ Open http://localhost:8081 . The Streamlit dashboard (port 8501) is not touched 
 the two should record (write the history files): by default this app does not record if it sees the Streamlit
 dashboard writing."""
 import argparse
+import logging
 import time
 
 from nicegui import app, ui
 
 from NiceGUI_app.engine import Engine
+from Option_chain import quiet_py5paisa
 
 PORT = 8081
 engine = None
@@ -182,12 +184,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--feed", choices=("websocket", "rest", "demo"), default="websocket")
     parser.add_argument("--no-record", action="store_true", help="do not write the history files")
+    parser.add_argument("--no-browser", action="store_true", help="do not open the browser automatically")
     parser.add_argument("--port", type=int, default=PORT)
     args = parser.parse_args()
+    quiet_py5paisa.quiet()   # no 'Success' line for every request
+    logging.getLogger("streamlit").setLevel(logging.ERROR)   # the 'No runtime found' notice is harmless
     engine = Engine(feed=args.feed, record=False if (args.no_record or args.feed == "demo") else None)
     app.on_startup(engine.start)
     app.on_shutdown(engine.stop)
-    ui.run(port=args.port, title="NIFTY · NiceGUI", reload=False, show=False)
+    ui.run(port=args.port, title="NIFTY · NiceGUI", reload=False, show=not args.no_browser)
 
 
 if __name__ in {"__main__", "__mp_main__"}:
