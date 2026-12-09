@@ -170,7 +170,7 @@ def build_page():
         net = sum(r["imp"] or 0 for r in [x for x in snap["stocks"] if x["wt"] is not None][:5])
         top.set_text(f"Stocks by weight · top-5 impact {net:+.3f} pp")
 
-    ui.timer(0.25, refresh)
+    ui.timer(0.1, refresh)
 
 
 @ui.page("/")

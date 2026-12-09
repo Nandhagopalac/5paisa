@@ -30,9 +30,24 @@ from Rulebased_trading import rules
 ROOT = Path(__file__).resolve().parents[1]
 STOCKS_CSV = ROOT / "nifty50_trading_data.csv"
 DASHBOARD = ROOT / "Streaming" / "nifty50_streamlit_app.py"
-CYCLE_SECONDS = 0.25          # how often the prices are looked at
+CYCLE_SECONDS = 0.1           # how often the prices are looked at
 REST_CYCLE_SECONDS = 1.0      # gap between cycles that had to ask REST
 STOCK_REST_SECONDS = 2.0      # REST mode: how often the 50 stocks are asked for
+
+
+_codes = {}
+
+
+def _cached_option_codes(contracts, expiry, strike, _original=sf.option_codes):
+    """option_codes() filters the whole contract table; the answer never changes, so it is asked once.
+    Only this app's process uses it (the shared module and the Streamlit app are untouched)."""
+    key = (id(contracts), expiry, strike)
+    if key not in _codes:
+        _codes[key] = _original(contracts, expiry, strike)
+    return _codes[key]
+
+
+sf.option_codes = _cached_option_codes
 
 
 def load_weights():
@@ -95,6 +110,8 @@ class Engine:
         self._events = queue.Queue()
         self._stop = threading.Event()
         self.ws_status = "off"
+        self._rec_second = None
+        self._sig_key, self._sig_value = None, None
         self._ranges = {"path": None, "keeper": None}
         self._settings = {"mtime": None, "value": None}
 
@@ -204,6 +221,10 @@ class Engine:
         atm = next((r for r in rows if r["mode"] == "ATM"), None)
         if not (self.record and atm) or self.feed == "demo":
             return
+        second = now.strftime("%H:%M:%S")
+        if second == self._rec_second:   # the files are written once a second, not at every price look
+            return
+        self._rec_second = second
         values = sf.leg_values(atm["strike"], atm["ce"], atm["pe"])
         ci.add_second(now, values["ce_intrinsic"], values["pe_intrinsic"],
                       extra={k: atm.get(k, "") for k in ("spot", "strike", "ce", "pe")})
@@ -225,6 +246,14 @@ class Engine:
         from Option_chain import signal_cache
         day = now.date().isoformat()
         cache = signal_cache.get(day)
+        key = (day, cache.count, ci.SHOW_NO_BUY)
+        if key == self._sig_key:
+            return self._sig_value
+        self._sig_key, self._sig_value = key, self._build_signals(cache)
+        return self._sig_value
+
+    @staticmethod
+    def _build_signals(cache):
         return {"summary": {k: v for k, v in cache.summary().items() if k != "by_slot"},
                 "rows": cache.newest(100, buy_only=not ci.SHOW_NO_BUY).to_dict("records"),
                 "last": (cache.ce_signal[-1], cache.pe_signal[-1]) if cache.count else ("-", "-"),
