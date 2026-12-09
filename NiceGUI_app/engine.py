@@ -372,14 +372,15 @@ class Engine:
         day = now.date().isoformat()
         ranges = self._day_ranges(day)
         if rows:
+            from Option_chain import synthetic_future_view as view
             if self._card_function is None:
-                from Option_chain import synthetic_future_view as view
                 self._card_function = legacy.live_card_function(view, lambda _day: self._ranges_now)
             self._ranges_now = ranges
             try:
                 html["card"] = self._card_function(rows)
+                html["glance"] = views.glance(rows, ranges, view)
             except Exception as error:   # a missing field in one cycle must not blank the page
-                html["card"] = f'<div class="card">Live card: {error}</div>'
+                html["card"] = html["glance"] = f'<div class="card">Live card: {error}</div>'
         if self._cum_state is None or self._cum_second != now.strftime("%H:%M:%S"):
             self._cum_second = now.strftime("%H:%M:%S")
             if not self.record or self._cum_state is None:

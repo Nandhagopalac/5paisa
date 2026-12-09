@@ -41,7 +41,7 @@ class LegacyTests(unittest.TestCase):
         with mock.patch.object(eng.Engine, "_signals", return_value={"summary": {}, "rows": [], "last": ("-", "-")}):
             engine._cycle()
         html = engine.snapshot()["html"]
-        self.assertEqual(set(html), {"nifty", "nse", "card", "cum"})
+        self.assertEqual(set(html), {"nifty", "nse", "card", "glance", "cum"})
         self.assertIn("Synthetic future (ATM)", html["card"])
         self.assertIn("Intrinsic range today", html["card"])
         self.assertIn("Cumulative CALL intrinsic", html["cum"])

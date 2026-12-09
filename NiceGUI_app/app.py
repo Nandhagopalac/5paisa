@@ -35,6 +35,18 @@ body{background:#eef2f8;margin:0}
 .v-go{background:#16a36a;color:#fff}.v-wait{background:#e2e8f0;color:#475569}.v-no{background:#fee2e2;color:#b91c1c}
 .up{color:#059669}.dn{color:#dc2626}.flat{color:#64748b}
 .chk{font-size:12px;line-height:1.5}.chk b{display:inline-block;width:16px}
+.stack{display:flex;flex-direction:column;gap:6px;width:100%}
+.b-status{order:0}.b-decide{order:1}.b-glance{display:none}.b-nifty{order:2}.b-nse{order:3}.b-card{order:4}.b-cum{order:5}.b-sig{order:6}
+/* half-width window (split screen): the trading numbers first, the 50 stocks last, bigger text */
+@media (max-width:1000px){
+  .b-card{display:none}.b-glance{display:block;order:2;zoom:1.1}.b-cum{order:3;zoom:1.2}.b-sig{order:4;zoom:1.15}.b-nifty{order:5}.b-nse{order:6}
+  .decide{zoom:1.2}
+  .wrap{grid-template-columns:1fr !important}.side{order:-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
+  .tables{grid-template-columns:repeat(2,1fr) !important}
+  .topbar .chip{font-size:.8rem}
+  table.tbl{font-size:12px !important}
+}
+@media (max-width:560px){.tables{grid-template-columns:1fr !important}}
 """
 
 
@@ -62,15 +74,18 @@ def decision_html(d):
 
 def build_page():
     ui.add_css(legacy.page_css() + EXTRA_CSS)
-    status = ui.label("").classes("text-xs text-slate-500")
-    decision = ui.html("").classes("card decide w-full")
-    nifty = ui.html("").classes("w-full")
-    nse = ui.html("").classes("w-full")
-    card = ui.html("").classes("w-full")
-    cum = ui.html("").classes("w-full")
-    ui.label("Second by second (newest first)").style("font-size:12px;font-weight:700;color:#334155")
-    rows_choice = ui.select([300, 1000, 5000, "All"], value=300).props("dense outlined").style("width:110px")
-    signals = ui.html("").classes("w-full")
+    with ui.element("div").classes("stack"):
+        status = ui.label("").classes("text-xs text-slate-500 b-status")
+        decision = ui.html("").classes("card decide w-full b-decide")
+        nifty = ui.html("").classes("w-full b-nifty")
+        nse = ui.html("").classes("w-full b-nse")
+        card = ui.html("").classes("w-full b-card")
+        glance = ui.html("").classes("w-full b-glance")
+        cum = ui.html("").classes("w-full b-cum")
+        with ui.element("div").classes("b-sig"):
+            ui.label("Second by second (newest first)").style("font-size:12px;font-weight:700;color:#334155")
+            rows_choice = ui.select([300, 1000, 5000, "All"], value=300).props("dense outlined").style("width:110px")
+            signals = ui.html("").classes("w-full")
 
     state = {"version": -1, "shown": {}, "sig": None, "info": ""}
 
@@ -94,6 +109,7 @@ def build_page():
         put("decision", decision, decision_html(snap.get("decision")))
         put("nifty", nifty, blocks.get("nifty", '<div class="card">Waiting for stock prices...</div>'))
         put("nse", nse, blocks.get("nse", ""))
+        put("glance", glance, blocks.get("glance", ""))
         put("card", card, blocks.get("card", '<div class="card">Waiting for prices...</div>'))
         put("cum", cum, blocks.get("cum", ""))
         day = datetime.now(INDIA_TIME).date().isoformat()
