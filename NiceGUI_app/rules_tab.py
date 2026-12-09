@@ -13,11 +13,17 @@ from Rulebased_trading import rules_tab as core
 
 CSS = "".join(rule + "}" for rule in core.STYLE.replace("<style>", "").replace("</style>", "").split("}")
               if re.match(r"\s*\.rules-", rule)) + """
-.rules-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px;align-items:start}
-.rules-box{background:#fff;border-radius:10px;box-shadow:0 1px 4px rgba(20,33,61,.08);padding:10px 12px;display:flex;flex-direction:column;gap:12px}
-.rules-box .q-field__control{min-height:40px !important;height:40px !important}
-.rules-box .q-field__native{padding-top:0 !important;padding-bottom:0 !important}
-.rules-pair{display:flex;gap:8px}.rules-pair>*{flex:1}
+.rules-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:10px;align-items:start}
+.rules-box{background:#fff;border-radius:10px;box-shadow:0 1px 4px rgba(20,33,61,.08);padding:10px 12px;display:flex;flex-direction:column;gap:2px}
+.rules-box .q-field__control{min-height:34px !important;height:34px !important;background:#fff}
+.rules-box .q-field__native{padding:0 8px !important;font-size:15px !important;font-weight:700 !important;color:#0f172a !important;text-align:right}
+.rules-box .q-field--outlined .q-field__control:before{border-color:#94a3b8}
+.rules-field{width:96px;flex:none}
+.rules-line{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:5px 2px;border-bottom:1px solid #eef2f7;min-height:40px}
+.rules-line:last-child{border-bottom:0}
+.rules-name{font-size:14px;color:#1e293b;line-height:1.2}
+.rules-pair{display:block}
+.rules-grid>div{width:100%;min-width:0}.rules-box{width:100%;box-sizing:border-box}
 .rules-review td,.rules-review th{border:1px solid #dde5f0;padding:3px 10px;font-size:13px}
 .rules-review th{background:#f1f5f9;text-align:left}
 """
@@ -81,16 +87,18 @@ def build_rules():
                     (event.value.strip() if isinstance(event.value, str) else event.value)
                 refresh_state()
 
-            if isinstance(value, bool):
-                widget = ui.switch(label, value=value, on_change=changed)
-            elif isinstance(value, int):
-                widget = ui.number(label, value=value, min=config._INTS[name],
-                                   max=(max(core.MAXIMUMS[name], value) if name in core.MAXIMUMS else None),
-                                   step=1, precision=0, format="%d", on_change=changed).props("outlined dense stack-label")
-            else:
-                widget = ui.input(label, value=value, on_change=changed).props("outlined dense stack-label")
+            with ui.element("div").classes("rules-line") as line:
+                ui.label(label).classes("rules-name")
+                if isinstance(value, bool):
+                    widget = ui.switch(value=value, on_change=changed)
+                elif isinstance(value, int):
+                    widget = ui.number(value=value, min=config._INTS[name],
+                                       max=(max(core.MAXIMUMS[name], value) if name in core.MAXIMUMS else None),
+                                       step=1, precision=0, format="%d", on_change=changed).props("outlined dense").classes("rules-field")
+                else:
+                    widget = ui.input(value=value, on_change=changed).props("outlined dense").classes("rules-field")
             if help_texts.get(name):
-                widget.tooltip(help_texts[name]).style("max-width:420px")
+                line.tooltip(help_texts[name]).style("max-width:420px")
             widgets[name] = widget
 
         def review(changes):
