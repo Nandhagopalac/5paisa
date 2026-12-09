@@ -34,13 +34,13 @@ body{background:#eef2f8;margin:0}
 .decide .verdict{font-weight:800;font-size:13px;padding:1px 8px;border-radius:5px;display:inline-block}
 .v-go{background:#16a36a;color:#fff}.v-wait{background:#e2e8f0;color:#475569}.v-no{background:#fee2e2;color:#b91c1c}
 .up{color:#059669}.dn{color:#dc2626}.flat{color:#64748b}
-.chk{font-size:12px;line-height:1.5}.chk b{display:inline-block;width:16px}
+.rcs{display:flex;flex-wrap:wrap;gap:3px;margin-top:3px}.rc{font-size:11px;border-radius:4px;padding:0 6px}
+.rok{background:#ecfdf5;color:#047857}.rno{background:#fee2e2;color:#b91c1c;font-weight:600}
 .stack{display:flex;flex-direction:column;gap:6px;width:100%}
 .b-status{order:0}.b-decide{order:1}.b-glance{display:none}.b-nifty{order:2}.b-nse{order:3}.b-card{order:4}.b-cum{order:5}.b-sig{order:6}
 /* half-width window (split screen): the trading numbers first, the 50 stocks last, bigger text */
 @media (max-width:1000px){
-  .b-card{display:none}.b-glance{display:block;order:2;zoom:1.1}.b-cum{order:3;zoom:1.2}.b-sig{order:4;zoom:1.15}.b-nifty{order:5}.b-nse{order:6}
-  .decide{zoom:1.2}
+  .b-card{display:none}.b-glance{display:block;order:2}.b-cum{order:3}.b-sig{order:4}.b-nifty{order:5}.b-nse{order:6}
   .wrap{grid-template-columns:1fr !important}.side{order:-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
   .tables{grid-template-columns:repeat(2,1fr) !important}
   .topbar .chip{font-size:.8rem}
@@ -51,14 +51,14 @@ body{background:#eef2f8;margin:0}
 
 
 def decision_html(d):
-    """The entry verdict and the checks of the side the market points to."""
+    """The entry verdict plus one small chip per rule: ✔ passes, ✘ fails (with its numbers)."""
     if not d:
         return '<span class="flat">waiting for data...</span>'
     side = d["side"]
     if side is None:
         names = ", ".join(f"{sym} {pct:+.2f}%" for sym, pct in d["top"]) or "no data"
-        return (f'<span class="verdict v-wait">WAIT</span> &nbsp;top {d["top_stocks"]} stocks are not all positive '
-                f'or all negative &nbsp;<span class="flat" style="font-size:11px">{names}</span>')
+        return (f'<span class="verdict v-wait">WAIT</span> <span class="flat" style="font-size:12px">'
+                f'top {d["top_stocks"]} stocks not all up or all down · {names}</span>')
     checks = d["checks"][side]
     ok = all(c[1] for c in checks)
     if ok and d["market_open"]:
@@ -67,9 +67,10 @@ def decision_html(d):
         head = f'<span class="verdict v-wait">{side} · rules ok, market closed</span>'
     else:
         head = f'<span class="verdict v-no">{side} · rules not met</span>'
-    lines = "".join(f'<span style="margin-right:12px"><b class="{"up" if good else "dn"}">{"✔" if good else "✘"}</b>{name} '
-                    f'<span class="flat" style="font-size:11px">{detail}</span></span>' for name, good, detail in checks)
-    return f'{head}<div class="chk" style="margin-top:3px">{lines}</div>'
+    chips = "".join(
+        f'<span class="rc {"rok" if good else "rno"}">{"✔" if good else "✘"} {name}'
+        f'{"" if good else " · " + str(detail)}</span>' for name, good, detail in checks)
+    return f'{head}<div class="rcs">{chips}</div>'
 
 
 def build_page():

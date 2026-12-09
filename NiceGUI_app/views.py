@@ -77,8 +77,9 @@ def nse_card(data, error):
 
 
 def glance(rows, ranges, view):
-    """The ATM numbers for a narrow (split-screen) window: one CALL | PUT table with large text instead of the wide
-    CALL / STRIKE / PUT table and the 10-column range table. Same numbers and colours as the full card."""
+    """The ATM numbers for a narrow (split-screen) window, as small as it can be while staying easy to read:
+    four key tiles and one CALL | PUT table (premium, intrinsic, IV, today's MIN / MAX / median, status).
+    Same numbers and colours as the full card."""
     from html import escape as esc
     r = rows[0]
     calc = view._calc_rows([{"time": "ATM", "strike": r["strike"], "ce": r["ce"], "pe": r["pe"], "spot": r["spot"]}],
@@ -86,15 +87,17 @@ def glance(rows, ranges, view):
     entry = (ranges or {}).get(float(r["strike"])) or {}
     now = {"ce": calc["ce_intrinsic"], "pe": calc["pe_intrinsic"]}
     g, rd, bl, pu = view.GREEN, view.RED, view.BLUE, view.PURPLE
-    tiles = "".join([
-        view._cell("NIFTY spot", view._num(r["spot"])),
-        view._cell("ATM strike", f'{r["atm"]:,}'),
-        view._cell("Synthetic − spot", view._signed(r["basis"]), "premium" if r["basis"] >= 0 else "discount", view._tone(r["basis"])),
-        view._cell("Synthetic future", view._num(r["synthetic"]), "", view.ORANGE),
-    ])
+
+    def tile(label, value, color="#0f172a"):
+        return (f'<div><div style="font-size:10px;color:#64748b">{label}</div>'
+                f'<div style="font-size:17px;font-weight:700;color:{color};font-variant-numeric:tabular-nums">{value}</div></div>')
+
+    tiles = "".join([tile("NIFTY", view._num(r["spot"])), tile("ATM", f'{r["atm"]:,}'),
+                     tile("Syn − spot", view._signed(r["basis"]), view._tone(r["basis"])),
+                     tile("Synthetic", view._num(r["synthetic"]), view.ORANGE)])
 
     def chip(text, look):
-        return (f'<span style="display:inline-block;border-radius:4px;padding:0 8px;font-size:12px;font-weight:700;{look}">'
+        return (f'<span style="display:inline-block;border-radius:4px;padding:0 6px;font-size:11px;font-weight:700;{look}">'
                 f'{esc(text)}</span>')
 
     def when(leg, key):
@@ -102,7 +105,7 @@ def glance(rows, ranges, view):
         if not point:
             return "-"
         value, at = point[key]
-        return f'<b>{value:,.2f}</b> <span style="font-size:11px;color:#64748b">{esc(at)}</span>'
+        return f'<b>{value:,.2f}</b> <span style="font-size:10px;color:#64748b">{esc(at)}</span>'
 
     def median(leg):
         result = view.median_status(entry.get(leg), now[leg])
@@ -121,28 +124,27 @@ def glance(rows, ranges, view):
                 "near min": "background:#dc2626;color:#fff", "at minimum": "background:#dc2626;color:#fff"}.get(text, "color:#64748b")
         return chip(text, look)
 
-    def line(label, ce, pe, strong=False):
-        td = "padding:4px 8px;border:1px solid #e3e8f0;font-size:15px;text-align:right;font-variant-numeric:tabular-nums;"
-        return (f'<tr><td style="{td}text-align:left;color:#475569;font-size:13px">{label}</td>'
+    td = "padding:2px 6px;border:1px solid #e3e8f0;font-size:13px;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;"
+
+    def line(label, ce, pe):
+        return (f'<tr><td style="{td}text-align:left;color:#475569;font-size:11px">{label}</td>'
                 f'<td style="{td}background:#f0fdf4">{ce}</td><td style="{td}background:#fef2f2">{pe}</td></tr>')
 
-    th = "padding:4px 8px;border:1px solid #d5dce8;font-size:13px;"
+    th = "padding:2px 6px;border:1px solid #d5dce8;font-size:12px;"
     iv = lambda v: f'<b style="color:{pu}">{view._dash(v)}</b>'
+    blue = lambda v: f'<b style="color:{bl}">{v:,.2f}</b>' if v else "-"
     body = "".join([
-        line("State", calc["ce_state"], calc["pe_state"]),
         line("Premium", f'<b>{calc["ce"]:,.2f}</b>', f'<b>{calc["pe"]:,.2f}</b>'),
-        line("Intrinsic", f'<b style="color:{bl}">{calc["ce_intrinsic"]:,.2f}</b>' if calc["ce_intrinsic"] else "-",
-             f'<b style="color:{bl}">{calc["pe_intrinsic"]:,.2f}</b>' if calc["pe_intrinsic"] else "-"),
-        line("Extrinsic", f'{calc["ce_extrinsic"]:,.2f}', f'{calc["pe_extrinsic"]:,.2f}'),
+        line("Intrinsic", blue(calc["ce_intrinsic"]), blue(calc["pe_intrinsic"])),
         line("IV %", iv(calc.get("ce_iv")), iv(calc.get("pe_iv"))),
         line("Today MIN", when("ce", "min"), when("pe", "min")),
         line("Today MAX", when("ce", "max"), when("pe", "max")),
         line("Median", median("ce"), median("pe")),
         line("Now", status("ce"), status("pe")),
     ])
-    return ('<div style="background:#fff;border:1px solid #dde5f0;border-radius:8px;padding:8px 10px">'
-            f'<div style="display:flex;gap:8px 20px;flex-wrap:wrap">{tiles}</div><div style="height:6px"></div>'
-            '<table style="border-collapse:collapse;width:100%;margin:0;font-family:sans-serif"><thead><tr>'
-            f'<th style="{th}background:#fff"></th><th style="{th}background:#f0fdf4;color:{g}">CALL</th>'
-            f'<th style="{th}background:#fef2f2;color:{rd}">PUT</th></tr></thead><tbody>{body}</tbody></table>'
-            f'<div style="font-size:11px;color:#64748b;margin-top:4px">Strike {r["strike"]:,.0f} · expiry {esc(r["expiry"])}</div></div>')
+    return ('<div style="background:#fff;border:1px solid #dde5f0;border-radius:8px;padding:5px 8px">'
+            f'<div style="display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap">{tiles}</div>'
+            '<table style="border-collapse:collapse;width:100%;margin:4px 0 0;font-family:sans-serif"><thead><tr>'
+            f'<th style="{th}background:#fff;font-size:10px;color:#64748b">Strike {r["strike"]:,.0f}</th>'
+            f'<th style="{th}background:#f0fdf4;color:{g}">CALL {calc["ce_state"]}</th>'
+            f'<th style="{th}background:#fef2f2;color:{rd}">PUT {calc["pe_state"]}</th></tr></thead><tbody>{body}</tbody></table></div>')
