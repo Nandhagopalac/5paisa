@@ -10,7 +10,6 @@ feed = "demo":      made-up prices, to look at the screen outside market hours.
 """
 import configparser
 import queue
-import random
 import threading
 import time
 from datetime import datetime
@@ -109,23 +108,36 @@ class Engine:
         self._html, self._html_at = {}, 0.0
         self._nse = {"data": None, "error": None, "failures": 0, "last": 0.0, "running": False}
         self._card_function, self._ranges_now = None, {}
+        self.panel_expiry = None
+        self._panel = {"panel": "", "ohlc": "", "error": None}
         self._sig_key, self._sig_value = None, None
         self._ranges = {"path": None, "keeper": None}
         self._settings = {"mtime": None, "value": None}
 
     # ---- start / stop ----
     def start(self):
-        if self.feed != "demo":
-            self.client = self.client or make_client()
-            self.contracts = sf.load_contracts()
-            self.expiries = sf.upcoming_expiries(self.contracts)
-            self.expiry = self.expiries[0] if self.expiries else None
-            if self.feed == "websocket":
-                threading.Thread(target=self._websocket, daemon=True).start()
+        self.contracts = sf.load_contracts()
+        if self.feed == "demo":
+            from NiceGUI_app.demo import FakeClient
+            self.client = FakeClient(self.contracts)
         else:
-            self.expiry = datetime.now(sf.INDIA_TIME).date()
-            self.expiries = [self.expiry]
+            self.client = self.client or make_client()
+        self.expiries = sf.upcoming_expiries(self.contracts)
+        self.expiry = self.panel_expiry = self.expiries[0] if self.expiries else None
+        if self.feed == "websocket":
+            threading.Thread(target=self._websocket, daemon=True).start()
         threading.Thread(target=self._loop, daemon=True).start()
+        threading.Thread(target=self._panel_loop, daemon=True).start()
+
+    def set_expiry(self, expiry):
+        """Expiry of the live card, the history and the recording (the 'Weekly expiry' box of the History tab)."""
+        self.expiry = expiry
+
+    def set_fixed_strike(self, strike):
+        self.fixed_strike = int(strike or 0)
+
+    def set_panel_expiry(self, expiry):
+        self.panel_expiry = expiry
 
     def stop(self):
         self._stop.set()
@@ -181,7 +193,7 @@ class Engine:
 
     def _cycle(self):
         now = datetime.now(sf.INDIA_TIME)
-        rows = self._demo_rows() if self.feed == "demo" else self._real_rows(now)
+        rows = self._real_rows(now)
         for row in rows:
             row["ce_iv"], row["pe_iv"] = iv.strike_ivs(row["strike"], row["ce"], row["pe"], self.expiry, now,
                                                        row.get("spot"))
@@ -207,21 +219,6 @@ class Engine:
             spot = float(found.get("LastRate") or 0) or None
         return sf.take_reading(self.client, self.contracts, self.expiry, self.fixed_strike or None,
                                last_spot=spot or self._last_spot, now=now)
-
-    def _demo_rows(self):
-        now = datetime.now(sf.INDIA_TIME)
-        spot = 25700 + 40 * random.uniform(-1, 1)
-        atm = int(sf.atm_strike(spot))
-        rows = []
-        for mode, strike in (("ATM", atm),):
-            ce = max(5.0, 120 + (spot - strike) * 0.5 + random.uniform(-3, 3))
-            pe = max(5.0, 110 - (spot - strike) * 0.5 + random.uniform(-3, 3))
-            future = sf.synthetic_future(strike, ce, pe)
-            rows.append({"recorded_at": now.replace(microsecond=0, tzinfo=None).isoformat(sep=" "),
-                         "mode": mode, "expiry": str(self.expiry), "spot": spot, "atm": atm, "atm_ce": ce,
-                         "atm_pe": pe, "synthetic": future, "basis": future - spot, "strike": strike, "ce": ce, "pe": pe,
-                         **sf.leg_values(strike, ce, pe)})
-        return rows
 
     def _record(self, rows, now):
         atm = next((r for r in rows if r["mode"] == "ATM"), None)
@@ -266,7 +263,7 @@ class Engine:
                 "latest": cache.newest(1, buy_only=False).to_dict("records")}
 
     def _stock_rows(self):
-        tick_of = self._demo_tick if self.feed == "demo" else self._tick
+        tick_of = self._tick
         out = []
         for code, symbol in self.stocks:
             tick = tick_of(code)
@@ -290,11 +287,6 @@ class Engine:
                                                     for c, _ in self.stocks], prices_only=True)
             self._rest_stocks = quotes or {}
         return self._rest_stocks.get(code)
-
-    def _demo_tick(self, code):
-        random.seed(code)
-        prev = random.uniform(300, 3000)
-        return {"LastRate": prev * (1 + random.uniform(-0.02, 0.02) + random.uniform(-0.002, 0.002)), "PClose": prev}
 
     # ---- the entry decision (the same rule engine as the arrow-key trader) ----
     def _rule_settings(self):
@@ -385,6 +377,9 @@ class Engine:
             self._cum_second = now.strftime("%H:%M:%S")
             if not self.record or self._cum_state is None:
                 self._cum_state = dict(ci._load(day))   # another app records: read what it saved
+        html["panel"] = self._panel["panel"]
+        html["ohlc"] = self._panel["ohlc"]
+        html["panel_error"] = self._panel["error"] or ""
         html["cum"] = ci.cum_html(self._cum_state, now) if self._cum_state else ""
         self._html = html
 
@@ -424,3 +419,42 @@ class Engine:
         finally:
             with self._nse_lock:
                 self._nse["running"] = False
+
+    # ---- the synthetic future table (strike chain, OI) and the NIFTY open / high / low table ----
+    def _panel_loop(self):
+        from Option_chain import nifty_ohlc_panel as ohlc_view
+        from Option_chain import synthetic_future_cum_oi as oi_view
+        from Option_chain import synthetic_future_panel as panel
+        try:
+            futures = panel.load_futures()
+        except Exception as error:
+            futures = None
+            self._panel["error"] = f"Could not read the futures list: {error}"
+        cache, oi_state, spot = {}, {}, None
+        while not self._stop.is_set() and futures is not None:
+            try:
+                data = panel.take_panel(self.client, self.contracts, futures, self.panel_expiry, last_spot=spot)
+                spot = data["spot"]
+                try:   # cumulative OI: live change against earlier snapshots; the snapshot is saved only when recording
+                    today = datetime.now(sf.INDIA_TIME).date()
+                    data["oi_change"] = oi_view.changes(data["oi"], oi_view.load_snapshots(today))
+                    if self.record:
+                        oi_view.record_snapshot(data["oi"]["oi_map"], data["expiry"])
+                    data["oi_update"] = oi_view.track_updates(oi_state, data["oi"])
+                except Exception:   # OI is extra; never break the table
+                    data["oi_change"] = {}
+                ohlc_html = ""
+                try:
+                    values = ohlc_view.day_ohlc(self.client, data.get("spot_quote"), cache)
+                    if values is None:
+                        ohlc_html = f'<div class="card">Waiting for NIFTY open / high / low... {cache.get("reason", "")}</div>'
+                    else:
+                        *prices, source = values
+                        ohlc_html = (ohlc_view.build_tables(*prices) +
+                                     f'<div style="font-size:11px;color:#64748b">NIFTY spot. Open / High / Low from {source}.</div>')
+                except Exception as error:
+                    ohlc_html = f'<div class="card">NIFTY OHLC table not available: {error}</div>'
+                self._panel = {"panel": panel.panel_html(data), "ohlc": ohlc_html, "error": None}
+            except Exception as error:   # network / API hiccups must not break the page
+                self._panel = {**self._panel, "error": str(error)}
+            self._stop.wait(1.0)

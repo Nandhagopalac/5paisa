@@ -8,6 +8,18 @@ from unittest import mock
 from NiceGUI_app import engine as eng
 
 
+
+def demo_engine():
+    """An engine on the made-up demo prices (what --feed demo starts), without starting its threads."""
+    from NiceGUI_app.demo import FakeClient
+    engine = eng.Engine(feed="demo", record=False)
+    engine.contracts = eng.sf.load_contracts()
+    engine.client = FakeClient(engine.contracts)
+    engine.expiries = eng.sf.upcoming_expiries(engine.contracts)
+    engine.expiry = engine.expiries[0]
+    return engine
+
+
 class EngineTests(unittest.TestCase):
     def test_weights_are_read_from_the_dashboard_source(self):
         weights = eng.load_weights()
@@ -24,10 +36,7 @@ class EngineTests(unittest.TestCase):
             self.assertFalse(eng.other_recorder_running("d"))          # old
 
     def test_demo_feed_fills_the_snapshot(self):
-        engine = eng.Engine(feed="demo", record=False)
-        engine.expiry = engine.expiries and engine.expiries[0]
-        from datetime import date
-        engine.expiry = date.today()
+        engine = demo_engine()
         with mock.patch.object(eng.Engine, "_signals", return_value={"summary": {}, "rows": [], "last": ("-", "-")}):
             engine._cycle()
         snap = engine.snapshot()

@@ -30,6 +30,15 @@ synthetic future card with the CALL / PUT table, IV and the intrinsic range / me
 and the second-by-second signal table (rows 300 / 1000 / 5000 / All). On top: a one-line entry decision (the same rule
 engine as the arrow-key trader). The layout stacks for a half-width window. The top line shows feed, WebSocket
 status, cycle time and data age.
-Not built: orders, the History and Trading Rules tabs, expiry / fixed-strike controls (it follows the nearest expiry and the ATM).
+Live tab also has the synthetic-future panel (own expiry box), OHLC and OI change, like Streamlit.
+
+**History details tab** (same order as Streamlit): NIFTY daily history, breakout checks, monthly returns, daily records;
+synthetic future monitor (weekly expiry, fixed strike, Use current ATM, live card, cumulative strip, 5-minute history with
+day / strike pickers, three charts, IV, IV changes, calculation history, CSV downloads); BUY signals of a day; NSE top-20
+derivatives history. It refreshes every 5 seconds only while the tab is open.
+
+**Trading Rules tab**: the same cards, review table, confirm-then-save with backup, and view-only mode as Streamlit.
+
+Not built: orders / arrow-key trader (stay in Streamlit).
 
 The Streamlit dashboard is not connected to this app; they run separately (Streamlit on 8501, this on 8081).

@@ -35,13 +35,12 @@ class LegacyTests(unittest.TestCase):
         self.assertIn("Loading", views.nse_card(None, None))
 
     def test_demo_engine_builds_every_block_like_the_streamlit_live_tab(self):
-        engine = eng.Engine(feed="demo", record=False)
-        from datetime import date
-        engine.expiry = date.today()
+        from tests.test_nicegui_engine import demo_engine
+        engine = demo_engine()
         with mock.patch.object(eng.Engine, "_signals", return_value={"summary": {}, "rows": [], "last": ("-", "-")}):
             engine._cycle()
         html = engine.snapshot()["html"]
-        self.assertEqual(set(html), {"nifty", "nse", "card", "glance", "cum"})
+        self.assertEqual(set(html), {"nifty", "nse", "card", "glance", "cum", "panel", "ohlc", "panel_error"})
         self.assertIn("Synthetic future (ATM)", html["card"])
         self.assertIn("Intrinsic range today", html["card"])
         self.assertIn("Cumulative CALL intrinsic", html["cum"])
