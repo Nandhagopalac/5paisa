@@ -14,7 +14,9 @@ from Rulebased_trading import rules_tab as core
 CSS = "".join(rule + "}" for rule in core.STYLE.replace("<style>", "").replace("</style>", "").split("}")
               if re.match(r"\s*\.rules-", rule)) + """
 .rules-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px;align-items:start}
-.rules-box{background:#fff;border-radius:10px;box-shadow:0 1px 4px rgba(20,33,61,.08);padding:10px 12px;display:flex;flex-direction:column;gap:6px}
+.rules-box{background:#fff;border-radius:10px;box-shadow:0 1px 4px rgba(20,33,61,.08);padding:10px 12px;display:flex;flex-direction:column;gap:12px}
+.rules-box .q-field__control{min-height:40px !important;height:40px !important}
+.rules-box .q-field__native{padding-top:0 !important;padding-bottom:0 !important}
 .rules-pair{display:flex;gap:8px}.rules-pair>*{flex:1}
 .rules-review td,.rules-review th{border:1px solid #dde5f0;padding:3px 10px;font-size:13px}
 .rules-review th{background:#f1f5f9;text-align:left}
@@ -84,9 +86,9 @@ def build_rules():
             elif isinstance(value, int):
                 widget = ui.number(label, value=value, min=config._INTS[name],
                                    max=(max(core.MAXIMUMS[name], value) if name in core.MAXIMUMS else None),
-                                   step=1, precision=0, format="%d", on_change=changed).props("dense outlined")
+                                   step=1, precision=0, format="%d", on_change=changed).props("outlined dense stack-label")
             else:
-                widget = ui.input(label, value=value, on_change=changed).props("dense outlined")
+                widget = ui.input(label, value=value, on_change=changed).props("outlined dense stack-label")
             if help_texts.get(name):
                 widget.tooltip(help_texts[name]).style("max-width:420px")
             widgets[name] = widget

@@ -270,7 +270,7 @@ def synthetic_section(engine):
                       engine.expiry.isoformat() if engine.expiry else None, 190)
         expiry.on_value_change(lambda e: engine.set_expiry(datetime.fromisoformat(e.value).date()))
         strike = ui.number("Also monitor a fixed strike (0 = none)", value=engine.fixed_strike, min=0, step=sf.STRIKE_STEP,
-                           precision=0, format="%d").props("dense outlined").style("width:240px")
+                           precision=0, format="%d").props("outlined").style("width:240px")
         strike.on_value_change(lambda e: engine.set_fixed_strike(e.value or 0))
 
         def use_atm():
