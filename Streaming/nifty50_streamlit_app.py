@@ -692,33 +692,50 @@ def update_history(rows):
     return top5, chart_df, symbols
 
 
-def render_derivatives_volume():
-    now = time.monotonic()
-    failures = st.session_state.get("nse_derivatives_failures", 0)
-    wait = min(DERIVATIVES_REFRESH_SECONDS * 2 ** failures, 300)   # NSE refusing us: ask less and less often
-    if now - st.session_state.nse_derivatives_last_poll >= wait:
-        st.session_state.nse_derivatives_last_poll = now
-        try:
-            st.session_state.nse_derivatives_data = fetch_market_data()
-            st.session_state.nse_derivatives_error = None
-            st.session_state.nse_derivatives_failures = 0
-            try:
-                record_sample(*st.session_state.nse_derivatives_data)  # saves one reading per 10 min
-            except OSError as error:
-                st.session_state.nse_derivatives_error = f"Could not save history: {error}"
-        except RuntimeError as error:
-            st.session_state.nse_derivatives_failures = failures + 1
-            st.session_state.nse_derivatives_error = (
-                f"{error} (trying again in "
-                f"{min(DERIVATIVES_REFRESH_SECONDS * 2 ** (failures + 1), 300)} s)")
+_NSE = {"data": None, "error": None, "failures": 0, "last": 0.0, "running": False}
+_NSE_LOCK = threading.Lock()
 
-    data = st.session_state.nse_derivatives_data
+
+def _nse_worker():
+    """Fetch the NSE numbers off the page's thread, so a slow NSE never delays the screen."""
+    try:
+        data = fetch_market_data()
+        error = None
+        try:
+            record_sample(*data)  # saves one reading per 10 min
+        except OSError as problem:
+            error = f"Could not save history: {problem}"
+        with _NSE_LOCK:
+            _NSE.update(data=data, error=error, failures=0)
+    except Exception as problem:
+        with _NSE_LOCK:
+            _NSE["failures"] += 1
+            _NSE["error"] = (f"{problem} (trying again in "
+                             f"{min(DERIVATIVES_REFRESH_SECONDS * 2 ** _NSE['failures'], 300)} s)")
+    finally:
+        with _NSE_LOCK:
+            _NSE["running"] = False
+
+
+def _nse_refresh_if_due():
+    now = time.monotonic()
+    with _NSE_LOCK:
+        wait = min(DERIVATIVES_REFRESH_SECONDS * 2 ** _NSE["failures"], 300)   # NSE refusing us: ask less often
+        if _NSE["running"] or now - _NSE["last"] < wait:
+            return
+        _NSE["running"], _NSE["last"] = True, now
+    threading.Thread(target=_nse_worker, daemon=True).start()
+
+
+def render_derivatives_volume():
+    _nse_refresh_if_due()
+    with _NSE_LOCK:
+        data, error = _NSE["data"], _NSE["error"]
     if data is None:
-        if st.session_state.nse_derivatives_error:
-            st.warning(
-                f"Could not refresh NSE volume data: "
-                f"{st.session_state.nse_derivatives_error}"
-            )
+        if error:
+            st.warning(f"Could not refresh NSE volume data: {error}")
+        else:
+            st.info("Loading NSE volume data...")
         return
 
     totals, row_counts, timestamp, market_status = data
@@ -759,11 +776,8 @@ def render_derivatives_volume():
         if difference
         else "CE and PE volumes are equal"
     )
-    if st.session_state.nse_derivatives_error:
-        st.warning(
-            f"Could not refresh NSE volume data: "
-            f"{st.session_state.nse_derivatives_error}"
-        )
+    if error:
+        st.warning(f"Could not refresh NSE volume data: {error}")
     chart = (
         '<div class="card"><h4>NSE EQUITY DERIVATIVES · TOP 20 CONTRACTS</h4>'
         + "".join(chart_rows)
@@ -910,7 +924,7 @@ def main():
             st.fragment(run_every=REFRESH_SECONDS)(live_view)("left")
             live_area = st.container()
             with live_area:
-                st.fragment(run_every=REFRESH_SECONDS)(live_footer)()
+                st.fragment(run_every=5)(live_footer)()   # NSE numbers change every 15 s; no need every second
         else:
             live_area = st.container()
         signal_area = st.container()   # synthetic card, BUY strip and second-by-second table

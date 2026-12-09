@@ -5,6 +5,7 @@ from datetime import datetime
 import pandas as pd
 import streamlit as st
 
+from Option_chain import signal_cache
 from Option_chain import synthetic_future_cum_intrinsic as ci
 from Option_chain.synthetic_future import INDIA_TIME
 
@@ -122,23 +123,27 @@ def _body():
     if today not in days:
         days = [today] + days
     day = st.selectbox("Day", days, key="sig_day")
-    recorded = load_log(day)
-    frame = apply_rule(recorded)
-    if frame.empty:
+    cache = signal_cache.get(day)
+    if not cache.count:
         st.info("No signals recorded for this day yet. Seconds are recorded while the "
                 "'Synthetic future & strike monitor' tab is open (09:15 – 15:30).")
         return
-    summary = summarize(frame)
+    summary = cache.summary()
     st.markdown(_metrics(summary), unsafe_allow_html=True)
     if not summary["by_slot"].empty:
         st.markdown("**BUY signals per half-hour**")
         st.dataframe(summary["by_slot"], hide_index=True, use_container_width=True)
     st.markdown("**Second by second (newest first)**")
     rows = st.selectbox("Rows shown", [300, 1000, 5000, "All"], key="sig_rows")
-    newest = shown_rows(frame).iloc[::-1]
-    shown = newest if rows == "All" else newest.head(int(rows))
+    shown = cache.newest(None if rows == "All" else int(rows), buy_only=not ci.SHOW_NO_BUY)
     st.markdown(_table(shown), unsafe_allow_html=True)
-    st.download_button("Download day as CSV (signals as recorded)", recorded.to_csv(index=False), f"intrinsic_signals_{day}.csv", "text/csv")
+    # the file is read only when asked for (not rebuilt every 2 seconds)
+    if st.session_state.get("sig_csv_day") == day:
+        st.download_button("Download day as CSV (signals as recorded)", load_log(day).to_csv(index=False),
+                           f"intrinsic_signals_{day}.csv", "text/csv", key="sig_csv_download")
+    elif st.button("Prepare CSV download", key="sig_csv_prepare"):
+        st.session_state["sig_csv_day"] = day
+        st.rerun(scope="fragment") if hasattr(st, "fragment") else st.rerun()
     entries = "BUY entries (NO BUY values are skipped)" if ci.REFERENCE_ROWS == "BUY" else "entries"
     st.caption(f"BUY = this second's intrinsic value is higher than each of the last {ci.LOOKBACK} {entries}. CE and PE "
                f"are judged separately; zeros are skipped, and the first {ci.LOOKBACK} non-zero values only fill the list. "
@@ -155,17 +160,17 @@ def render_signal_history_tab():
 
 def _second_by_second():
     today = datetime.now(INDIA_TIME).date().isoformat()
-    frame = apply_rule(load_log(today))
+    cache = signal_cache.get(today)
     st.markdown('<div style="font-size:12px;font-weight:700;color:#334155">'
                 'Second by second (newest first)</div>', unsafe_allow_html=True)
-    if frame.empty:
+    if not cache.count:
         st.info("No signals recorded today yet. Seconds are recorded while the dashboard is running "
                 "(09:15 – 15:30).")
         return
     rows = st.selectbox("Rows shown", [300, 1000, 5000, "All"], key="live_sig_rows",
                         label_visibility="collapsed")
-    ordered = shown_rows(frame).iloc[::-1]
-    st.markdown(_table(ordered if rows == "All" else ordered.head(int(rows))), unsafe_allow_html=True)
+    shown = cache.newest(None if rows == "All" else int(rows), buy_only=not ci.SHOW_NO_BUY)
+    st.markdown(_table(shown), unsafe_allow_html=True)
 
 
 def render_second_by_second():
