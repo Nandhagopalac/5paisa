@@ -77,74 +77,102 @@ def nse_card(data, error):
 
 
 def glance(rows, ranges, view):
-    """The ATM numbers for a narrow (split-screen) window, as small as it can be while staying easy to read:
-    four key tiles and one CALL | PUT table (premium, intrinsic, IV, today's MIN / MAX / median, status).
-    Same numbers and colours as the full card."""
+    """The Live card for a narrow (split-screen) window: every number of the full card (six tiles, one CALL | PUT table
+    per monitored strike with premium / intrinsic / extrinsic / IV / future / today's MIN, MAX, median, status, how it is
+    calculated, and the intrinsic range table of every strike), stacked so nothing is cut off or has to be zoomed."""
+    import html as _html
     from html import escape as esc
     r = rows[0]
-    calc = view._calc_rows([{"time": "ATM", "strike": r["strike"], "ce": r["ce"], "pe": r["pe"], "spot": r["spot"]}],
-                           expiry=r["expiry"])[0]
-    entry = (ranges or {}).get(float(r["strike"])) or {}
-    now = {"ce": calc["ce_intrinsic"], "pe": calc["pe_intrinsic"]}
+    shown = view._calc_rows([
+        {"time": ("ATM " if x["mode"] == "ATM" else "Fixed ") + x["recorded_at"][11:], "strike": x["strike"],
+         "ce": x["ce"], "pe": x["pe"], "spot": x["spot"]} for x in rows], expiry=r["expiry"])
     g, rd, bl, pu = view.GREEN, view.RED, view.BLUE, view.PURPLE
-
-    def tile(label, value, color="#0f172a"):
-        return (f'<div><div style="font-size:10px;color:#64748b">{label}</div>'
-                f'<div style="font-size:15px;font-weight:700;color:{color};font-variant-numeric:tabular-nums">{value}</div></div>')
-
-    tiles = "".join([tile("NIFTY", view._num(r["spot"])), tile("ATM", f'{r["atm"]:,}'),
-                     tile("Syn − spot", view._signed(r["basis"]), view._tone(r["basis"])),
-                     tile("Synthetic", view._num(r["synthetic"]), view.ORANGE)])
+    leader = "CE" if r["atm_ce"] > r["atm_pe"] else "PE" if r["atm_pe"] > r["atm_ce"] else "Equal"
+    lead = abs(r["atm_ce"] - r["atm_pe"])
+    ce_iv, pe_iv = view._iv.strike_ivs(r["atm"], r["atm_ce"], r["atm_pe"], r["expiry"], spot=r["spot"])
+    atm_iv = (ce_iv + pe_iv) / 2 if ce_iv and pe_iv else ce_iv or pe_iv
+    tiles = "".join([
+        view._cell("NIFTY spot", view._num(r["spot"])),
+        view._cell("ATM strike", f'{r["atm"]:,}', f'CE {view._num(r["atm_ce"])} · PE {view._num(r["atm_pe"])}'),
+        view._cell("Synthetic future (ATM)", view._num(r["synthetic"]),
+                   f'{r["atm"]:,} {"+" if leader != "PE" else "−"} {view._num(lead)} ({leader} leads)', view.ORANGE),
+        view._cell("Synthetic − spot", view._signed(r["basis"]), "premium over spot" if r["basis"] >= 0 else "discount to spot",
+                   view._tone(r["basis"])),
+        view._cell("Total extrinsic (ATM)", view._num(r["total_extrinsic"]), f'straddle {view._num(r["straddle"])}', pu),
+        view._cell("ATM implied volatility", f'{view._num(atm_iv)}%' if atm_iv else "-",
+                   f'CE {view._num(ce_iv)}% · PE {view._num(pe_iv)}%', "#0e7490"),
+    ])
+    day = datetime_date(r["recorded_at"])
+    day_ranges = ranges or {}
 
     def chip(text, look):
         return (f'<span style="display:inline-block;border-radius:4px;padding:0 6px;font-size:11px;font-weight:700;{look}">'
                 f'{esc(text)}</span>')
 
-    def when(leg, key):
-        point = entry.get(leg)
-        if not point:
-            return "-"
-        value, at = point[key]
-        return f'<b>{value:,.2f}</b> <span style="font-size:10px;color:#64748b">{esc(at)}</span>'
-
-    def median(leg):
-        result = view.median_status(entry.get(leg), now[leg])
-        if not result:
-            return "-"
-        middle, text = result
-        look = {"above median": "background:#bbf7d0;color:#166534", "below median": "background:#fde68a;color:#92400e"}.get(
-            text, "background:#e2e8f0;color:#334155")
-        return f"<b>{middle:,.2f}</b> " + (chip(text, look) if text else "")
-
-    def status(leg):
-        if not now[leg]:
-            return "-"
-        text = view.range_status(entry.get(leg), now[leg])
-        look = {"near maximum": "background:#0b6b3a;color:#fff", "above min": "background:#bbf7d0;color:#166534",
-                "near min": "background:#dc2626;color:#fff", "at minimum": "background:#dc2626;color:#fff"}.get(text, "color:#64748b")
-        return chip(text, look)
-
     td = "padding:2px 6px;border:1px solid #e3e8f0;font-size:12px;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;"
+    th = "padding:2px 6px;border:1px solid #d5dce8;font-size:11px;"
+    blue = lambda v: f'<b style="color:{bl}">{v:,.2f}</b>' if v else "-"
 
     def line(label, ce, pe):
         return (f'<tr><td style="{td}text-align:left;color:#475569;font-size:10px">{label}</td>'
                 f'<td style="{td}background:#f0fdf4">{ce}</td><td style="{td}background:#fef2f2">{pe}</td></tr>')
 
-    th = "padding:2px 6px;border:1px solid #d5dce8;font-size:11px;"
-    iv = lambda v: f'<b style="color:{pu}">{view._dash(v)}</b>'
-    blue = lambda v: f'<b style="color:{bl}">{v:,.2f}</b>' if v else "-"
-    body = "".join([
-        line("Premium", f'<b>{calc["ce"]:,.2f}</b>', f'<b>{calc["pe"]:,.2f}</b>'),
-        line("Intrinsic", blue(calc["ce_intrinsic"]), blue(calc["pe_intrinsic"])),
-        line("IV %", iv(calc.get("ce_iv")), iv(calc.get("pe_iv"))),
-        line("Today MIN", when("ce", "min"), when("pe", "min")),
-        line("Today MAX", when("ce", "max"), when("pe", "max")),
-        line("Median", median("ce"), median("pe")),
-        line("Now", status("ce"), status("pe")),
-    ])
-    return ('<div style="background:#fff;border:1px solid #dde5f0;border-radius:8px;padding:5px 8px">'
-            f'<div style="display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap">{tiles}</div>'
-            '<table style="border-collapse:collapse;width:100%;margin:4px 0 0;font-family:sans-serif"><thead><tr>'
-            f'<th style="{th}background:#fff;font-size:10px;color:#64748b">Strike {r["strike"]:,.0f}</th>'
-            f'<th style="{th}background:#f0fdf4;color:{g}">CALL {calc["ce_state"]}</th>'
-            f'<th style="{th}background:#fef2f2;color:{rd}">PUT {calc["pe_state"]}</th></tr></thead><tbody>{body}</tbody></table></div>')
+    def table(calc):
+        entry = day_ranges.get(float(calc["strike"])) or {}
+        now = {"ce": calc["ce_intrinsic"], "pe": calc["pe_intrinsic"]}
+
+        def when(leg, key):
+            point = entry.get(leg)
+            if not point:
+                return "-"
+            value, at = point[key]
+            return f'<b>{value:,.2f}</b> <span style="font-size:10px;color:#64748b">{esc(at)}</span>'
+
+        def median(leg):
+            result = view.median_status(entry.get(leg), now[leg])
+            if not result:
+                return "-"
+            middle, text = result
+            look = {"above median": "background:#bbf7d0;color:#166534", "below median": "background:#fde68a;color:#92400e"}.get(
+                text, "background:#e2e8f0;color:#334155")
+            return f"<b>{middle:,.2f}</b> " + (chip(text, look) if text else "")
+
+        def status(leg):
+            if not now[leg]:
+                return "-"
+            text = view.range_status(entry.get(leg), now[leg])
+            look = {"near maximum": "background:#0b6b3a;color:#fff", "above min": "background:#bbf7d0;color:#166534",
+                    "near min": "background:#dc2626;color:#fff", "at minimum": "background:#dc2626;color:#fff"}.get(text, "color:#64748b")
+            return chip(text, look)
+
+        iv = lambda v: f'<b style="color:{pu}">{view._dash(v)}</b>'
+        future = f'<b style="color:{g}">{calc["future"]:,.2f}</b>'
+        body = "".join([
+            line("FUTURE", future if calc["ce_state"] != "OTM" else "-", future if calc["pe_state"] != "OTM" else "-"),
+            line("Premium", f'<b>{calc["ce"]:,.2f}</b>', f'<b>{calc["pe"]:,.2f}</b>'),
+            line("Intrinsic", blue(calc["ce_intrinsic"]), blue(calc["pe_intrinsic"])),
+            line("Extrinsic", f'{calc["ce_extrinsic"]:,.2f}', f'{calc["pe_extrinsic"]:,.2f}'),
+            line("IV %", iv(calc.get("ce_iv")), iv(calc.get("pe_iv"))),
+            line("Today MIN", when("ce", "min"), when("pe", "min")),
+            line("Today MAX", when("ce", "max"), when("pe", "max")),
+            line("Median", median("ce"), median("pe")),
+            line("Now", status("ce"), status("pe")),
+        ])
+        return (f'<table style="border-collapse:collapse;width:100%;margin:6px 0 0;font-family:sans-serif"><thead><tr>'
+                f'<th style="{th}background:#fff;font-size:10px;color:#64748b">{esc(calc["time"])} · Strike {calc["strike"]:,.0f}</th>'
+                f'<th style="{th}background:#f0fdf4;color:{g}">CALL {calc["ce_state"]}</th>'
+                f'<th style="{th}background:#fef2f2;color:{rd}">PUT {calc["pe_state"]}</th></tr></thead><tbody>{body}</tbody></table>'
+                f'<div style="font-size:10px;color:#64748b;margin:1px 0 0">{esc(calc["how"])}</div>')
+
+    range_table = view._range_html(r["strike"], day_ranges, shown[0]["ce_intrinsic"], shown[0]["pe_intrinsic"])
+    return ('<div style="background:#fff;border:1px solid #dde5f0;border-radius:8px;padding:6px 8px">'
+            f'<div style="display:flex;gap:6px 16px;flex-wrap:wrap">{tiles}</div>'
+            + "".join(table(c) for c in shown)
+            + f'<div style="overflow-x:auto;max-width:100%">{range_table}</div>'
+            + '<div style="font-size:10px;color:#64748b;margin-top:6px">ATM always follows the spot. Intrinsic = CE − PE on the ITM '
+              'leg (the leg with the higher premium); extrinsic = premium − intrinsic. '
+              f'Expiry {esc(r["expiry"])} · saved every {view.SLOT_MINUTES} min between 09:15 and 15:30.</div></div>')
+
+
+def datetime_date(recorded_at):
+    return str(recorded_at)[:10]
