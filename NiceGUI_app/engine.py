@@ -278,14 +278,22 @@ class Engine:
         return out
 
     def _tick(self, code):
+        """A fresh WebSocket price, else the last REST quote (the REST batch is asked for again every 2 s while the market is
+        open, every 30 s when it is closed, when the WebSocket has no ticks and the last close is all there is)."""
         found = live_prices.get("C", code, max_age=60.0)
-        if found or self.feed == "websocket":
+        if found:
             return found
-        if time.monotonic() - self._rest_stocks_at > STOCK_REST_SECONDS:   # REST mode
+        open_now = ci.in_market_hours(datetime.now(sf.INDIA_TIME).replace(tzinfo=None))
+        every = STOCK_REST_SECONDS if open_now else 30.0
+        if time.monotonic() - self._rest_stocks_at > every:
             self._rest_stocks_at = time.monotonic()
-            quotes = sf.fetch_quotes(self.client, [{"Exch": "N", "ExchType": "C", "ScripCode": c}
-                                                    for c, _ in self.stocks], prices_only=True)
-            self._rest_stocks = quotes or {}
+            try:
+                quotes = sf.fetch_quotes(self.client, [{"Exch": "N", "ExchType": "C", "ScripCode": c}
+                                                        for c, _ in self.stocks], prices_only=True)
+            except Exception:   # keep the last quotes
+                quotes = None
+            if quotes:
+                self._rest_stocks = quotes
         return self._rest_stocks.get(code)
 
     # ---- the entry decision (the same rule engine as the arrow-key trader) ----
