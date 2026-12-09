@@ -47,7 +47,7 @@ class DecisionTests(unittest.TestCase):
         engine = eng.Engine(feed="demo", record=False)
         stocks = [{"sym": s, "wt": w, "ltp": 100.0, "pct": p, "imp": w * p / 100}
                   for s, w, p in (("A", 9, 1.0), ("B", 6, 0.5), ("C", 5, 0.2), ("D", 4, -0.1), ("E", 3, 0.3))]
-        settings = eng.rules_config.Settings(use_median=False, top_stocks=3)
+        settings = eng.rules_config.Settings(use_median=False, top_stocks=3, breadth_up_min=2)
         with mock.patch.object(eng.Engine, "_rule_settings", return_value=settings):
             d = engine._decision(datetime(2026, 12, 9, 10, 0, tzinfo=eng.sf.INDIA_TIME), stocks, {"latest": []})
         self.assertEqual(d["side"], "CE")
