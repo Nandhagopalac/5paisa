@@ -1,0 +1,2 @@
+# extra packages for the NiceGUI front end only (the rest comes from the main requirements.txt)
+nicegui==2.24.2

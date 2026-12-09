@@ -1,0 +1,255 @@
+"""Headless engine of the NiceGUI front end (no NiceGUI or Streamlit import, so it can be tested alone).
+
+One background thread asks for the prices a few times a second (WebSocket first, REST as the fallback, exactly
+like the Streamlit app, using the same Option_chain code) and keeps the newest numbers in `snapshot()`.
+The browser page only reads that snapshot and changes the cells whose values moved: no script rerun.
+
+feed = "websocket": WebSocket for the NIFTY index, the ATM options and the 50 stocks, REST as the fallback.
+feed = "rest":      the WebSocket is not started; everything comes from REST (for comparing the two).
+feed = "demo":      made-up prices, to look at the screen outside market hours.
+"""
+import ast
+import configparser
+import queue
+import random
+import threading
+import time
+from datetime import datetime
+from pathlib import Path
+
+import pandas as pd
+
+from Option_chain import implied_vol as iv
+from Option_chain import live_prices
+from Option_chain import synthetic_future as sf
+from Option_chain import synthetic_future_cum_intrinsic as ci
+
+ROOT = Path(__file__).resolve().parents[1]
+STOCKS_CSV = ROOT / "nifty50_trading_data.csv"
+DASHBOARD = ROOT / "Streaming" / "nifty50_streamlit_app.py"
+CYCLE_SECONDS = 0.25          # how often the prices are looked at
+REST_CYCLE_SECONDS = 1.0      # gap between cycles that had to ask REST
+STOCK_REST_SECONDS = 2.0      # REST mode: how often the 50 stocks are asked for
+
+
+def load_weights():
+    """The index weights used by the Streamlit dashboard (read from its source, so there is one copy only)."""
+    try:
+        tree = ast.parse(DASHBOARD.read_text(encoding="utf-8"))
+        for node in tree.body:
+            if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "NIFTY50_WEIGHT_ESTIMATES":
+                return ast.literal_eval(node.value)
+    except (OSError, SyntaxError, ValueError):
+        pass
+    return {}
+
+
+def load_stocks(path=STOCKS_CSV):
+    frame = pd.read_csv(path).dropna()
+    return [(int(r.exchange_token), str(r.tradingsymbol).strip()) for r in frame.itertuples()]
+
+
+def make_client():
+    from py5paisa import FivePaisaClient
+    config = configparser.ConfigParser(interpolation=None)
+    if not config.read(ROOT / "config.ini") or not config.has_section("5paise_login"):
+        raise SystemExit("config.ini with a [5paise_login] section was not found.")
+    s = config["5paise_login"]
+    cred = {k: s[k].strip() for k in ("APP_NAME", "APP_SOURCE", "USER_ID", "PASSWORD", "USER_KEY", "ENCRYPTION_KEY")}
+    client = FivePaisaClient(cred=cred)
+    client.set_access_token(s["access_token"].strip(), s["CLIENT_CODE"].strip())
+    return client
+
+
+def other_recorder_running(day=None, now=None, window=5.0):
+    """True when somebody else (the Streamlit dashboard) has written to today's signal log in the last seconds."""
+    day = day or datetime.now(sf.INDIA_TIME).date().isoformat()
+    try:
+        return (now or time.time()) - ci.log_path(day).stat().st_mtime < window
+    except OSError:
+        return False
+
+
+class Engine:
+    def __init__(self, feed="websocket", record=None, client=None):
+        self.feed = feed
+        self.client = client
+        self.weights = load_weights()
+        self.stocks = load_stocks() if STOCKS_CSV.exists() else []
+        self.contracts = None
+        self.expiries = []
+        self.expiry = None
+        self.fixed_strike = 0
+        self.record = (not other_recorder_running()) if record is None else record
+        self.status = "starting"
+        self.error = None
+        self._lock = threading.Lock()
+        self._snap = {"rows": [], "stocks": [], "spot": None, "updated": 0.0, "cycle_ms": None, "version": 0}
+        self._last_spot = None
+        self._seen = {}
+        self._rest_stocks = {}
+        self._rest_stocks_at = 0.0
+        self._events = queue.Queue()
+        self._stop = threading.Event()
+        self.ws_status = "off"
+
+    # ---- start / stop ----
+    def start(self):
+        if self.feed != "demo":
+            self.client = self.client or make_client()
+            self.contracts = sf.load_contracts()
+            self.expiries = sf.upcoming_expiries(self.contracts)
+            self.expiry = self.expiries[0] if self.expiries else None
+            if self.feed == "websocket":
+                threading.Thread(target=self._websocket, daemon=True).start()
+        else:
+            self.expiry = datetime.now(sf.INDIA_TIME).date()
+            self.expiries = [self.expiry]
+        threading.Thread(target=self._loop, daemon=True).start()
+
+    def stop(self):
+        self._stop.set()
+
+    def snapshot(self):
+        with self._lock:
+            return self._snap
+
+    # ---- WebSocket (same wiring as the Streamlit dashboard) ----
+    def _websocket(self):
+        client = self.client
+        while not self._stop.is_set():
+            try:
+                req = [{"Exch": "N", "ExchType": "C", "ScripCode": code} for code, _ in self.stocks]
+                client.connect(client.Request_Feed("mf", "s", req + live_prices.extra_items()))
+                if client.ws is None:
+                    raise RuntimeError("5paisa did not initialize its WebSocket.")
+                sdk_on_open = client.ws.on_open
+
+                def on_open(ws):
+                    live_prices.new_connection()
+                    if sdk_on_open is not None:
+                        sdk_on_open(ws)
+                    self.ws_status = "connected"
+
+                client.ws.on_open = on_open
+                client.ws.on_error = lambda _w, e: setattr(self, "ws_status", f"error ({type(e).__name__})")
+                client.ws.on_close = lambda _w, code, _m: setattr(self, "ws_status", f"closed ({code})")
+                self.ws_status = "connecting"
+                client.receive_data(lambda _w, message: live_prices.store_message(message))   # blocks until closed
+            except Exception as error:
+                self.ws_status = f"error ({type(error).__name__})"
+            self._stop.wait(5)   # then connect again
+
+    # ---- the price loop ----
+    def _loop(self):
+        while not self._stop.is_set():
+            began = time.perf_counter()
+            rest_before = live_prices.stats().get("rest", 0)
+            try:
+                self._cycle()
+                self.error = None
+                self.status = "live"
+            except Exception as error:   # network hiccups must not stop the loop
+                self.error = str(error)
+            spent = (time.perf_counter() - began) * 1000
+            with self._lock:
+                self._snap = {**self._snap, "cycle_ms": spent, "error": self.error}
+            # a cycle that needed REST waits longer, so a missing WebSocket price never means 4 REST calls a second
+            used_rest = live_prices.stats().get("rest", 0) > rest_before
+            wait = REST_CYCLE_SECONDS if (used_rest or self.feed == "rest") else CYCLE_SECONDS
+            self._stop.wait(max(0.0, wait - spent / 1000))
+
+    def _cycle(self):
+        now = datetime.now(sf.INDIA_TIME)
+        rows = self._demo_rows() if self.feed == "demo" else self._real_rows(now)
+        for row in rows:
+            row["ce_iv"], row["pe_iv"] = iv.strike_ivs(row["strike"], row["ce"], row["pe"], self.expiry, now,
+                                                       row.get("spot"))
+        self._record(rows, now)
+        spot = rows[0]["spot"] if rows else None
+        self._last_spot = spot
+        stocks = self._stock_rows()
+        signals = self._signals(now)
+        with self._lock:
+            old = self._snap
+            self._snap = {"rows": rows, "stocks": stocks, "spot": spot, "updated": time.time(),
+                          "cycle_ms": old.get("cycle_ms"), "version": old["version"] + 1,
+                          "signals": signals, "ws": self.ws_status, "feed": self.feed,
+                          "expiry": str(self.expiry), "record": self.record, "error": None,
+                          "ws_counts": live_prices.stats() if hasattr(live_prices, "stats") else {}}
+
+    def _real_rows(self, now):
+        spot = None
+        found = live_prices.get("C", live_prices.SPOT_ITEM["ScripCode"])
+        if found:
+            spot = float(found.get("LastRate") or 0) or None
+        return sf.take_reading(self.client, self.contracts, self.expiry, self.fixed_strike or None,
+                               last_spot=spot or self._last_spot, now=now)
+
+    def _demo_rows(self):
+        base = 25700 + 40 * random.uniform(-1, 1)
+        atm = sf.atm_strike(base)
+        ce, pe = max(5, 120 + (base - atm) * -0.5 + random.uniform(-3, 3)), max(5, 110 + (base - atm) * 0.5 + random.uniform(-3, 3))
+        common = {"recorded_at": "", "expiry": str(self.expiry), "spot": base, "atm": atm, "atm_ce": ce, "atm_pe": pe,
+                  "synthetic": sf.synthetic_future(atm, ce, pe), "basis": sf.synthetic_future(atm, ce, pe) - base}
+        return [{**common, "mode": "ATM", "strike": atm, "ce": ce, "pe": pe, **sf.leg_values(atm, ce, pe)}]
+
+    def _record(self, rows, now):
+        atm = next((r for r in rows if r["mode"] == "ATM"), None)
+        if not (self.record and atm) or self.feed == "demo":
+            return
+        values = sf.leg_values(atm["strike"], atm["ce"], atm["pe"])
+        ci.add_second(now, values["ce_intrinsic"], values["pe_intrinsic"],
+                      extra={k: atm.get(k, "") for k in ("spot", "strike", "ce", "pe")})
+        for row in rows:
+            token = (float(row["strike"]), row["ce"], row["pe"])
+            if self._seen.get(row["mode"]) != token:
+                self._seen[row["mode"]] = token
+                try:
+                    sf.append_tick(row)
+                except OSError:
+                    pass
+            try:
+                sf.record_reading(row)
+            except OSError:
+                pass
+
+    def _signals(self, now):
+        """Newest signal rows (BUY only unless the rule book shows NO BUY) from the shared day log."""
+        from Option_chain import signal_cache
+        day = now.date().isoformat()
+        cache = signal_cache.get(day)
+        return {"summary": {k: v for k, v in cache.summary().items() if k != "by_slot"},
+                "rows": cache.newest(100, buy_only=not ci.SHOW_NO_BUY).to_dict("records"),
+                "last": (cache.ce_signal[-1], cache.pe_signal[-1]) if cache.count else ("-", "-")}
+
+    def _stock_rows(self):
+        tick_of = self._demo_tick if self.feed == "demo" else self._tick
+        out = []
+        for code, symbol in self.stocks:
+            tick = tick_of(code)
+            if not tick:
+                continue
+            ltp, prev = float(tick.get("LastRate") or 0), float(tick.get("PClose") or 0)
+            pct = (ltp - prev) / prev * 100 if prev else 0.0
+            weight = self.weights.get(symbol[:12])
+            out.append({"sym": symbol[:12], "wt": weight, "ltp": ltp, "pct": pct,
+                        "imp": weight * pct / 100 if weight is not None else None})
+        out.sort(key=lambda r: (r["wt"] is None, -(r["wt"] or 0), r["sym"]))
+        return out
+
+    def _tick(self, code):
+        found = live_prices.get("C", code, max_age=60.0)
+        if found or self.feed == "websocket":
+            return found
+        if time.monotonic() - self._rest_stocks_at > STOCK_REST_SECONDS:   # REST mode
+            self._rest_stocks_at = time.monotonic()
+            quotes = sf.fetch_quotes(self.client, [{"Exch": "N", "ExchType": "C", "ScripCode": c}
+                                                    for c, _ in self.stocks], prices_only=True)
+            self._rest_stocks = quotes or {}
+        return self._rest_stocks.get(code)
+
+    def _demo_tick(self, code):
+        random.seed(code)
+        prev = random.uniform(300, 3000)
+        return {"LastRate": prev * (1 + random.uniform(-0.02, 0.02) + random.uniform(-0.002, 0.002)), "PClose": prev}
