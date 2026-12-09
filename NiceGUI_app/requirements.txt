@@ -1,2 +1,2 @@
 # extra packages for the NiceGUI front end only (the rest comes from the main requirements.txt)
-nicegui==2.24.2
+nicegui==4.1.0   # 2.x breaks on Python 3.14 (pkgutil.find_loader)
