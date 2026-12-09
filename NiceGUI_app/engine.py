@@ -20,9 +20,12 @@ from pathlib import Path
 import pandas as pd
 
 from Option_chain import implied_vol as iv
+from Option_chain import intrinsic_ranges
 from Option_chain import live_prices
 from Option_chain import synthetic_future as sf
 from Option_chain import synthetic_future_cum_intrinsic as ci
+from Rulebased_trading import config as rules_config
+from Rulebased_trading import rules
 
 ROOT = Path(__file__).resolve().parents[1]
 STOCKS_CSV = ROOT / "nifty50_trading_data.csv"
@@ -92,6 +95,8 @@ class Engine:
         self._events = queue.Queue()
         self._stop = threading.Event()
         self.ws_status = "off"
+        self._ranges = {"path": None, "keeper": None}
+        self._settings = {"mtime": None, "value": None}
 
     # ---- start / stop ----
     def start(self):
@@ -170,11 +175,12 @@ class Engine:
         self._last_spot = spot
         stocks = self._stock_rows()
         signals = self._signals(now)
+        decision = self._decision(now, stocks, signals)
         with self._lock:
             old = self._snap
             self._snap = {"rows": rows, "stocks": stocks, "spot": spot, "updated": time.time(),
                           "cycle_ms": old.get("cycle_ms"), "version": old["version"] + 1,
-                          "signals": signals, "ws": self.ws_status, "feed": self.feed,
+                          "signals": signals, "decision": decision, "ws": self.ws_status, "feed": self.feed,
                           "expiry": str(self.expiry), "record": self.record, "error": None,
                           "ws_counts": live_prices.stats() if hasattr(live_prices, "stats") else {}}
 
@@ -221,7 +227,8 @@ class Engine:
         cache = signal_cache.get(day)
         return {"summary": {k: v for k, v in cache.summary().items() if k != "by_slot"},
                 "rows": cache.newest(100, buy_only=not ci.SHOW_NO_BUY).to_dict("records"),
-                "last": (cache.ce_signal[-1], cache.pe_signal[-1]) if cache.count else ("-", "-")}
+                "last": (cache.ce_signal[-1], cache.pe_signal[-1]) if cache.count else ("-", "-"),
+                "latest": cache.newest(1, buy_only=False).to_dict("records")}
 
     def _stock_rows(self):
         tick_of = self._demo_tick if self.feed == "demo" else self._tick
@@ -253,3 +260,47 @@ class Engine:
         random.seed(code)
         prev = random.uniform(300, 3000)
         return {"LastRate": prev * (1 + random.uniform(-0.02, 0.02) + random.uniform(-0.002, 0.002)), "PClose": prev}
+
+    # ---- the entry decision (the same rule engine as the arrow-key trader) ----
+    def _rule_settings(self):
+        path = Path(rules_config.RULES_PATH)
+        try:
+            mtime = path.stat().st_mtime
+        except OSError:
+            return rules_config.Settings()
+        if mtime != self._settings["mtime"]:
+            self._settings = {"mtime": mtime, "value": rules_config.load_settings()}
+        return self._settings["value"]
+
+    def _day_ranges(self, day):
+        path = ci.log_path(day)
+        if self._ranges["path"] != path:
+            self._ranges = {"path": path, "keeper": intrinsic_ranges.DayRanges(path)}
+        return self._ranges["keeper"].update()
+
+    def _decision(self, now, stocks, signals):
+        """Which side the market points to and every entry check for CE and PE.
+        Counts only stocks that have a weight (the same set the Streamlit dashboard uses for its rules)."""
+        cfg = self._rule_settings()
+        weighted = [r for r in stocks if r["wt"] is not None]
+        snapshot = None
+        if weighted:
+            snapshot = {"net_impact": sum(r["imp"] or 0 for r in weighted[:5]),
+                        "gainers": sum(1 for r in weighted if r["pct"] > 0),
+                        "losers": sum(1 for r in weighted if r["pct"] < 0),
+                        "top5": [{"sym": r["sym"], "pct": r["pct"], "imp": r["imp"]} for r in weighted[:5]]}
+        side = rules.market_side(snapshot, cfg.breadth_up_min, cfg.top_stocks if cfg.use_top_stocks else 0)
+        day = now.date().isoformat()
+        last = signals.get("latest") or []
+        ranges = self._day_ranges(day) if cfg.use_median else None
+        seconds = rules.now_seconds(now)
+        checks = {leg: [(c.name, c.ok, c.detail)
+                        for c in rules.evaluate(leg, last, snapshot, seconds, cfg, ranges)] for leg in ("CE", "PE")}
+        open_now = True
+        if hasattr(rules, "now_seconds"):
+            hours = (9 * 3600 + 15 * 60, 15 * 3600 + 30 * 60)
+            open_now = now.weekday() < 5 and hours[0] <= seconds <= hours[1]
+        return {"side": side, "checks": checks, "market_open": open_now, "top_stocks": cfg.top_stocks,
+                "use_top_stocks": cfg.use_top_stocks, "top": [(r["sym"], r["pct"]) for r in (weighted[:cfg.top_stocks])],
+                "ready": bool(side) and all(ok for _, ok, _ in checks[side]) if side else False,
+                "last_entry": cfg.last_entry}

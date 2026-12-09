@@ -23,6 +23,6 @@ is running) and then does **not** record, and says so in the top bar. Use `--no-
 their own 5paisa WebSocket connection.
 
 ## What it shows now
-Spot, ATM row (CE, PE, synthetic future, basis, CE/PE IV, intrinsic), newest BUY signals, and the 50 stocks with weight,
-change and impact. The top bar shows feed, WebSocket status, cycle time and the age of the data.
-Not built yet: entry checks and orders, the strike-range/median tables, history tabs, IV history, NSE volume card.
+Entry decision (the same rule engine as the arrow-key trader: side from the top stocks, every check ticked or crossed), the ATM row (CE, PE, synthetic future, basis, CE/PE IV, intrinsic), newest signals, and the 50 stocks with weight,
+change and impact. The layout stacks for a half-width window (split screen) and uses two columns when wide. The top bar shows feed, WebSocket status, cycle time and data age.
+Not built yet: orders, the strike-range/median table, history tabs, IV history, the NSE volume card.

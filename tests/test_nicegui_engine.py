@@ -39,3 +39,27 @@ class EngineTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DecisionTests(unittest.TestCase):
+    def test_all_top_stocks_positive_points_to_ce_with_checks(self):
+        from datetime import datetime
+        engine = eng.Engine(feed="demo", record=False)
+        stocks = [{"sym": s, "wt": w, "ltp": 100.0, "pct": p, "imp": w * p / 100}
+                  for s, w, p in (("A", 9, 1.0), ("B", 6, 0.5), ("C", 5, 0.2), ("D", 4, -0.1), ("E", 3, 0.3))]
+        settings = eng.rules_config.Settings(use_median=False, top_stocks=3)
+        with mock.patch.object(eng.Engine, "_rule_settings", return_value=settings):
+            d = engine._decision(datetime(2026, 12, 9, 10, 0, tzinfo=eng.sf.INDIA_TIME), stocks, {"latest": []})
+        self.assertEqual(d["side"], "CE")
+        self.assertTrue(d["ready"])
+        self.assertTrue(all(ok for _, ok, _ in d["checks"]["CE"]))
+        self.assertFalse(all(ok for _, ok, _ in d["checks"]["PE"]))
+
+    def test_mixed_top_stocks_wait(self):
+        from datetime import datetime
+        engine = eng.Engine(feed="demo", record=False)
+        stocks = [{"sym": s, "wt": 5, "ltp": 1.0, "pct": p, "imp": p} for s, p in (("A", 1), ("B", -1), ("C", 1))]
+        with mock.patch.object(eng.Engine, "_rule_settings", return_value=eng.rules_config.Settings()):
+            d = engine._decision(datetime(2026, 12, 9, 10, 0, tzinfo=eng.sf.INDIA_TIME), stocks, {})
+        self.assertIsNone(d["side"])
+        self.assertFalse(d["ready"])
