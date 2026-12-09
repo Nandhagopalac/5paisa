@@ -894,13 +894,7 @@ def main():
                 st.session_state.req_list,
             ) = load_nifty50_data()
 
-    live_tab, fast_tab, signal_tab, rules_tab = st.tabs(
-        ["📊 Live", "⚡ Live (fast)", "🕘 History details", "⚙️ Trading Rules"])
-
-    with fast_tab:
-        # the separate NiceGUI page, shown here; it updates without rerunning this script
-        from NiceGUI_app import embed
-        embed.render()
+    live_tab, signal_tab, rules_tab = st.tabs(["📊 Live", "🕘 History details", "⚙️ Trading Rules"])
 
     # drawn before the live tab, whose older-Streamlit fallback loops forever
     with rules_tab:

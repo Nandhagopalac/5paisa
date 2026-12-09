@@ -22,13 +22,14 @@ should record. On start this app checks whether the signal log was written in th
 is running) and then does **not** record, and says so in the top bar. Use `--no-record` to force that. Both also open
 their own 5paisa WebSocket connection.
 
-## What it shows now
-Entry decision (the same rule engine as the arrow-key trader: side from the top stocks, every check ticked or crossed), the ATM row (CE, PE, synthetic future, basis, CE/PE IV, intrinsic), newest signals, and the 50 stocks with weight,
-change and impact. The layout stacks for a half-width window (split screen) and uses two columns when wide. The top bar shows feed, WebSocket status, cycle time and data age.
-Not built yet: orders, the strike-range/median table, history tabs, IV history, the NSE volume card.
+## What it shows
+The same blocks as the Streamlit Live tab, with the same HTML and colours (they are taken from the Streamlit source,
+see `legacy.py`, so when that look changes this page follows): the NIFTY 50 top bar, the sector tables, the top-5
+impact chart, top-5 now and market breadth; the NSE derivatives card (fetched in the background every 15 s); the
+synthetic future card with the CALL / PUT table, IV and the intrinsic range / median table; the cumulative BUY strip;
+and the second-by-second signal table (rows 300 / 1000 / 5000 / All). On top: a one-line entry decision (the same rule
+engine as the arrow-key trader). The layout stacks for a half-width window. The top line shows feed, WebSocket
+status, cycle time and data age.
+Not built: orders, the History and Trading Rules tabs, expiry / fixed-strike controls (it follows the nearest expiry and the ATM).
 
-## Inside the Streamlit dashboard
-The Streamlit dashboard has a **⚡ Live (fast)** tab that shows this page in a frame. Streamlit starts this app itself
-(display only, `--no-record`; Streamlit keeps recording) the first time the tab is drawn, so you just run Streamlit as
-always. The first time it says "Starting..." for a few seconds; switch tabs and back. Output of the background app: `data/nicegui.log`.
-Needs `pip install -r NiceGUI_app\requirements.txt` once. You can still open http://localhost:8081 alone, e.g. in a half-screen window.
+The Streamlit dashboard is not connected to this app; they run separately (Streamlit on 8501, this on 8081).

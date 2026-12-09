@@ -8,7 +8,6 @@ feed = "websocket": WebSocket for the NIFTY index, the ATM options and the 50 st
 feed = "rest":      the WebSocket is not started; everything comes from REST (for comparing the two).
 feed = "demo":      made-up prices, to look at the screen outside market hours.
 """
-import ast
 import configparser
 import queue
 import random
@@ -24,6 +23,7 @@ from Option_chain import intrinsic_ranges
 from Option_chain import live_prices
 from Option_chain import synthetic_future as sf
 from Option_chain import synthetic_future_cum_intrinsic as ci
+from NiceGUI_app import legacy, views
 from Rulebased_trading import config as rules_config
 from Rulebased_trading import rules
 
@@ -51,15 +51,8 @@ sf.option_codes = _cached_option_codes
 
 
 def load_weights():
-    """The index weights used by the Streamlit dashboard (read from its source, so there is one copy only)."""
-    try:
-        tree = ast.parse(DASHBOARD.read_text(encoding="utf-8"))
-        for node in tree.body:
-            if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "NIFTY50_WEIGHT_ESTIMATES":
-                return ast.literal_eval(node.value)
-    except (OSError, SyntaxError, ValueError):
-        pass
-    return {}
+    """The index weights used by the Streamlit dashboard (taken from its source: one copy only)."""
+    return dict(legacy.WEIGHTS)
 
 
 def load_stocks(path=STOCKS_CSV):
@@ -111,6 +104,11 @@ class Engine:
         self._stop = threading.Event()
         self.ws_status = "off"
         self._rec_second = None
+        self._cum_state, self._cum_second = None, None
+        self._hist = []
+        self._html, self._html_at = {}, 0.0
+        self._nse = {"data": None, "error": None, "failures": 0, "last": 0.0, "running": False}
+        self._card_function, self._ranges_now = None, {}
         self._sig_key, self._sig_value = None, None
         self._ranges = {"path": None, "keeper": None}
         self._settings = {"mtime": None, "value": None}
@@ -193,11 +191,12 @@ class Engine:
         stocks = self._stock_rows()
         signals = self._signals(now)
         decision = self._decision(now, stocks, signals)
+        self._build_html(now, rows, stocks)
         with self._lock:
             old = self._snap
             self._snap = {"rows": rows, "stocks": stocks, "spot": spot, "updated": time.time(),
                           "cycle_ms": old.get("cycle_ms"), "version": old["version"] + 1,
-                          "signals": signals, "decision": decision, "ws": self.ws_status, "feed": self.feed,
+                          "signals": signals, "decision": decision, "html": self._html, "ws": self.ws_status, "feed": self.feed,
                           "expiry": str(self.expiry), "record": self.record, "error": None,
                           "ws_counts": live_prices.stats() if hasattr(live_prices, "stats") else {}}
 
@@ -210,12 +209,19 @@ class Engine:
                                last_spot=spot or self._last_spot, now=now)
 
     def _demo_rows(self):
-        base = 25700 + 40 * random.uniform(-1, 1)
-        atm = sf.atm_strike(base)
-        ce, pe = max(5, 120 + (base - atm) * -0.5 + random.uniform(-3, 3)), max(5, 110 + (base - atm) * 0.5 + random.uniform(-3, 3))
-        common = {"recorded_at": "", "expiry": str(self.expiry), "spot": base, "atm": atm, "atm_ce": ce, "atm_pe": pe,
-                  "synthetic": sf.synthetic_future(atm, ce, pe), "basis": sf.synthetic_future(atm, ce, pe) - base}
-        return [{**common, "mode": "ATM", "strike": atm, "ce": ce, "pe": pe, **sf.leg_values(atm, ce, pe)}]
+        now = datetime.now(sf.INDIA_TIME)
+        spot = 25700 + 40 * random.uniform(-1, 1)
+        atm = int(sf.atm_strike(spot))
+        rows = []
+        for mode, strike in (("ATM", atm),):
+            ce = max(5.0, 120 + (spot - strike) * 0.5 + random.uniform(-3, 3))
+            pe = max(5.0, 110 - (spot - strike) * 0.5 + random.uniform(-3, 3))
+            future = sf.synthetic_future(strike, ce, pe)
+            rows.append({"recorded_at": now.replace(microsecond=0, tzinfo=None).isoformat(sep=" "),
+                         "mode": mode, "expiry": str(self.expiry), "spot": spot, "atm": atm, "atm_ce": ce,
+                         "atm_pe": pe, "synthetic": future, "basis": future - spot, "strike": strike, "ce": ce, "pe": pe,
+                         **sf.leg_values(strike, ce, pe)})
+        return rows
 
     def _record(self, rows, now):
         atm = next((r for r in rows if r["mode"] == "ATM"), None)
@@ -226,8 +232,8 @@ class Engine:
             return
         self._rec_second = second
         values = sf.leg_values(atm["strike"], atm["ce"], atm["pe"])
-        ci.add_second(now, values["ce_intrinsic"], values["pe_intrinsic"],
-                      extra={k: atm.get(k, "") for k in ("spot", "strike", "ce", "pe")})
+        self._cum_state = ci.add_second(now, values["ce_intrinsic"], values["pe_intrinsic"],
+                                        extra={k: atm.get(k, "") for k in ("spot", "strike", "ce", "pe")})
         for row in rows:
             token = (float(row["strike"]), row["ce"], row["pe"])
             if self._seen.get(row["mode"]) != token:
@@ -333,3 +339,87 @@ class Engine:
                 "use_top_stocks": cfg.use_top_stocks, "top": [(r["sym"], r["pct"]) for r in (weighted[:cfg.top_stocks])],
                 "ready": bool(side) and all(ok for _, ok, _ in checks[side]) if side else False,
                 "last_entry": cfg.last_entry}
+
+    # ---- the blocks drawn like the Streamlit Live tab ----
+    def _market(self, now):
+        if now.weekday() >= 5:
+            return False, "Closed (weekend)"
+        minutes = now.hour * 60 + now.minute
+        return (True, "Open") if 9 * 60 + 15 <= minutes <= 15 * 60 + 30 else (False, "Pre-open" if minutes < 9 * 60 + 15 else "Closed")
+
+    def _source(self):
+        if self.feed == "demo":
+            return "Demo (made-up prices)"
+        if self.feed == "rest":
+            return "Live (REST)"
+        return "Live (WebSocket)" if self.ws_status == "connected" else f"Live (REST fallback · ws {self.ws_status})"
+
+    def _build_html(self, now, rows, stocks):
+        """Blocks are rebuilt at most 4 times a second (the prices themselves are looked at 10 times a second)."""
+        if time.monotonic() - self._html_at < 0.25 and self._html:
+            return
+        self._html_at = time.monotonic()
+        html = {}
+        listed = sum(1 for _, sym in self.stocks if sym[:12] not in legacy.TABLE_ONLY)
+        if stocks:
+            block, _top5, _net, self._hist = views.nifty_block(
+                stocks, self._hist, self._market(now), self._source(), listed, now.replace(tzinfo=None))
+            html["nifty"] = block
+        self._nse_refresh_if_due()
+        with self._nse_lock:
+            data, error = self._nse["data"], self._nse["error"]
+        html["nse"] = views.nse_card(data, error)
+        day = now.date().isoformat()
+        ranges = self._day_ranges(day)
+        if rows:
+            if self._card_function is None:
+                from Option_chain import synthetic_future_view as view
+                self._card_function = legacy.live_card_function(view, lambda _day: self._ranges_now)
+            self._ranges_now = ranges
+            try:
+                html["card"] = self._card_function(rows)
+            except Exception as error:   # a missing field in one cycle must not blank the page
+                html["card"] = f'<div class="card">Live card: {error}</div>'
+        if self._cum_state is None or self._cum_second != now.strftime("%H:%M:%S"):
+            self._cum_second = now.strftime("%H:%M:%S")
+            if not self.record or self._cum_state is None:
+                self._cum_state = dict(ci._load(day))   # another app records: read what it saved
+        html["cum"] = ci.cum_html(self._cum_state, now) if self._cum_state else ""
+        self._html = html
+
+    # ---- NSE numbers in a background thread (15 s) ----
+    _nse_lock = threading.Lock()
+
+    def _nse_refresh_if_due(self):
+        now = time.monotonic()
+        wait = min(legacy.DERIVATIVES_REFRESH_SECONDS * 2 ** self._nse["failures"], 300)
+        with self._nse_lock:
+            if self._nse["running"] or now - self._nse["last"] < wait:
+                return
+            self._nse["running"], self._nse["last"] = True, now
+        threading.Thread(target=self._nse_worker, daemon=True).start()
+
+    def _nse_worker(self):
+        try:
+            if self.feed == "demo":
+                data = ({"Call": 8615567, "Put": 9437633}, {"Call": 10, "Put": 10},
+                        datetime.now().strftime("%d-%b-%Y %H:%M:%S"), {"marketStatusMessage": "Demo"})
+            else:
+                from Option_chain.nse_equity_derivatives_volume import fetch_market_data
+                data = fetch_market_data()
+            error = None
+            if self.record and self.feed != "demo":
+                try:
+                    from Option_chain.derivatives_history import record_sample
+                    record_sample(*data)
+                except OSError as problem:
+                    error = f"Could not save history: {problem}"
+            with self._nse_lock:
+                self._nse.update(data=data, error=error, failures=0)
+        except Exception as problem:
+            with self._nse_lock:
+                self._nse["failures"] += 1
+                self._nse["error"] = f"Could not refresh NSE volume data: {problem}"
+        finally:
+            with self._nse_lock:
+                self._nse["running"] = False
