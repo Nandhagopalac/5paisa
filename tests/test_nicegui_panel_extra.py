@@ -26,3 +26,16 @@ class HighColumnTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TraderBannerTests(unittest.TestCase):
+    def test_describe_lines_lists_each_setting(self):
+        from datetime import date
+        from Rulebased_trading import config, trader
+        cfg = config.Settings(lots=1, lot_size=65, itm_points=400, max_orders=2, confirm_order=False, market_hours_only=False)
+        lines = trader.describe_lines(cfg, date(2026, 12, 15))
+        self.assertEqual(lines[0], "Expiry: 15 Dec 2026")
+        self.assertIn("Quantity: 1 lot = 65 qty", lines)
+        self.assertIn("Strike: 400 pts ITM", lines)
+        self.assertIn("Limit: max 2 orders/day", lines)
+        self.assertTrue(lines[-1].startswith("Time limit: none"))

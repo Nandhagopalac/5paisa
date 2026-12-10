@@ -156,9 +156,16 @@ def run(args, console):
     mode = "LIVE - ONE ARROW PRESS SENDS A REAL ORDER" if args.live else "PAPER (nothing is sent)"
     print(f"Arrow-key trader · {mode}")
     if cfg:
-        print(trader.describe(dataclasses.replace(cfg, confirm_order=False), expiry))
-    print("Press any arrow key to buy when the status says READY. Keep the dashboard running. Ctrl+C to stop.\n"
-          "Do not click inside this window: Windows text selection can pause it.\n")
+        print("\nSettings")
+        for line in trader.describe_lines(dataclasses.replace(cfg, confirm_order=False), expiry):
+            print(f"  • {line}")
+    print("\nHow to use")
+    for line in ("Press any arrow key to buy when the status says READY",
+                 "Keep the dashboard running",
+                 "Ctrl+C to stop",
+                 "Do not click inside this window: Windows text selection can pause it"):
+        print(f"  • {line}")
+    print()
     app, gate = HotkeyTrader(args, contracts, expiry, orderer), PressGate()
     read_arrow(console)  # forget anything typed before the screen was ready
     next_screen = 0.0

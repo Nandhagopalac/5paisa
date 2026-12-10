@@ -173,6 +173,18 @@ def describe(cfg, expiry):
             + (f"last entry {cfg.last_entry}" if cfg.market_hours_only else "NO time limit (market_hours_only = no)"))
 
 
+def describe_lines(cfg, expiry):
+    """The same facts as describe(), one per line, for the start-up screen."""
+    strike = (f"{cfg.itm_points} pts ITM" if cfg.itm_points else "ITM") if cfg.use_itm else "ATM"
+    return [f"Expiry: {expiry:%d %b %Y}",
+            f"Quantity: {cfg.lots} lot = {cfg.lots * cfg.lot_size} qty",
+            "Order type: market order",
+            f"Strike: {strike}",
+            f"Limit: max {cfg.max_orders} orders/day",
+            "Confirmation: asks Y before each order" if cfg.confirm_order else "Confirmation: none (confirm_order = no)",
+            f"Time limit: last entry {cfg.last_entry}" if cfg.market_hours_only else "Time limit: none (market_hours_only = no)"]
+
+
 def run(args):
     contracts = core.load_contracts()
     expiries = core.upcoming_expiries(contracts)
