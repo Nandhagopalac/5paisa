@@ -42,3 +42,7 @@ derivatives history. It refreshes every 5 seconds only while the tab is open.
 Not built: orders / arrow-key trader (stay in Streamlit).
 
 The Streamlit dashboard is not connected to this app; they run separately (Streamlit on 8501, this on 8081).
+
+**Auto-update after `git pull`** (start with `start_nicegui.cmd`, which passes `--auto-restart`): a change to the screen code
+(live / history / rules tabs, theme, views) reloads inside the running program and every open page refreshes by itself - the
+live feed keeps running. A change to the engine or other code restarts the program (the cmd loop starts it again).

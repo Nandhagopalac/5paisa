@@ -21,6 +21,7 @@ import pandas as pd
 from Option_chain import implied_vol as iv
 from Option_chain import intrinsic_ranges
 from Option_chain import live_prices
+from Option_chain import quiet_py5paisa
 from Option_chain import synthetic_future as sf
 from Option_chain import synthetic_future_cum_intrinsic as ci
 from NiceGUI_app import legacy, views
@@ -124,6 +125,7 @@ class Engine:
             self.client = FakeClient(self.contracts)
         else:
             self.client = self.client or make_client()
+            quiet_py5paisa.quiet()   # the library sets up its console lines when it is first used: silence them again
         self.expiries = sf.upcoming_expiries(self.contracts)
         self.expiry = self.panel_expiry = self.expiries[0] if self.expiries else None
         if self.feed == "websocket":

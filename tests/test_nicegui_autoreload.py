@@ -38,3 +38,14 @@ class AutoReloadTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ClassifyTests(unittest.TestCase):
+    def test_screen_only_vs_restart(self):
+        root = "/r"
+        ui_file = "/r/NiceGUI_app/live_tab.py"
+        engine = "/r/NiceGUI_app/engine.py"
+        self.assertEqual(autoreload.classify({ui_file: 1}, {ui_file: 1}, root), "none")
+        self.assertEqual(autoreload.classify({ui_file: 1}, {ui_file: 2}, root), "ui")
+        self.assertEqual(autoreload.classify({ui_file: 1, engine: 1}, {ui_file: 2, engine: 2}, root), "restart")
+        self.assertEqual(autoreload.classify({}, {"/r/Option_chain/x.py": 1}, root), "restart")

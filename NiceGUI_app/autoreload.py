@@ -1,4 +1,10 @@
-"""--auto-restart: after a `git pull` (or any edit of the program files) the app restarts itself, and the open browser page
+"""--auto-restart (hot reload):
+  * Only the screen code changed (live_tab, history_tab, rules_tab, theme, views, legacy): the modules are reloaded inside the
+    running program and every open browser page refreshes itself. The live feed, the engine and the recording keep running.
+  * Anything else changed (engine, option-chain code, rules code ...): running threads hold the old code, so the program
+    restarts (start_nicegui.cmd starts it again).
+
+--auto-restart (old text): after a `git pull` (or any edit of the program files) the app restarts itself, and the open browser page
 reconnects and reloads on its own, so you only refresh once at most. It needs the start_nicegui.cmd loop, which starts the
 program again when it exits with RESTART_CODE."""
 import os
@@ -56,3 +62,62 @@ def start(stop_engine):
                 print("Program files changed: restarting...", flush=True)
                 os._exit(RESTART_CODE)
     threading.Thread(target=run, daemon=True).start()
+
+
+# ---------------- hot reload of the screen code ----------------
+UI_MODULES = ("NiceGUI_app.legacy", "NiceGUI_app.views", "NiceGUI_app.theme", "NiceGUI_app.rules_tab",
+              "NiceGUI_app.live_tab", "NiceGUI_app.history_tab")   # in dependency order
+UI_FILES = {name.split(".")[1] + ".py" for name in UI_MODULES}
+
+
+def classify(before, after, root=ROOT):
+    """'none', 'ui' (only screen files changed) or 'restart' (anything else changed, was added or removed)."""
+    changed = {path for path in set(before) | set(after) if before.get(path) != after.get(path)}
+    if not changed:
+        return "none"
+    ui_dir = str(Path(root) / "NiceGUI_app")
+    only_ui = all(Path(p).parent == Path(ui_dir) and Path(p).name in UI_FILES for p in changed)
+    return "ui" if only_ui else "restart"
+
+
+def reload_ui():
+    """Reload the screen modules in place. Raises (and leaves the old pages working) if a file has an error."""
+    import importlib
+    import sys
+    for name in UI_MODULES:
+        if name in sys.modules:
+            importlib.reload(sys.modules[name])
+
+
+async def hot_reload_loop(stop_engine, refresh_pages, interval=1.0):
+    """Runs inside the web server's event loop. Screen-only change -> reload modules + refresh pages; other change -> restart."""
+    import asyncio
+    loop = asyncio.get_running_loop()
+    before = await loop.run_in_executor(None, snapshot)
+    while True:
+        await asyncio.sleep(interval)
+        now = await loop.run_in_executor(None, snapshot)
+        if now == before:
+            continue
+        while True:                                  # wait until the files stop changing (a pull writes many)
+            await asyncio.sleep(QUIET_SECONDS)
+            again = await loop.run_in_executor(None, snapshot)
+            if again == now:
+                break
+            now = again
+        kind = classify(before, now)
+        before = now
+        if kind == "restart":
+            try:
+                stop_engine()
+            finally:
+                print("Program files changed: restarting...", flush=True)
+                os._exit(RESTART_CODE)
+        if kind == "ui":
+            try:
+                reload_ui()
+            except Exception as error:               # a half-written file: keep the old screen, try again at the next change
+                print(f"Screen code not reloaded: {error!r}", flush=True)
+                continue
+            print("Screen code reloaded; refreshing the open pages.", flush=True)
+            refresh_pages()

@@ -12,13 +12,10 @@ the history files): by default this app does not record if it sees the Streamlit
 import argparse
 import logging
 
-from nicegui import app, ui
+from nicegui import Client, app, background_tasks, ui
 
-from NiceGUI_app import autoreload, legacy, theme
+from NiceGUI_app import autoreload, history_tab, legacy, live_tab, rules_tab, theme
 from NiceGUI_app.engine import Engine
-from NiceGUI_app.history_tab import build_history
-from NiceGUI_app.live_tab import build_live
-from NiceGUI_app.rules_tab import build_rules
 from Option_chain import quiet_py5paisa
 
 PORT = 8081
@@ -34,16 +31,23 @@ def build_page():
         rules = ui.tab("rules", label="⚙️ Trading Rules")
     with ui.tab_panels(tabs, value="live").classes("w-full"):
         with ui.tab_panel(live):
-            build_live(engine, lambda: tabs.value == "live")
+            live_tab.build_live(engine, lambda: tabs.value == "live")
         with ui.tab_panel(hist):
-            build_history(engine, lambda: tabs.value == "history")
+            history_tab.build_history(engine, lambda: tabs.value == "history")
         with ui.tab_panel(rules):
-            build_rules()
+            rules_tab.build_rules()
 
 
 @ui.page("/")
 def index():
     build_page()
+
+
+def refresh_pages():
+    """Every connected browser page loads the new screen code."""
+    for client in list(Client.instances.values()):
+        if client.has_socket_connection:
+            client.run_javascript("location.reload()")
 
 
 def main():
@@ -62,7 +66,7 @@ def main():
     app.on_startup(engine.start)
     app.on_shutdown(engine.stop)
     if args.auto_restart:
-        app.on_startup(lambda: autoreload.start(engine.stop))
+        app.on_startup(lambda: background_tasks.create(autoreload.hot_reload_loop(engine.stop, refresh_pages)))
     ui.run(port=args.port, title="NIFTY · NiceGUI", reload=False, show=not args.no_browser)
 
 
