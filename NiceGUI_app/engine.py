@@ -8,6 +8,7 @@ feed = "websocket": WebSocket for the NIFTY index, the ATM options and the 50 st
 feed = "rest":      the WebSocket is not started; everything comes from REST (for comparing the two).
 feed = "demo":      made-up prices, to look at the screen outside market hours.
 """
+import collections
 import configparser
 import queue
 import threading
@@ -98,6 +99,7 @@ class Engine:
         self._last_spot = None
         self._seen = {}
         self._rest_stocks = {}
+        self._intrinsic_history = collections.deque()
         self._rest_stocks_at = 0.0
         self._events = queue.Queue()
         self._stop = threading.Event()
@@ -313,6 +315,25 @@ class Engine:
             self._ranges = {"path": path, "keeper": intrinsic_ranges.DayRanges(path)}
         return self._ranges["keeper"].update()
 
+    def _speeds(self, row, now):
+        """CE / PE intrinsic change per minute over about the last 60 s at the current strike (None until 20 s of data)."""
+        t = time.monotonic()
+        spot, strike = float(row["spot"]), float(row["strike"])
+        from Option_chain import synthetic_future_view as view
+        calc = view._calc_rows([{"time": "", "strike": strike, "ce": row["ce"], "pe": row["pe"], "spot": spot}],
+                               expiry=row["expiry"])[0]
+        history = self._intrinsic_history
+        if history and history[-1][1] != strike:
+            history.clear()
+        history.append((t, strike, calc["ce_intrinsic"], calc["pe_intrinsic"]))
+        while history and t - history[0][0] > 75:
+            history.popleft()
+        first = history[0]
+        span = t - first[0]
+        if span < views.SPEED_MIN_SECONDS:
+            return {}
+        return {"ce": (calc["ce_intrinsic"] - first[2]) / span * 60, "pe": (calc["pe_intrinsic"] - first[3]) / span * 60}
+
     def _decision(self, now, stocks, signals):
         """Which side the market points to and every entry check for CE and PE.
         Counts only stocks that have a weight (the same set the Streamlit dashboard uses for its rules)."""
@@ -377,8 +398,12 @@ class Engine:
                 self._card_function = legacy.live_card_function(view, lambda _day: self._ranges_now)
             self._ranges_now = ranges
             try:
-                html["card"] = self._card_function(rows)
-                html["glance"] = views.glance(rows, ranges, view)
+                speeds = self._speeds(rows[0], now)
+                html["glance"] = views.glance(rows, ranges, view, speeds)
+                calc = view._calc_rows([{"time": "ATM", "strike": rows[0]["strike"], "ce": rows[0]["ce"], "pe": rows[0]["pe"],
+                                         "spot": rows[0]["spot"]}], expiry=rows[0]["expiry"])[0]
+                strip = views.range_strip(calc, ranges.get(float(rows[0]["strike"])), speeds, view)
+                html["card"] = views.with_strip(self._card_function(rows), strip)
             except Exception as error:   # a missing field in one cycle must not blank the page
                 html["card"] = html["glance"] = f'<div class="card">Live card: {error}</div>'
         if self._cum_state is None or self._cum_second != now.strftime("%H:%M:%S"):

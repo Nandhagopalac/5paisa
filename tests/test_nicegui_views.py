@@ -42,9 +42,40 @@ class LegacyTests(unittest.TestCase):
         html = engine.snapshot()["html"]
         self.assertEqual(set(html), {"nifty", "nse", "card", "glance", "cum", "panel", "ohlc", "panel_error"})
         self.assertIn("Synthetic future (ATM)", html["card"])
-        self.assertIn("Intrinsic range today", html["card"])
+        self.assertIn("Intrinsic position today", html["card"])
         self.assertIn("Cumulative CALL intrinsic", html["cum"])
 
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RangeStripTests(unittest.TestCase):
+    def setUp(self):
+        from Option_chain import synthetic_future_view as view
+        self.view = view
+
+    def calc(self, ce_intrinsic, pe_intrinsic=0.0):
+        return {"strike": 25950.0, "ce_intrinsic": ce_intrinsic, "pe_intrinsic": pe_intrinsic}
+
+    def test_score_median_and_speed(self):
+        entry = {"ce": {"min": (15.95, "09:15"), "max": (94.40, "11:00")}}
+        html = views.range_strip(self.calc(26.65), entry, {"ce": 3.0}, self.view)
+        self.assertIn(">14<", html)               # (26.65-15.95)/(94.40-15.95) = 13.6 % -> 14
+        self.assertIn("to median", html)
+        self.assertIn("rising", html)
+        self.assertIn("about 10 min", html)       # 28.5 pts at 3 pts/min = 9.5
+        self.assertIn("no intrinsic now", html)   # PE leg has none
+
+    def test_small_range_and_above_median(self):
+        small = views.range_strip(self.calc(10.0), {"ce": {"min": (9.0, "a"), "max": (11.0, "b")}}, {}, self.view)
+        self.assertIn("range too small", small)
+        high = views.range_strip(self.calc(90.0), {"ce": {"min": (10.0, "a"), "max": (100.0, "b")}}, {"ce": -2.0}, self.view)
+        self.assertIn("above median", high)
+        self.assertIn("falling", high)
+
+    def test_strip_replaces_the_range_table(self):
+        card = f"<p>x</p>{views.RANGE_START}...table...{views.RANGE_END} note"
+        out = views.with_strip(card, "<STRIP>")
+        self.assertIn("<STRIP>", out)
+        self.assertNotIn("table", out)

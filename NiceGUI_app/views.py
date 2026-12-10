@@ -76,7 +76,7 @@ def nse_card(data, error):
             + (f'<br><span style="color:#b45309">{escape(error)}</span>' if error else "") + '</div></div>')
 
 
-def glance(rows, ranges, view):
+def glance(rows, ranges, view, speeds=None):
     """The Live card for a narrow (split-screen) window: every number of the full card (six tiles, one CALL | PUT table
     per monitored strike with premium / intrinsic / extrinsic / IV / future / today's MIN, MAX, median, status, how it is
     calculated, and the intrinsic range table of every strike), stacked so nothing is cut off or has to be zoomed."""
@@ -164,7 +164,7 @@ def glance(rows, ranges, view):
                 f'<th style="{th}background:#fef2f2;color:{rd}">PUT {calc["pe_state"]}</th></tr></thead><tbody>{body}</tbody></table>'
                 f'<div style="font-size:10px;color:#64748b;margin:1px 0 0">{esc(calc["how"])}</div>')
 
-    range_table = view._range_html(r["strike"], day_ranges, shown[0]["ce_intrinsic"], shown[0]["pe_intrinsic"])
+    range_table = range_strip(shown[0], day_ranges.get(float(r["strike"])), speeds or {}, view)
     return ('<div style="background:#fff;border:1px solid #dde5f0;border-radius:8px;padding:6px 8px">'
             f'<div style="display:flex;gap:6px 16px;flex-wrap:wrap">{tiles}</div>'
             + "".join(table(c) for c in shown)
@@ -176,3 +176,72 @@ def glance(rows, ranges, view):
 
 def datetime_date(recorded_at):
     return str(recorded_at)[:10]
+
+
+MIN_RANGE_POINTS = 5.0     # a day's range narrower than this says "range too small" instead of a score
+SPEED_MIN_SECONDS = 20     # speed needs at least this much history
+
+
+def range_strip(calc, entry, speeds, view):
+    """Where the CE / PE intrinsic value is inside today's range at the current strike, as a bar and one line.
+    Score 0 = today's low, 50 = the median (middle of low and high), 100 = today's high. The live value counts as part of the range."""
+    from html import escape as esc
+    out = [f'<div style="font-size:11px;font-weight:700;color:#14213d;margin:8px 0 2px">Intrinsic position today · strike '
+           f'{calc["strike"]:,.0f}<span style="font-weight:400;color:#64748b"> · 0 = today\'s low · 50 = median (|) · 100 = today\'s high</span></div>']
+    for leg, name, color in (("ce", "CE", view.GREEN), ("pe", "PE", view.RED)):
+        now = calc[f"{leg}_intrinsic"]
+        point = (entry or {}).get(leg)
+        row = f'<div style="display:grid;grid-template-columns:34px 1fr;gap:2px 10px;align-items:center;padding:5px 0;border-top:1px solid #eef2f7">' \
+              f'<div style="font-weight:700;font-size:13px;color:{color}">{name}</div>'
+        if not now:
+            out.append(row + '<div style="font-size:13px;color:#64748b">no intrinsic now (out of the money)</div></div>')
+            continue
+        low = min([point["min"][0]] if point else [now] + [now])
+        high = max([point["max"][0]] if point else [now] + [now])
+        low, high = min(low, now), max(high, now)
+        width = high - low
+        if width < MIN_RANGE_POINTS:
+            out.append(row + f'<div style="font-size:13px;color:#64748b">range too small yet ({width:.1f} pts) · now {now:,.2f}</div></div>')
+            continue
+        score = (now - low) / width * 100
+        median = (low + high) / 2
+        dot = "#dc2626" if score < 35 else "#d97706" if score < 65 else "#16a34a"
+        speed = speeds.get(leg)
+        if now < median:
+            gap = f"<b>{median - now:,.1f} pts</b> to median"
+            toward = speed is not None and speed > 0
+            eta = (median - now) / speed if toward and speed else None
+        else:
+            gap = f"above median · <b>{high - now:,.1f} pts</b> to today's high"
+            toward = speed is not None and speed > 0
+            eta = (high - now) / speed if toward and speed else None
+        if speed is None:
+            move = ""
+        else:
+            up = speed > 0.05
+            down = speed < -0.05
+            word = f"▲ rising {speed:+.1f}/min" if up else f"▼ falling {speed:+.1f}/min" if down else "● flat"
+            col = "#16a34a" if up else "#dc2626" if down else "#64748b"
+            move = f' · <span style="color:{col};font-weight:700">{word}</span>'
+            if eta and eta < 120:
+                move += f' · about {max(eta, 1):.0f} min'
+        out.append(row +
+                   '<div><div style="position:relative;height:14px;border-radius:7px;background:linear-gradient(90deg,#fecaca 0 50%,#bbf7d0 50% 100%)">'
+                   '<div style="position:absolute;left:50%;top:-3px;bottom:-3px;width:2px;background:#64748b"></div>'
+                   f'<div style="position:absolute;top:-4px;left:{score:.1f}%;width:22px;height:22px;margin-left:-11px;border-radius:50%;'
+                   f'background:{dot};color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;'
+                   f'box-shadow:0 1px 3px rgba(0,0,0,.3)">{score:.0f}</div></div>'
+                   f'<div style="display:flex;justify-content:space-between;font-size:10px;color:#64748b;margin-top:2px">'
+                   f'<span>low {low:,.2f}</span><span>median {median:,.2f}</span><span>high {high:,.2f}</span></div></div>'
+                   f'<div style="grid-column:2;font-size:13px"><b style="font-size:15px">{score:.0f}</b> · {gap}{move}</div></div>')
+    return "".join(out)
+
+
+RANGE_START = '<div style="font-size:11px;font-weight:700;color:#14213d;margin:8px 0 3px">Intrinsic range today'
+RANGE_END = '<div style="font-size:10px;color:#64748b;margin-top:10px">ATM always follows'
+
+
+def with_strip(card_html, strip):
+    """The Streamlit card with its intrinsic range table replaced by the strip."""
+    a, b = card_html.find(RANGE_START), card_html.find(RANGE_END)
+    return card_html if a < 0 or b < a else card_html[:a] + strip + card_html[b:]
