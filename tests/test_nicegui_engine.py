@@ -126,3 +126,21 @@ class StrikeTrackingTests(unittest.TestCase):
         self.assertEqual((done["ce_in"], done["ce_out"]), (70.0, 72.0))     # entered at 70, last seen at 72
         self.assertEqual(history["current"]["strike"], 25850.0)
         self.assertEqual(history["current"]["ce_in"], 31.0)                 # the value when the new strike first appeared
+
+
+class ScripLimitTests(unittest.TestCase):
+    def test_limit_message_switches_to_rest_and_closes(self):
+        engine = demo_engine()
+        closed = []
+        ws = type("W", (), {"close": lambda self: closed.append(1)})()
+        engine._on_message(ws, "Scrip Limit Exceeded.")
+        self.assertTrue(engine._limit_hit)
+        self.assertIn("scrip limit", engine.ws_status)
+        self.assertEqual(closed, [1])
+
+    def test_ticks_and_other_text_are_ignored(self):
+        engine = demo_engine()
+        ws = type("W", (), {"close": lambda self: self.fail("closed")})()
+        engine._on_message(ws, '[{"ExchType":"C","Token":1,"LastRate":5}]')
+        engine._on_message(ws, "hello")
+        self.assertFalse(engine._limit_hit)

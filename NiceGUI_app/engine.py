@@ -83,6 +83,9 @@ def other_recorder_running(day=None, now=None, window=5.0):
         return False
 
 
+LIMIT_RETRY_SECONDS = 30.0   # wait this long after 'Scrip Limit Exceeded' before connecting again
+
+
 class Engine:
     def __init__(self, feed="websocket", record=None, client=None):
         self.feed = feed
@@ -110,6 +113,7 @@ class Engine:
         self._events = queue.Queue()
         self._stop = threading.Event()
         self.ws_status = "off"
+        self._limit_hit = False
         self._rec_second = None
         self._cum_state, self._cum_second = None, None
         self._hist = []
@@ -177,6 +181,18 @@ class Engine:
         with self._lock:
             return self._snap
 
+    def _on_message(self, ws, message):
+        if live_prices.store_message(message):
+            return
+        text = message.decode("utf-8", "ignore") if isinstance(message, (bytes, bytearray)) else str(message)
+        if "limit" in text.lower():   # 5paisa refuses the subscription: prices come from REST until the retry
+            self._limit_hit = True
+            self.ws_status = "scrip limit (REST in use, retrying)"
+            try:
+                ws.close()   # ends receive_data so the loop waits and reconnects
+            except Exception:
+                pass
+
     # ---- WebSocket (same wiring as the Streamlit dashboard) ----
     def _websocket(self):
         client = self.client
@@ -198,10 +214,12 @@ class Engine:
                 client.ws.on_error = lambda _w, e: setattr(self, "ws_status", f"error ({type(e).__name__})")
                 client.ws.on_close = lambda _w, code, _m: setattr(self, "ws_status", f"closed ({code})")
                 self.ws_status = "connecting"
-                client.receive_data(lambda _w, message: live_prices.store_message(message))   # blocks until closed
+                client.receive_data(lambda w, message: self._on_message(w, message))   # blocks until closed
             except Exception as error:
                 self.ws_status = f"error ({type(error).__name__})"
-            self._stop.wait(5)   # then connect again
+            # After 'Scrip Limit Exceeded' 5paisa still counts the old connection, so wait for it to expire.
+            self._stop.wait(LIMIT_RETRY_SECONDS if self._limit_hit else 5)
+            self._limit_hit = False
 
     # ---- the price loop ----
     def _loop(self):
@@ -344,7 +362,7 @@ class Engine:
             self._ranges = {"path": path, "keeper": intrinsic_ranges.DayRanges(path)}
         return self._ranges["keeper"].update()
 
-    STRIKE_STABLE_SECONDS = 10.0    # a new ATM strike counts as a move only after it has held this long (no flicker at a boundary)
+    STRIKE_STABLE_SECONDS = 10.0   # a new ATM strike counts as a move only after it has held this long (no flicker at a boundary)
 
     def _track_strike(self, calc, now, day):
         """Keep the strike history of the day: the strike we are on (with its entry values) and every finished one.
