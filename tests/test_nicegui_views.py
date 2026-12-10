@@ -103,11 +103,11 @@ class StrikeHistoryTests(unittest.TestCase):
         r = lambda lo, hi: {"min": (lo, "a"), "max": (hi, "b")}
         self.ranges = {25900.0: {"ce": r(10.0, 90.0)}, 25950.0: {"ce": r(20.0, 100.0)}, 25850.0: {"ce": r(21.85, 67.2)}}
         self.history = {
-            "current": {"strike": 25850.0, "t_in": "12:19:06", "ce_in": 30.0, "pe_in": 0.0},
+            "current": {"strike": 25850.0, "t_in": "12:19:06", "ce_in": 30.0, "pe_in": 0.0, "ce_min": 30.0, "ce_max": 38.0},
             "stints": [{"strike": 25900.0, "t_in": "12:10:40", "t_out": "12:19:06", "to": 25850.0,
-                        "ce_in": 50.0, "ce_out": 70.0, "pe_in": 0.0, "pe_out": 0.0},
+                        "ce_in": 50.0, "ce_out": 70.0, "ce_min": 48.0, "ce_max": 74.0, "pe_in": 0.0, "pe_out": 0.0},
                        {"strike": 25950.0, "t_in": "11:40:12", "t_out": "12:10:40", "to": 25900.0,
-                        "ce_in": 40.0, "ce_out": 60.0, "pe_in": 0.0, "pe_out": 0.0}]}
+                        "ce_in": 40.0, "ce_out": 60.0, "ce_min": 36.0, "ce_max": 66.0, "pe_in": 0.0, "pe_out": 0.0}]}
 
     def test_each_finished_strike_is_a_linked_bar(self):
         calc = {"strike": 25850.0, "ce_intrinsic": 35.0, "pe_intrinsic": 0.0}
@@ -118,6 +118,17 @@ class StrikeHistoryTests(unittest.TestCase):
         self.assertIn("12:10:40 → 12:19:06", html)
         self.assertEqual(html.count("<line "), 2)      # newest -> 25,900 and 25,900 -> 25,950
         self.assertEqual(html.count(">in<"), 3)        # three bars, each with an entry ring (the PE leg never had a value: no PE history)
+
+    def test_every_bar_shows_its_own_low_median_high_and_no_empty_pe_rows(self):
+        calc = {"strike": 25850.0, "ce_intrinsic": 35.0, "pe_intrinsic": 0.0}
+        html = views.range_strip(calc, self.ranges[25850.0], {}, self.view, history=self.history, ranges=self.ranges)
+        self.assertIn("low 48.00", html)
+        self.assertIn("median 61.00", html)      # (48 + 74) / 2 for the 25,900 stay
+        self.assertIn("high 74.00", html)
+        self.assertIn("low 30.00", html)         # the strike now: its own stay, the live 35 is inside it
+        self.assertIn("in 50.0 · left 70.0", html)       # values where it entered and left
+        self.assertEqual(html.count("> – <"), 0)
+        self.assertNotIn("median 0.00", html)
 
     def test_no_history_means_no_extra_bars(self):
         calc = {"strike": 25850.0, "ce_intrinsic": 35.0, "pe_intrinsic": 0.0}

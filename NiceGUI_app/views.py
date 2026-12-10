@@ -197,9 +197,9 @@ def score_of(now, point):
 HISTORY_SHOWN = 5   # finished strikes kept on screen per leg
 
 
-def _stint_row(title, sub, at_in, at_out, live=False):
-    """One strike of the history: a frozen bar with a ring where the value entered the strike and a circle where it left
-    (for the strike now: the live value), joined by a dashed line."""
+def _stint_row(title, sub, at_in, at_out, live=False, labels=None):
+    """One stay at a strike: a bar scaled to that stay's own low..high, a ring where the value entered the strike and a circle
+    where it left (for the strike now: the live value), joined by a dashed line. labels = (low, median, high) shown under the bar."""
     track = "position:relative;height:14px;border-radius:7px;background:linear-gradient(90deg,#fecaca 0 50%,#bbf7d0 50% 100%)"
     mid = '<div style="position:absolute;left:50%;top:-3px;bottom:-3px;width:2px;background:#64748b"></div>'
     line = ""
@@ -217,9 +217,16 @@ def _stint_row(title, sub, at_in, at_out, live=False):
         end = (f'<div style="position:absolute;top:{-4 if live else -3}px;left:{at_out:.1f}%;width:{size}px;height:{size}px;margin-left:-{size // 2}px;'
                f'border-radius:50%;background:{tone};color:#fff;font-size:10px;font-weight:700;display:flex;align-items:center;'
                f'justify-content:center">{at_out:.0f}</div>')
-    return ('<div style="display:grid;grid-template-columns:130px 1fr;gap:10px;align-items:center">'
+    caption = ""
+    if labels:
+        low, median, high = labels
+        caption = ('<div style="position:relative;height:13px;margin-top:3px;font-size:10px;color:#64748b;white-space:nowrap">'
+                   f'<span style="position:absolute;left:0">low {low:,.2f}</span>'
+                   f'<span style="position:absolute;left:50%;transform:translateX(-50%)">median {median:,.2f}</span>'
+                   f'<span style="position:absolute;right:0">high {high:,.2f}</span></div>')
+    return ('<div style="display:grid;grid-template-columns:130px 1fr;gap:10px;align-items:start;padding:3px 0">'
             f'<div><div style="font-weight:700;font-size:12px">{title}</div><div style="font-size:10px;color:#64748b">{sub}</div></div>'
-            f'<div style="{track}">{mid}{line}{ring}{end}</div></div>')
+            f'<div style="padding:4px 12px 0 0"><div style="{track}">{mid}{line}{ring}{end}</div>{caption}</div></div>')
 
 
 def _link(x_from, x_to):
@@ -227,29 +234,53 @@ def _link(x_from, x_to):
     if x_from is None or x_to is None:
         return '<div style="height:16px"></div>'
     return ('<div style="display:grid;grid-template-columns:130px 1fr;gap:10px"><div></div>'
-            '<svg viewBox="0 0 100 22" preserveAspectRatio="none" style="width:100%;height:22px">'
+            '<div style="padding-right:12px"><svg viewBox="0 0 100 22" preserveAspectRatio="none" style="width:100%;height:22px;display:block">'
             f'<line x1="{x_from:.1f}" y1="0" x2="{x_to:.1f}" y2="22" stroke="#0ea5e9" stroke-width="2" '
-            'vector-effect="non-scaling-stroke" stroke-dasharray="4 3"/></svg></div>')
+            'vector-effect="non-scaling-stroke" stroke-dasharray="4 3"/></svg></div></div>')
 
 
-def history_html(leg, current, stints, ranges):
-    """The strikes the ATM passed through, newest first, linked one to the next. current = {"strike","time","ce","pe" (entry
-    values),"now_ce","now_pe"}; stints = finished strikes {"strike","t_in","t_out","to","<leg>_in","<leg>_out"}; scores use each
-    strike's own range for the day."""
+def _period(stay, leg, now_value=None):
+    """(low, high) of one stay at a strike for one leg, or None when the leg had no intrinsic value in it."""
+    low, high = stay.get(f"{leg}_min"), stay.get(f"{leg}_max")
+    values = [v for v in (low, high, now_value) if v]
+    return (min(values), max(values)) if values else None
+
+
+def _where(value, period):
+    """0-100 place of a value inside a stay's own low..high (50 when the stay never moved)."""
+    if not value or period is None:
+        return None
+    low, high = period
+    return 50.0 if high - low <= 0 else (value - low) / (high - low) * 100
+
+
+def history_html(leg, current, stints, ranges=None):
+    """Every stay at a strike, newest first, linked one to the next. Each bar is scaled to its OWN low..high (labelled low / median /
+    high), the ring is where the value entered the strike, the dark circle where it left, and a blue line joins the point where the
+    ATM left one strike to the point where it entered the next."""
     if not stints:
         return ""
-    def sc(strike, value):
-        return score_of(value, (ranges.get(float(strike)) or {}).get(leg))
-    top_in = sc(current["strike"], current.get(f"{leg}_in"))
-    out = [f'<div style="margin:6px 0 2px;padding:4px 6px;background:#f8fafc;border-radius:6px">']
+    now_value = current.get(f"{leg}_now")
+    top_period = _period(current, leg, now_value)
+    if top_period is None and not any(_period(x, leg) for x in list(stints)[:HISTORY_SHOWN]):
+        return ""
+    def labels(period):
+        return None if period is None else (period[0], (period[0] + period[1]) / 2, period[1])
+    top_in = _where(current.get(f"{leg}_in"), top_period)
+    out = ['<div style="margin:6px 0 2px;padding:4px 6px;background:#f8fafc;border-radius:6px">']
     out.append(_stint_row(f'{current["strike"]:,.0f} · now', f'since {current["t_in"]}', top_in,
-                          sc(current["strike"], current.get(f"{leg}_now")), live=True))
+                          _where(now_value, top_period), live=True, labels=labels(top_period)))
     above_in = top_in
     for stint in list(stints)[:HISTORY_SHOWN]:
-        s_in, s_out = sc(stint["strike"], stint.get(f"{leg}_in")), sc(stint["strike"], stint.get(f"{leg}_out"))
+        period = _period(stint, leg)
+        s_in, s_out = _where(stint.get(f"{leg}_in"), period), _where(stint.get(f"{leg}_out"), period)
         out.append(_link(above_in, s_out))
         arrow = "▲" if stint["to"] > stint["strike"] else "▼"
-        out.append(_stint_row(f'{stint["strike"]:,.0f} {arrow} left', f'{stint["t_in"]} → {stint["t_out"]}', s_in, s_out))
+        values = False
+        if stint.get(f"{leg}_in") and stint.get(f"{leg}_out"):
+            values = True
+        out.append(_stint_row(f'{stint["strike"]:,.0f} {arrow} left', f'{stint["t_in"]} → {stint["t_out"]}' + (f'<br>in {stint[f"{leg}_in"]:,.1f} · left {stint[f"{leg}_out"]:,.1f}' if values else ''), s_in, s_out,
+                              labels=labels(period)))
         above_in = s_in
     out.append("</div>")
     return "".join(out)
@@ -316,7 +347,7 @@ def range_strip(calc, entry, speeds, view, live=True, stale="", history=None, ra
     if history and history.get("stints"):
         current = dict(history["current"], ce_now=calc["ce_intrinsic"], pe_now=calc["pe_intrinsic"])
         def used(leg):     # a leg that never had intrinsic value in these strikes has nothing to show
-            return any(x.get(f"{leg}_in") or x.get(f"{leg}_out") for x in history["stints"]) or current.get(f"{leg}_now") or current.get(f"{leg}_in")
+            return any(x.get(f"{leg}_max") for x in history["stints"]) or current.get(f"{leg}_max") or current.get(f"{leg}_now")
         hist = {leg: history_html(leg, current, history["stints"], ranges or {}) if used(leg) else "" for leg in ("ce", "pe")}
     return (f'<div style="font-size:11px;font-weight:700;color:#14213d;margin:8px 0 2px">Intrinsic position today · strike '
             f'{calc["strike"]:,.0f}<span style="font-weight:400;color:#64748b">{basis_note}</span></div>'

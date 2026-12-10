@@ -163,3 +163,5 @@ class StrikeReplayTests(unittest.TestCase):
         self.assertEqual(history["current"]["strike"], 25800.0)
         self.assertEqual(history["stints"][1]["t_in"], "10:00:00")
         self.assertEqual(history["stints"][1]["t_out"], "10:00:30")
+        self.assertEqual((history["stints"][1]["ce_min"], history["stints"][1]["ce_max"]), (50.0, 60.0))   # its own low / high
+        self.assertEqual((history["current"]["ce_min"], history["current"]["ce_max"]), (20.0, 23.0))

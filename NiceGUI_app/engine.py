@@ -374,8 +374,8 @@ class Engine:
             self._stint, self._candidate, self._moves_day = None, None, day
             self._replay_log(day)
         self._step(float(calc["strike"]), calc["ce_intrinsic"], calc["pe_intrinsic"], now.strftime("%H:%M:%S"), time.monotonic())
-        return {"current": {"strike": self._stint["strike"], "t_in": self._stint["t_in"],
-                            "ce_in": self._stint["ce_in"], "pe_in": self._stint["pe_in"]},
+        keep = ("strike", "t_in", "ce_in", "pe_in", "ce_min", "ce_max", "pe_min", "pe_max")
+        return {"current": {k: self._stint[k] for k in keep if k in self._stint},
                 "stints": list(self._stints)}
 
     def _replay_log(self, day):
@@ -393,24 +393,36 @@ class Engine:
             pass
         self._candidate = None   # replay times are clock seconds; live ones are monotonic
 
+    @staticmethod
+    def _widen(period, ce, pe):
+        """Lowest / highest positive CE and PE intrinsic seen in one stay at a strike."""
+        for leg, value in (("ce", ce), ("pe", pe)):
+            if value and value > 0:
+                low, high = period.get(f"{leg}_min"), period.get(f"{leg}_max")
+                period[f"{leg}_min"] = value if low is None else min(low, value)
+                period[f"{leg}_max"] = value if high is None else max(high, value)
+
     def _step(self, strike, ce, pe, clock, t):
         values = {"ce": ce, "pe": pe}
         if self._stint is None:
-            self._stint = {"strike": strike, "t_in": clock, "ce_in": values["ce"], "pe_in": values["pe"],
-                           "ce_out": values["ce"], "pe_out": values["pe"]}
+            self._stint = {"strike": strike, "t_in": clock, "ce_in": ce, "pe_in": pe, "ce_out": ce, "pe_out": pe}
+            self._widen(self._stint, ce, pe)
             self._candidate = None
         elif strike == self._stint["strike"]:
             self._candidate = None
-            self._stint["ce_out"], self._stint["pe_out"] = values["ce"], values["pe"]   # the last values seen in this strike
+            self._stint["ce_out"], self._stint["pe_out"] = ce, pe   # the last values seen in this strike
+            self._widen(self._stint, ce, pe)
         else:
             if self._candidate is None or self._candidate["strike"] != strike:
-                self._candidate = {"strike": strike, "since": t, "t_in": clock, "ce_in": values["ce"], "pe_in": values["pe"]}
+                self._candidate = {"strike": strike, "since": t, "t_in": clock, "ce_in": ce, "pe_in": pe}
+            self._widen(self._candidate, ce, pe)
             if t - self._candidate["since"] >= self.STRIKE_STABLE_SECONDS:
                 done = dict(self._stint, t_out=self._candidate["t_in"], to=self._candidate["strike"])
                 self._stints.appendleft(done)
-                self._stint = {"strike": self._candidate["strike"], "t_in": self._candidate["t_in"],
-                               "ce_in": self._candidate["ce_in"], "pe_in": self._candidate["pe_in"],
-                               "ce_out": values["ce"], "pe_out": values["pe"]}
+                keep = ("ce_min", "ce_max", "pe_min", "pe_max")
+                self._stint = {"strike": strike, "t_in": self._candidate["t_in"], "ce_in": self._candidate["ce_in"],
+                               "pe_in": self._candidate["pe_in"], "ce_out": ce, "pe_out": pe,
+                               **{k: self._candidate[k] for k in keep if k in self._candidate}}
                 self._candidate = None
 
     def _speeds(self, row, now):
