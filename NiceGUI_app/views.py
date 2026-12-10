@@ -212,13 +212,21 @@ def range_strip(calc, entry, speeds, view, live=True, stale=""):
         dot = "#dc2626" if score < 35 else "#d97706" if score < 65 else "#16a34a"
         speed = speeds.get(leg)
         if now < median:
-            gap = f"<b>{median - now:,.1f} pts</b> to median"
-            toward = speed is not None and speed > 0
-            eta = (median - now) / speed if toward and speed else None
+            left = (median - now) / (median - low) * 100 if median > low else 0
+            gap = f"Still <b>{left:.0f}%</b> to reach median <span style=\"color:#64748b\">({median - now:,.1f} pts)</span>"
+            target, remaining = "median", median - now
         else:
-            gap = f"above median · <b>{high - now:,.1f} pts</b> to today's high"
-            toward = speed is not None and speed > 0
-            eta = (high - now) / speed if toward and speed else None
+            left = (high - now) / (high - median) * 100 if high > median else 0
+            gap = (f"Crossed median · still <b>{left:.0f}%</b> to reach today's high <span style=\"color:#64748b\">"
+                   f"({high - now:,.1f} pts)</span>") if high > now else "At today's high"
+            target, remaining = "today's high", high - now
+        toward = speed is not None and speed > 0
+        eta = remaining / speed if toward and speed and remaining > 0 else None
+        tip = (f"{name} intrinsic now {now:,.2f}. Range {basis}: low {low:,.2f}, median {median:,.2f}, high {high:,.2f}. "
+               f"Score {score:.0f} = position in that range (0 low, 50 median, 100 high). "
+               f"Below the median: % still to go = (median - now) / (median - low). Above it: (high - now) / (high - median). "
+               f"Next target: {target}, {remaining:,.1f} pts away."
+               + (f" Speed {speed:+.1f} pts/min over about the last minute." if speed is not None else ""))
         if speed is None:
             move = ""
         else:
@@ -229,7 +237,7 @@ def range_strip(calc, entry, speeds, view, live=True, stale=""):
             move = f' · <span style="color:{col};font-weight:700">{word}</span>'
             if eta and eta < 120:
                 move += f' · about {max(eta, 1):.0f} min'
-        out.append(row +
+        out.append(row.replace('<div style="display:grid', f'<div title="{esc(tip, quote=True)}" style="display:grid', 1) +
                    '<div><div style="position:relative;height:14px;border-radius:7px;background:linear-gradient(90deg,#fecaca 0 50%,#bbf7d0 50% 100%)">'
                    '<div style="position:absolute;left:50%;top:-3px;bottom:-3px;width:2px;background:#64748b"></div>'
                    f'<div style="position:absolute;top:-4px;left:{score:.1f}%;width:22px;height:22px;margin-left:-11px;border-radius:50%;'
