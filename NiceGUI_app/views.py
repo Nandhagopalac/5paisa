@@ -187,11 +187,12 @@ def range_strip(calc, entry, speeds, view, live=True, stale=""):
     Score 0 = today's low, 50 = the median (middle of low and high), 100 = today's high. The live value counts as part of the range."""
     from html import escape as esc
     basis = f"the last recorded day ({stale})" if stale else "today"
+    basis_note = f" · range of {stale}" if stale else ""
     if not live:
         return ('<div style="font-size:12px;color:#64748b;margin:8px 0">Intrinsic position (score, points to median, speed) '
                 'is shown during market hours, 09:15 – 15:30.</div>')
     out = [f'<div style="font-size:11px;font-weight:700;color:#14213d;margin:8px 0 2px">Intrinsic position today · strike '
-           f'{calc["strike"]:,.0f}<span style="font-weight:400;color:#64748b"> · 0 = low · 50 = median (|) · 100 = high of {basis}</span></div>']
+           f'{calc["strike"]:,.0f}<span style="font-weight:400;color:#64748b">{basis_note}</span></div>']
     for leg, name, color in (("ce", "CE", view.GREEN), ("pe", "PE", view.RED)):
         now = calc[f"{leg}_intrinsic"]
         point = (entry or {}).get(leg)
@@ -213,39 +214,29 @@ def range_strip(calc, entry, speeds, view, live=True, stale=""):
         speed = speeds.get(leg)
         if now < median:
             left = (median - now) / (median - low) * 100 if median > low else 0
-            gap = f"Still <b>{left:.0f}%</b> to reach median <span style=\"color:#64748b\">({median - now:,.1f} pts)</span>"
-            target, remaining = "median", median - now
+            text, remaining = f"<b>{left:.0f}%</b> to median", median - now
         else:
             left = (high - now) / (high - median) * 100 if high > median else 0
-            gap = (f"Crossed median · still <b>{left:.0f}%</b> to reach today's high <span style=\"color:#64748b\">"
-                   f"({high - now:,.1f} pts)</span>") if high > now else "At today's high"
-            target, remaining = "today's high", high - now
-        toward = speed is not None and speed > 0
-        eta = remaining / speed if toward and speed and remaining > 0 else None
-        tip = (f"{name} intrinsic now {now:,.2f}. Range {basis}: low {low:,.2f}, median {median:,.2f}, high {high:,.2f}. "
-               f"Score {score:.0f} = position in that range (0 low, 50 median, 100 high). "
-               f"Below the median: % still to go = (median - now) / (median - low). Above it: (high - now) / (high - median). "
-               f"Next target: {target}, {remaining:,.1f} pts away."
-               + (f" Speed {speed:+.1f} pts/min over about the last minute." if speed is not None else ""))
-        if speed is None:
-            move = ""
-        else:
-            up = speed > 0.05
-            down = speed < -0.05
-            word = f"▲ rising {speed:+.1f}/min" if up else f"▼ falling {speed:+.1f}/min" if down else "● flat"
+            text, remaining = (f"past median · <b>{left:.0f}%</b> to high" if high > now else "at high"), high - now
+        move = ""
+        if speed is not None:
+            up, down = speed > 0.05, speed < -0.05
             col = "#16a34a" if up else "#dc2626" if down else "#64748b"
-            move = f' · <span style="color:{col};font-weight:700">{word}</span>'
-            if eta and eta < 120:
-                move += f' · about {max(eta, 1):.0f} min'
-        out.append(row.replace('<div style="display:grid', f'<div title="{esc(tip, quote=True)}" style="display:grid', 1) +
-                   '<div><div style="position:relative;height:14px;border-radius:7px;background:linear-gradient(90deg,#fecaca 0 50%,#bbf7d0 50% 100%)">'
+            arrow = "▲" if up else "▼" if down else "●"
+            move = f' <span style="color:{col};font-weight:700">{arrow}{abs(speed):.1f}/min</span>'
+            if up and remaining > 0 and remaining / speed < 120:
+                move += f' · ~{max(remaining / speed, 1):.0f} min'
+        out.append(row +
+                   '<div style="padding-top:17px"><div style="position:relative;height:14px;border-radius:7px;'
+                   'background:linear-gradient(90deg,#fecaca 0 50%,#bbf7d0 50% 100%)">'
                    '<div style="position:absolute;left:50%;top:-3px;bottom:-3px;width:2px;background:#64748b"></div>'
+                   f'<div style="position:absolute;bottom:20px;left:{score:.1f}%;transform:translateX(-{score:.1f}%);'
+                   f'white-space:nowrap;font-size:11px;line-height:1.1;color:#0f172a">{text}{move}</div>'
                    f'<div style="position:absolute;top:-4px;left:{score:.1f}%;width:22px;height:22px;margin-left:-11px;border-radius:50%;'
                    f'background:{dot};color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;'
                    f'box-shadow:0 1px 3px rgba(0,0,0,.3)">{score:.0f}</div></div>'
                    f'<div style="display:flex;justify-content:space-between;font-size:10px;color:#64748b;margin-top:2px">'
-                   f'<span>low {low:,.2f}</span><span>median {median:,.2f}</span><span>high {high:,.2f}</span></div></div>'
-                   f'<div style="grid-column:2;font-size:13px"><b style="font-size:15px">{score:.0f}</b> · {gap}{move}</div></div>')
+                   f'<span>low {low:,.2f}</span><span>median {median:,.2f}</span><span>high {high:,.2f}</span></div></div></div>')
     return "".join(out)
 
 
