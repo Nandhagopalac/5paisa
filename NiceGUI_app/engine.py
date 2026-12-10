@@ -109,7 +109,7 @@ class Engine:
         self._nse = {"data": None, "error": None, "failures": 0, "last": 0.0, "running": False}
         self._card_function, self._ranges_now = None, {}
         self.panel_expiry = None
-        self._panel = {"panel": "", "ohlc": "", "error": None}
+        self._panel = {"panel": "", "ohlc": "", "error": None, "data": None}
         self._sig_key, self._sig_value = None, None
         self._ranges = {"path": None, "keeper": None}
         self._settings = {"mtime": None, "value": None}
@@ -462,7 +462,7 @@ class Engine:
                                      f'<div style="font-size:11px;color:#64748b">NIFTY spot. Open / High / Low from {source}.</div>')
                 except Exception as error:
                     ohlc_html = f'<div class="card">NIFTY OHLC table not available: {error}</div>'
-                self._panel = {"panel": panel.panel_html(data), "ohlc": ohlc_html, "error": None}
+                self._panel = {"panel": panel.panel_html(data), "ohlc": ohlc_html, "error": None, "data": data}
             except Exception as error:   # network / API hiccups must not break the page
                 self._panel = {**self._panel, "error": str(error)}
             self._stop.wait(1.0)

@@ -263,6 +263,34 @@ def iv_changes_html(frame):
     return "".join(out)
 
 
+def ladder_html(engine):
+    """Live ATM numbers and the strike ladder: the CE / PE prices of the ATM and every strike above and below it
+    (the strikes of the synthetic panel), each worked out like the live card's table."""
+    panel = engine._panel.get("data")
+    if not panel:
+        return info("Waiting for the option prices of the strike ladder...")
+    chain = [row for row in panel["chain"] if row["ce"]["ltp"] and row["pe"]["ltp"]]
+    atm = panel["atm"]
+    rows = [{"time": "ATM" if r["strike"] == atm else f'{"+" if r["strike"] > atm else "−"}{abs(int(r["strike"] - atm)) // int(sf.STRIKE_STEP)}',
+             "strike": r["strike"], "ce": r["ce"]["ltp"], "pe": r["pe"]["ltp"], "spot": panel["spot"]} for r in chain]
+    shown = view._calc_rows(rows, expiry=panel["expiry"].isoformat() if hasattr(panel["expiry"], "isoformat") else panel["expiry"])
+    shown.sort(key=lambda r: -r["strike"])
+    ce_iv = next((r["ce_iv"] for r in shown if r["strike"] == atm), None)
+    pe_iv = next((r["pe_iv"] for r in shown if r["strike"] == atm), None)
+    iv = (ce_iv + pe_iv) / 2 if ce_iv and pe_iv else ce_iv or pe_iv
+    cells = "".join([
+        view._cell("NIFTY spot", view._num(panel["spot"])),
+        view._cell("ATM strike", f'{atm:,}', f'CE {view._num(panel["ce"])} · PE {view._num(panel["pe"])}'),
+        view._cell("Synthetic future (ATM)", view._num(panel["synthetic"]), "", view.ORANGE),
+        view._cell("Synthetic − spot", view._signed(panel["synthetic"] - panel["spot"]), "", view._tone(panel["synthetic"] - panel["spot"])),
+        view._cell("ATM implied volatility", f"{view._num(iv)}%" if iv else "-", f'CE {view._num(ce_iv)}% · PE {view._num(pe_iv)}%', "#0e7490")])
+    return ('<div style="background:#fff;border:1px solid #dde5f0;border-radius:8px;padding:8px 12px">'
+            f'<div style="display:flex;gap:10px 22px;flex-wrap:wrap">{cells}</div><div style="height:8px"></div>'
+            f'<div style="overflow-x:auto;max-width:100%">{view._calc_table(shown)}</div>'
+            + note(f"{len(shown)} strikes: ATM and {(len(shown) - 1) // 2} above / below (+1 = one strike up). Same calculation as the "
+                   "live card; expiry " + str(panel["expiry"]) + ".") + "</div>")
+
+
 def synthetic_section(engine):
     heading("Synthetic future & strike monitor")
     with ui.row().classes("items-end gap-3"):
@@ -280,8 +308,7 @@ def synthetic_section(engine):
     ui.html(note("ATM always follows the spot and is always recorded. A fixed strike is recorded next to it, so you can watch "
                  "how its time value melts all day."))
     closed = ui.html("")
-    wide = ui.html("").classes("w-full h-card")
-    glance = ui.html("").classes("w-full h-glance")
+    ladder = ui.html("").classes("w-full")
     cum = ui.html("").classes("w-full")
     heading("History · every 5 minutes, 09:15 – 15:30")
     with ui.row().classes("items-end gap-3"):
@@ -338,8 +365,7 @@ def synthetic_section(engine):
         return {"day": day_pick.value, "strike": strike_pick.value, "mode": mode.value}
 
     def live_blocks(snap_html):
-        for key, element in (("card", wide), ("glance", glance), ("cum", cum)):
-            value = snap_html.get(key, "")
+        for key, element, value in (("ladder", ladder, ladder_html(engine)), ("cum", cum, snap_html.get("cum", ""))):
             if state["shown"].get("live_" + key) != value:
                 state["shown"]["live_" + key] = value
                 element.set_content(value)
