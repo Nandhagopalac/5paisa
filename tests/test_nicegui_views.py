@@ -114,12 +114,14 @@ class StrikeTrailTests(unittest.TestCase):
         self.assertAlmostEqual(move["ce"], 75.0)    # (70-10)/(90-10)
         self.assertIsNone(move["pe"])
 
-    def test_trail_and_ghost_are_drawn(self):
+    def test_previous_strike_gets_its_own_bar_with_a_ring(self):
         move = {"time": "11:12:03", "from": 25900.0, "to": 25950.0, "ce": 75.0, "pe": None}
         calc = {"strike": 25950.0, "ce_intrinsic": 30.0, "pe_intrinsic": 0.0}
+        old = {"strike": 25900.0, "ce_intrinsic": 60.0, "pe_intrinsic": 0.0}
         entry = {"ce": {"min": (10.0, "a"), "max": (90.0, "b")}}
-        html = views.range_strip(calc, entry, {}, self.view, moves=[move])
-        self.assertIn("25,900▲", html)              # the ring is labelled with the strike it left, and the direction
-        self.assertIn("left:75.0%", html)           # ... and sits where that strike stood
-        self.assertIn("dashed", html)               # the jump from there to the new position
-        self.assertNotIn("25,900▲", views.range_strip(calc, entry, {}, self.view))
+        html = views.range_strip(calc, entry, {}, self.view, previous=[(move, old, entry)])
+        self.assertIn("Previous strike 25,900", html)
+        self.assertIn("ATM went ▲ up to 25,950 at 11:12:03", html)
+        self.assertIn("left:75.0%", html)                       # the ring: where it stood when the strike was left
+        self.assertEqual(html.count("CE</div>"), 2)             # a bar for the current strike and one for the previous
+        self.assertNotIn("Previous strike", views.range_strip(calc, entry, {}, self.view))

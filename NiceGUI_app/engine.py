@@ -344,6 +344,27 @@ class Engine:
             self._ranges = {"path": path, "keeper": intrinsic_ranges.DayRanges(path)}
         return self._ranges["keeper"].update()
 
+    def _previous_strikes(self, moves, ranges, view, how_many=2):
+        """[(move, live calc, today's range)] of the strikes the ATM left, newest first, from the synthetic panel's live prices."""
+        data = self._panel.get("data")
+        if not data or not moves:
+            return []
+        chain = {float(r["strike"]): r for r in data["chain"] if r["ce"]["ltp"] and r["pe"]["ltp"]}
+        expiry = data["expiry"].isoformat() if hasattr(data["expiry"], "isoformat") else data["expiry"]
+        out, seen = [], set()
+        for move in moves:
+            strike = float(move["from"])
+            if strike in seen or strike not in chain:
+                continue
+            seen.add(strike)
+            r = chain[strike]
+            calc = view._calc_rows([{"time": "", "strike": strike, "ce": r["ce"]["ltp"], "pe": r["pe"]["ltp"], "spot": data["spot"]}],
+                                   expiry=expiry)[0]
+            out.append((move, calc, ranges.get(strike)))
+            if len(out) == how_many:
+                break
+        return out
+
     STRIKE_STABLE_SECONDS = 10.0    # a new ATM strike counts as a move only after it has held this long (no flicker at a boundary)
 
     def _track_strike(self, calc, ranges, now, day):
@@ -460,8 +481,9 @@ class Engine:
                 calc = view._calc_rows([{"time": "ATM", "strike": rows[0]["strike"], "ce": rows[0]["ce"], "pe": rows[0]["pe"],
                                          "spot": rows[0]["spot"]}], expiry=rows[0]["expiry"])[0]
                 moves = self._track_strike(calc, ranges, now, now.date().isoformat())
-                html["glance"] = views.glance(rows, ranges, view, speeds, stale=stale, moves=moves)
-                strip = views.range_strip(calc, ranges.get(float(rows[0]["strike"])), speeds, view, stale=stale, moves=moves)
+                previous = self._previous_strikes(moves, ranges, view)
+                html["glance"] = views.glance(rows, ranges, view, speeds, stale=stale, moves=moves, previous=previous)
+                strip = views.range_strip(calc, ranges.get(float(rows[0]["strike"])), speeds, view, stale=stale, moves=moves, previous=previous)
                 html["card"] = views.with_strip(self._card_function(rows), strip)
             except Exception as error:   # a missing field in one cycle must not blank the page
                 html["card"] = html["glance"] = f'<div class="card">Live card: {error}</div>'

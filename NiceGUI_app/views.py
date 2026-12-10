@@ -76,7 +76,7 @@ def nse_card(data, error):
             + (f'<br><span style="color:#b45309">{escape(error)}</span>' if error else "") + '</div></div>')
 
 
-def glance(rows, ranges, view, speeds=None, live=True, stale="", moves=(), extra=""):
+def glance(rows, ranges, view, speeds=None, live=True, stale="", moves=(), extra="", previous=()):
     """The Live card for a narrow (split-screen) window: every number of the full card (six tiles, one CALL | PUT table
     per monitored strike with premium / intrinsic / extrinsic / IV / future / today's MIN, MAX, median, status, how it is
     calculated, and the intrinsic range table of every strike), stacked so nothing is cut off or has to be zoomed."""
@@ -164,7 +164,7 @@ def glance(rows, ranges, view, speeds=None, live=True, stale="", moves=(), extra
                 f'<th style="{th}background:#fef2f2;color:{rd}">PUT {calc["pe_state"]}</th></tr></thead><tbody>{body}</tbody></table>'
                 f'<div style="font-size:10px;color:#64748b;margin:1px 0 0">{esc(calc["how"])}</div>')
 
-    range_table = range_strip(shown[0], day_ranges.get(float(r["strike"])), speeds or {}, view, live, stale, moves)
+    range_table = range_strip(shown[0], day_ranges.get(float(r["strike"])), speeds or {}, view, live, stale, moves, previous)
     return ('<div style="background:#fff;border:1px solid #dde5f0;border-radius:8px;padding:6px 8px">'
             f'<div style="display:flex;gap:6px 16px;flex-wrap:wrap">{tiles}</div>'
             + "".join(table(c) for c in shown)
@@ -204,34 +204,9 @@ def strike_moved(last, calc, ranges, clock):
             "ce": score_of(last["ce"], old.get("ce")), "pe": score_of(last["pe"], old.get("pe"))}
 
 
-def trail_html(moves):
-    """The last few strike changes, newest first: where each leg stood in the strike it left."""
-    if not moves:
-        return ""
-    lines = []
-    for index, move in enumerate(moves):
-        up = move["to"] > move["from"]
-        color = "#0f172a" if index == 0 else "#94a3b8"
-        pos = lambda v: "–" if v is None else f"{v:.0f}"
-        lines.append(f'<div style="color:{color};white-space:nowrap">{"▲" if up else "▼"} {move["time"]} · '
-                     f'<b>{move["from"]:,.0f} → {move["to"]:,.0f}</b> · left {move["from"]:,.0f} at '
-                     f'<b>CE {pos(move["ce"])}</b> · <b>PE {pos(move["pe"])}</b></div>')
-    return ('<div style="font-size:11px;margin:4px 0 0;padding-top:4px;border-top:1px solid #eef2f7">'
-            '<span style="color:#64748b">Strike moves · grey ring = where it stood in the old strike</span>'
-            + "".join(lines) + "</div>")
-
-
-def range_strip(calc, entry, speeds, view, live=True, stale="", moves=()):
-    """Where the CE / PE intrinsic value is inside today's range at the current strike, as a bar and one line.
-    Score 0 = today's low, 50 = the median (middle of low and high), 100 = today's high. The live value counts as part of the range."""
-    from html import escape as esc
-    basis = f"the last recorded day ({stale})" if stale else "today"
-    basis_note = f" · range of {stale}" if stale else ""
-    if not live:
-        return ('<div style="font-size:12px;color:#64748b;margin:8px 0">Intrinsic position (score, points to median, speed) '
-                'is shown during market hours, 09:15 – 15:30.</div>')
-    out = [f'<div style="font-size:11px;font-weight:700;color:#14213d;margin:8px 0 2px">Intrinsic position today · strike '
-           f'{calc["strike"]:,.0f}<span style="font-weight:400;color:#64748b">{basis_note}</span></div>']
+def _legs_html(calc, entry, view, ring=None):
+    """The CE and PE bar of one strike. ring = {"ce": score, "pe": score}: where each leg stood when the ATM left this strike."""
+    out = []
     for leg, name, color in (("ce", "CE", view.GREEN), ("pe", "PE", view.RED)):
         now = calc[f"{leg}_intrinsic"]
         point = (entry or {}).get(leg)
@@ -240,8 +215,8 @@ def range_strip(calc, entry, speeds, view, live=True, stale="", moves=()):
         if not now:
             out.append(row + '<div style="font-size:13px;color:#64748b">no intrinsic now (out of the money)</div></div>')
             continue
-        low = min([point["min"][0]] if point else [now] + [now])
-        high = max([point["max"][0]] if point else [now] + [now])
+        low = min([point["min"][0]] if point else [now])
+        high = max([point["max"][0]] if point else [now])
         low, high = min(low, now), max(high, now)
         width = high - low
         if width < MIN_RANGE_POINTS:
@@ -254,30 +229,14 @@ def range_strip(calc, entry, speeds, view, live=True, stale="", moves=()):
             left = (median - now) / (median - low) * 100 if median > low else 0     # still to go to the median
         else:
             left = (high - now) / (high - median) * 100 if high > median else 0     # still to go to today's high
-        rings, labels, link = "", "", ""
-        for index, move in enumerate(moves):      # newest first: where it stood when each earlier strike was left
-            at = move.get(leg)
-            if at is None:
-                continue
-            strong = index == 0
-            tone = "#334155" if strong else "#94a3b8"
-            rings += (f'<div style="position:absolute;top:-2px;left:{at:.1f}%;width:18px;height:18px;margin-left:-9px;box-sizing:border-box;'
-                      f'border-radius:50%;border:2px solid {tone};background:rgba(255,255,255,.6)"></div>')
-            arrow = "▲" if move["to"] > move["from"] else "▼"
-            labels += (f'<div style="position:absolute;top:0;left:{at:.1f}%;transform:translateX(-50%);white-space:nowrap;font-size:10px;'
-                       f'color:{tone};font-weight:{700 if strong else 400}">{move["from"]:,.0f}{arrow}</div>')
-            if strong and abs(score - at) > 3:    # the jump: from where it left to where the new strike stands now
-                right = score > at
-                left, width = (at, score - at) if right else (score, at - score)
-                link = (f'<div style="position:absolute;top:6px;left:{left:.1f}%;width:{width:.1f}%;border-top:2px dashed #475569"></div>'
-                        f'<div style="position:absolute;top:-1px;left:calc({score:.1f}% {"- 26px" if right else "+ 12px"});font-size:14px;'
-                        f'line-height:14px;color:#475569">{"▸" if right else "◂"}</div>')
-        label_row = f'<div style="position:relative;height:13px;margin-top:1px">{labels}</div>' if labels else ""
+        at = (ring or {}).get(leg)
+        ring_html = (f'<div style="position:absolute;top:-2px;left:{at:.1f}%;width:18px;height:18px;margin-left:-9px;box-sizing:border-box;'
+                     f'border-radius:50%;border:2px solid #334155;background:rgba(255,255,255,.6)"></div>') if at is not None else ""
         out.append(row +
                    '<div style="padding-top:26px"><div style="position:relative;height:14px;border-radius:7px;'
                    'background:linear-gradient(90deg,#fecaca 0 50%,#bbf7d0 50% 100%)">'
                    '<div style="position:absolute;left:50%;top:-3px;bottom:-3px;width:2px;background:#64748b"></div>'
-                   + link + rings +
+                   + ring_html +
                    f'<div style="position:absolute;top:-30px;left:{score:.1f}%;min-width:40px;height:22px;padding:0 5px;box-sizing:border-box;'
                    f'transform:translateX(-50%);border-radius:11px;background:#fff;border:2px solid {dot};color:{dot};font-size:12px;'
                    f'font-weight:700;display:flex;align-items:center;justify-content:center;box-shadow:0 1px 3px rgba(0,0,0,.25)">{left:.0f}%</div>'
@@ -285,7 +244,29 @@ def range_strip(calc, entry, speeds, view, live=True, stale="", moves=()):
                    f'background:{dot};color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;'
                    f'box-shadow:0 1px 3px rgba(0,0,0,.3)">{score:.0f}</div></div>'
                    f'<div style="display:flex;justify-content:space-between;font-size:10px;color:#64748b;margin-top:2px">'
-                   f'<span>low {low:,.2f}</span><span>median {median:,.2f}</span><span>high {high:,.2f}</span></div>{label_row}</div></div>')
+                   f'<span>low {low:,.2f}</span><span>median {median:,.2f}</span><span>high {high:,.2f}</span></div></div></div>')
+    return "".join(out)
+
+
+def range_strip(calc, entry, speeds, view, live=True, stale="", moves=(), previous=()):
+    """Where the CE / PE intrinsic value is inside today's range at the current strike, as a bar with a % bubble.
+    Score 0 = today's low, 50 = the median (middle of low and high), 100 = today's high. The live value counts as part of the range.
+    previous = [(move, calc, entry), ...] newest first: the strikes the ATM left, each kept as its own live bar below, with a ring
+    where it stood when it was left, so you can watch whether the strike is going up or down."""
+    basis_note = f" · range of {stale}" if stale else ""
+    if not live:
+        return ('<div style="font-size:12px;color:#64748b;margin:8px 0">Intrinsic position (score, points to median, speed) '
+                'is shown during market hours, 09:15 – 15:30.</div>')
+    out = [f'<div style="font-size:11px;font-weight:700;color:#14213d;margin:8px 0 2px">Intrinsic position today · strike '
+           f'{calc["strike"]:,.0f} · now<span style="font-weight:400;color:#64748b">{basis_note}</span></div>',
+           _legs_html(calc, entry, view)]
+    for move, old_calc, old_entry in previous:
+        went_up = move["to"] > move["from"]
+        arrow = "▲ up" if went_up else "▼ down"
+        out.append(f'<div style="font-size:11px;font-weight:700;color:#334155;margin:10px 0 2px;padding:3px 6px;background:#f1f5f9;'
+                   f'border-radius:4px">Previous strike {move["from"]:,.0f} <span style="font-weight:400;color:#64748b">· '
+                   f'ATM went {arrow} to {move["to"]:,.0f} at {move["time"]} · ring = where it stood when left</span></div>')
+        out.append(_legs_html(old_calc, old_entry, view, ring=move))
     return "".join(out)
 
 
