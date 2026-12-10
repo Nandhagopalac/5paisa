@@ -254,14 +254,30 @@ def range_strip(calc, entry, speeds, view, live=True, stale="", moves=()):
             left = (median - now) / (median - low) * 100 if median > low else 0     # still to go to the median
         else:
             left = (high - now) / (high - median) * 100 if high > median else 0     # still to go to today's high
-        previous = moves[0][leg] if moves and moves[0].get(leg) is not None else None
-        ghost = (f'<div style="position:absolute;top:-3px;left:{previous:.1f}%;width:16px;height:16px;margin-left:-8px;'
-                 f'box-sizing:border-box;border-radius:50%;border:2px solid #475569;background:rgba(255,255,255,.55)"></div>') if previous is not None else ""
+        rings, labels, link = "", "", ""
+        for index, move in enumerate(moves):      # newest first: where it stood when each earlier strike was left
+            at = move.get(leg)
+            if at is None:
+                continue
+            strong = index == 0
+            tone = "#334155" if strong else "#94a3b8"
+            rings += (f'<div style="position:absolute;top:-2px;left:{at:.1f}%;width:18px;height:18px;margin-left:-9px;box-sizing:border-box;'
+                      f'border-radius:50%;border:2px solid {tone};background:rgba(255,255,255,.6)"></div>')
+            arrow = "▲" if move["to"] > move["from"] else "▼"
+            labels += (f'<div style="position:absolute;top:0;left:{at:.1f}%;transform:translateX(-50%);white-space:nowrap;font-size:10px;'
+                       f'color:{tone};font-weight:{700 if strong else 400}">{move["from"]:,.0f}{arrow}</div>')
+            if strong and abs(score - at) > 3:    # the jump: from where it left to where the new strike stands now
+                right = score > at
+                left, width = (at, score - at) if right else (score, at - score)
+                link = (f'<div style="position:absolute;top:6px;left:{left:.1f}%;width:{width:.1f}%;border-top:2px dashed #475569"></div>'
+                        f'<div style="position:absolute;top:-1px;left:calc({score:.1f}% {"- 26px" if right else "+ 12px"});font-size:14px;'
+                        f'line-height:14px;color:#475569">{"▸" if right else "◂"}</div>')
+        label_row = f'<div style="position:relative;height:13px;margin-top:1px">{labels}</div>' if labels else ""
         out.append(row +
                    '<div style="padding-top:26px"><div style="position:relative;height:14px;border-radius:7px;'
                    'background:linear-gradient(90deg,#fecaca 0 50%,#bbf7d0 50% 100%)">'
                    '<div style="position:absolute;left:50%;top:-3px;bottom:-3px;width:2px;background:#64748b"></div>'
-                   + ghost +
+                   + link + rings +
                    f'<div style="position:absolute;top:-30px;left:{score:.1f}%;min-width:40px;height:22px;padding:0 5px;box-sizing:border-box;'
                    f'transform:translateX(-50%);border-radius:11px;background:#fff;border:2px solid {dot};color:{dot};font-size:12px;'
                    f'font-weight:700;display:flex;align-items:center;justify-content:center;box-shadow:0 1px 3px rgba(0,0,0,.25)">{left:.0f}%</div>'
@@ -269,52 +285,8 @@ def range_strip(calc, entry, speeds, view, live=True, stale="", moves=()):
                    f'background:{dot};color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;'
                    f'box-shadow:0 1px 3px rgba(0,0,0,.3)">{score:.0f}</div></div>'
                    f'<div style="display:flex;justify-content:space-between;font-size:10px;color:#64748b;margin-top:2px">'
-                   f'<span>low {low:,.2f}</span><span>median {median:,.2f}</span><span>high {high:,.2f}</span></div></div></div>')
-    out.append(trail_html(list(moves)))
+                   f'<span>low {low:,.2f}</span><span>median {median:,.2f}</span><span>high {high:,.2f}</span></div>{label_row}</div></div>')
     return "".join(out)
-
-
-def strike_map(calcs, ranges, atm, limit=9):
-    """Every strike seen today next to the others: where CE and PE stand in each strike's OWN range (0 low · 50 median · 100 high).
-    calcs = the live calculation rows of the strikes around ATM; ranges = today's low / high per strike."""
-    rows = []
-    for calc in sorted(calcs, key=lambda c: -c["strike"]):
-        entry = ranges.get(float(calc["strike"])) or {}
-        if not entry and calc["strike"] != atm:
-            continue                 # never ATM today: it has no range of its own
-        rows.append((calc, entry))
-    if len(rows) > limit:            # keep the strikes nearest to ATM
-        rows = sorted(sorted(rows, key=lambda r: abs(r[0]["strike"] - atm))[:limit], key=lambda r: -r[0]["strike"])
-
-    def cell(now, point, color):
-        value = score_of(now, point)
-        if value is None:
-            return '<td style="padding:2px 8px;color:#94a3b8;text-align:center">–</td>'
-        dot = "#dc2626" if value < 35 else "#d97706" if value < 65 else "#16a34a"
-        return ('<td style="padding:2px 8px"><div style="display:flex;align-items:center;gap:6px">'
-                '<div style="position:relative;width:110px;height:10px;border-radius:5px;flex:none;'
-                'background:linear-gradient(90deg,#fecaca 0 50%,#bbf7d0 50% 100%)">'
-                '<div style="position:absolute;left:50%;top:-2px;bottom:-2px;width:1px;background:#64748b"></div>'
-                f'<div style="position:absolute;top:-2px;left:{value:.1f}%;width:14px;height:14px;margin-left:-7px;border-radius:50%;'
-                f'background:{dot};box-shadow:0 1px 2px rgba(0,0,0,.35)"></div></div>'
-                f'<b style="color:{dot};font-size:12px;min-width:22px">{value:.0f}</b></div></td>')
-
-    body = []
-    for calc, entry in rows:
-        here = calc["strike"] == atm
-        background = "#fef3c7" if here else "#fff"
-        body.append(f'<tr style="background:{background}"><td style="padding:2px 8px;font-weight:700;font-size:12px;text-align:right">'
-                    f'{calc["strike"]:,.0f}{" ◀ now" if here else ""}</td>'
-                    + cell(calc["ce_intrinsic"], entry.get("ce"), "#16a34a") + cell(calc["pe_intrinsic"], entry.get("pe"), "#dc2626")
-                    + "</tr>")
-    if not body:
-        return ""
-    th = "padding:2px 8px;font-size:10px;color:#64748b;text-align:left;font-weight:600"
-    return ('<div style="font-size:11px;font-weight:700;color:#14213d;margin:8px 0 2px">Strike map · every strike seen today, each against its own range '
-            '<span style="font-weight:400;color:#64748b">(0 low · 50 median · 100 high)</span></div>'
-            '<div style="overflow-x:auto"><table style="border-collapse:collapse;border:1px solid #e3e8f0">'
-            f'<thead><tr><th style="{th};text-align:right">Strike</th><th style="{th}">CE</th><th style="{th}">PE</th></tr></thead>'
-            f'<tbody>{"".join(body)}</tbody></table></div>')
 
 
 RANGE_START = '<div style="font-size:11px;font-weight:700;color:#14213d;margin:8px 0 3px">Intrinsic range today'

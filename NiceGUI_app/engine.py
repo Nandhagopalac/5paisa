@@ -344,17 +344,6 @@ class Engine:
             self._ranges = {"path": path, "keeper": intrinsic_ranges.DayRanges(path)}
         return self._ranges["keeper"].update()
 
-    def _strike_map(self, ranges, view, row):
-        """views.strike_map for the strikes of the synthetic panel (live prices) against today's ranges."""
-        data = self._panel.get("data")
-        if not data:
-            return ""
-        chain = [r for r in data["chain"] if r["ce"]["ltp"] and r["pe"]["ltp"]]
-        expiry = data["expiry"].isoformat() if hasattr(data["expiry"], "isoformat") else data["expiry"]
-        calcs = view._calc_rows([{"time": "", "strike": r["strike"], "ce": r["ce"]["ltp"], "pe": r["pe"]["ltp"], "spot": data["spot"]}
-                                 for r in chain], expiry=expiry)
-        return views.strike_map(calcs, ranges, float(row["strike"]))
-
     STRIKE_STABLE_SECONDS = 10.0    # a new ATM strike counts as a move only after it has held this long (no flicker at a boundary)
 
     def _track_strike(self, calc, ranges, now, day):
@@ -471,10 +460,9 @@ class Engine:
                 calc = view._calc_rows([{"time": "ATM", "strike": rows[0]["strike"], "ce": rows[0]["ce"], "pe": rows[0]["pe"],
                                          "spot": rows[0]["spot"]}], expiry=rows[0]["expiry"])[0]
                 moves = self._track_strike(calc, ranges, now, now.date().isoformat())
-                smap = self._strike_map(ranges, view, rows[0])
-                html["glance"] = views.glance(rows, ranges, view, speeds, stale=stale, moves=moves, extra=smap)
+                html["glance"] = views.glance(rows, ranges, view, speeds, stale=stale, moves=moves)
                 strip = views.range_strip(calc, ranges.get(float(rows[0]["strike"])), speeds, view, stale=stale, moves=moves)
-                html["card"] = views.with_strip(self._card_function(rows), strip + smap)
+                html["card"] = views.with_strip(self._card_function(rows), strip)
             except Exception as error:   # a missing field in one cycle must not blank the page
                 html["card"] = html["glance"] = f'<div class="card">Live card: {error}</div>'
         if self._cum_state is None or self._cum_second != now.strftime("%H:%M:%S"):
