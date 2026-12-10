@@ -72,3 +72,29 @@ class DecisionTests(unittest.TestCase):
             d = engine._decision(datetime(2026, 12, 9, 10, 0, tzinfo=eng.sf.INDIA_TIME), stocks, {})
         self.assertIsNone(d["side"])
         self.assertFalse(d["ready"])
+
+
+class CloseFeedTests(unittest.TestCase):
+    def test_stop_unsubscribes_and_closes_the_websocket(self):
+        sent, closed = [], []
+
+        class Ws:
+            def send(self, text):
+                sent.append(text)
+
+            def close(self):
+                closed.append(1)
+
+        class Client:
+            ws = Ws()
+
+            def Request_Feed(self, method, operation, items):
+                return {"Operation": operation, "MarketFeedData": items}
+
+        engine = eng.Engine(feed="websocket", record=False)
+        engine.client = Client()
+        engine.stocks = [(1, "A"), (2, "B")]
+        engine.stop()
+        self.assertEqual(closed, [1])
+        self.assertIn('"u"', sent[0])
+        self.assertIn('"ScripCode": 1', sent[0])

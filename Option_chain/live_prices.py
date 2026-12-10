@@ -93,6 +93,12 @@ def subscribe(client, items):
     return len(new)
 
 
+def subscribed_items():
+    """Everything subscribed late on the open connection, as feed requests (to unsubscribe it when the program stops)."""
+    with _lock:
+        return [{"Exch": "N", "ExchType": kind, "ScripCode": code} for kind, code in _subscribed]
+
+
 def is_future(token):
     try:
         return int(token) in _futures

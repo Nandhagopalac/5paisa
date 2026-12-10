@@ -9,6 +9,7 @@ feed = "rest":      the WebSocket is not started; everything comes from REST (fo
 feed = "demo":      made-up prices, to look at the screen outside market hours.
 """
 import collections
+import json
 import configparser
 import queue
 import threading
@@ -149,6 +150,27 @@ class Engine:
 
     def stop(self):
         self._stop.set()
+        self.close_feed()
+
+    def close_feed(self):
+        """Unsubscribe everything and close the WebSocket properly. A process that just disappears (a restart after a pull,
+        Ctrl+C) can leave its subscriptions counted by 5paisa for a while, and the next start then gets 'Scrip Limit Exceeded'."""
+        client = self.client
+        ws = getattr(client, "ws", None)
+        if ws is None:
+            return
+        try:
+            items = ([{"Exch": "N", "ExchType": "C", "ScripCode": code} for code, _ in self.stocks]
+                     + live_prices.extra_items() + live_prices.subscribed_items())
+            if items:
+                ws.send(json.dumps(client.Request_Feed("mf", "u", items)))
+            time.sleep(0.3)
+        except Exception:   # closing must never raise
+            pass
+        try:
+            ws.close()
+        except Exception:
+            pass
 
     def snapshot(self):
         with self._lock:

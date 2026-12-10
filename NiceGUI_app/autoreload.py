@@ -112,6 +112,7 @@ async def hot_reload_loop(stop_engine, refresh_pages, interval=1.0):
                 stop_engine()
             finally:
                 print("Program files changed: restarting...", flush=True)
+                time.sleep(0.5)   # let the WebSocket close reach 5paisa
                 os._exit(RESTART_CODE)
         if kind == "ui":
             try:
