@@ -391,6 +391,12 @@ class Engine:
             data, error = self._nse["data"], self._nse["error"]
         html["nse"] = views.nse_card(data, error)
         day = now.date().isoformat()
+        stale = ""
+        if not ci.log_path(day).is_file():   # nothing recorded yet today: show the last recorded day so the strip is usable
+            from Option_chain import synthetic_future_signal_history as sh
+            earlier = [d for d in sh.available_days() if d < day]
+            if earlier:
+                day, stale = earlier[0], earlier[0]
         ranges = self._day_ranges(day)
         if rows:
             from Option_chain import synthetic_future_view as view
@@ -399,11 +405,10 @@ class Engine:
             self._ranges_now = ranges
             try:
                 speeds = self._speeds(rows[0], now)
-                live = ci.in_market_hours(now.replace(tzinfo=None))
-                html["glance"] = views.glance(rows, ranges, view, speeds, live)
+                html["glance"] = views.glance(rows, ranges, view, speeds, stale=stale)
                 calc = view._calc_rows([{"time": "ATM", "strike": rows[0]["strike"], "ce": rows[0]["ce"], "pe": rows[0]["pe"],
                                          "spot": rows[0]["spot"]}], expiry=rows[0]["expiry"])[0]
-                strip = views.range_strip(calc, ranges.get(float(rows[0]["strike"])), speeds, view, live)
+                strip = views.range_strip(calc, ranges.get(float(rows[0]["strike"])), speeds, view, stale=stale)
                 html["card"] = views.with_strip(self._card_function(rows), strip)
             except Exception as error:   # a missing field in one cycle must not blank the page
                 html["card"] = html["glance"] = f'<div class="card">Live card: {error}</div>'

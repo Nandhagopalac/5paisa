@@ -87,3 +87,12 @@ class RangeStripClosedTests(unittest.TestCase):
         out = views.range_strip({"strike": 25950.0, "ce_intrinsic": 26.0, "pe_intrinsic": 0.0}, None, {}, view, live=False)
         self.assertIn("market hours", out)
         self.assertNotIn("low ", out)
+
+
+class RangeStripStaleTests(unittest.TestCase):
+    def test_names_the_day_when_ranges_are_from_an_earlier_day(self):
+        from Option_chain import synthetic_future_view as view
+        entry = {"ce": {"min": (10.0, "a"), "max": (90.0, "b")}}
+        out = views.range_strip({"strike": 25950.0, "ce_intrinsic": 30.0, "pe_intrinsic": 0.0}, entry, {}, view, stale="2026-12-09")
+        self.assertIn("2026-12-09", out)
+        self.assertIn("to median", out)
