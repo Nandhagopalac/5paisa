@@ -105,6 +105,7 @@ class Engine:
         self._last_strike = None      # {strike, ce, pe} of the previous cycle
         self._moves = collections.deque(maxlen=3)   # the last strike changes, newest last
         self._moves_day = None
+        self._candidate = None
         self._rest_stocks_at = 0.0
         self._events = queue.Queue()
         self._stop = threading.Event()
@@ -343,15 +344,38 @@ class Engine:
             self._ranges = {"path": path, "keeper": intrinsic_ranges.DayRanges(path)}
         return self._ranges["keeper"].update()
 
+    def _strike_map(self, ranges, view, row):
+        """views.strike_map for the strikes of the synthetic panel (live prices) against today's ranges."""
+        data = self._panel.get("data")
+        if not data:
+            return ""
+        chain = [r for r in data["chain"] if r["ce"]["ltp"] and r["pe"]["ltp"]]
+        expiry = data["expiry"].isoformat() if hasattr(data["expiry"], "isoformat") else data["expiry"]
+        calcs = view._calc_rows([{"time": "", "strike": r["strike"], "ce": r["ce"]["ltp"], "pe": r["pe"]["ltp"], "spot": data["spot"]}
+                                 for r in chain], expiry=expiry)
+        return views.strike_map(calcs, ranges, float(row["strike"]))
+
+    STRIKE_STABLE_SECONDS = 10.0    # a new ATM strike counts as a move only after it has held this long (no flicker at a boundary)
+
     def _track_strike(self, calc, ranges, now, day):
         """Remember each ATM strike change (and where each leg stood in the old strike's range). Returns the last 3, newest first."""
+        t = time.monotonic()
         if self._moves_day != day:
             self._moves.clear()
-            self._last_strike, self._moves_day = None, day
-        move = views.strike_moved(self._last_strike, calc, ranges, now.strftime("%H:%M:%S"))
-        if move:
-            self._moves.append(move)
-        self._last_strike = {"strike": calc["strike"], "ce": calc["ce_intrinsic"], "pe": calc["pe_intrinsic"]}
+            self._last_strike, self._candidate, self._moves_day = None, None, day
+        last = self._last_strike
+        if last is None or float(last["strike"]) == float(calc["strike"]):
+            self._candidate = None
+            self._last_strike = {"strike": calc["strike"], "ce": calc["ce_intrinsic"], "pe": calc["pe_intrinsic"]}
+        else:
+            if self._candidate is None or self._candidate[0] != calc["strike"]:
+                self._candidate = (calc["strike"], t, now.strftime("%H:%M:%S"))
+            if t - self._candidate[1] >= self.STRIKE_STABLE_SECONDS:
+                move = views.strike_moved(last, calc, ranges, self._candidate[2])
+                if move:
+                    self._moves.append(move)
+                self._last_strike = {"strike": calc["strike"], "ce": calc["ce_intrinsic"], "pe": calc["pe_intrinsic"]}
+                self._candidate = None
         return list(self._moves)[::-1]
 
     def _speeds(self, row, now):
@@ -447,9 +471,10 @@ class Engine:
                 calc = view._calc_rows([{"time": "ATM", "strike": rows[0]["strike"], "ce": rows[0]["ce"], "pe": rows[0]["pe"],
                                          "spot": rows[0]["spot"]}], expiry=rows[0]["expiry"])[0]
                 moves = self._track_strike(calc, ranges, now, now.date().isoformat())
-                html["glance"] = views.glance(rows, ranges, view, speeds, stale=stale, moves=moves)
+                smap = self._strike_map(ranges, view, rows[0])
+                html["glance"] = views.glance(rows, ranges, view, speeds, stale=stale, moves=moves, extra=smap)
                 strip = views.range_strip(calc, ranges.get(float(rows[0]["strike"])), speeds, view, stale=stale, moves=moves)
-                html["card"] = views.with_strip(self._card_function(rows), strip)
+                html["card"] = views.with_strip(self._card_function(rows), strip + smap)
             except Exception as error:   # a missing field in one cycle must not blank the page
                 html["card"] = html["glance"] = f'<div class="card">Live card: {error}</div>'
         if self._cum_state is None or self._cum_second != now.strftime("%H:%M:%S"):

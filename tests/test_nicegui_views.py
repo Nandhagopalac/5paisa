@@ -123,3 +123,21 @@ class StrikeTrailTests(unittest.TestCase):
         self.assertIn("CE 75", html)
         self.assertIn("left:75.0%", html)           # the grey ring sits at the old position
         self.assertNotIn("Strike moves", views.range_strip(calc, entry, {}, self.view))
+
+
+class StrikeMapTests(unittest.TestCase):
+    def calc(self, strike, ce, pe=0.0):
+        return {"strike": float(strike), "ce_intrinsic": ce, "pe_intrinsic": pe}
+
+    def test_lists_only_strikes_with_a_range_plus_atm(self):
+        ranges = {25900.0: {"ce": {"min": (10.0, "a"), "max": (90.0, "b")}}, 25800.0: {"ce": {"min": (1.0, "a"), "max": (50.0, "b")}}}
+        calcs = [self.calc(25950, 30.0), self.calc(25900, 70.0), self.calc(25850, 40.0), self.calc(25800, 20.0)]
+        html = views.strike_map(calcs, ranges, 25950.0)
+        for strike in ("25,950", "25,900", "25,800"):
+            self.assertIn(strike, html)
+        self.assertNotIn("25,850", html)          # never ATM today: no range of its own
+        self.assertIn("◀ now", html)
+        self.assertIn(">75<", html)               # (70-10)/(90-10)
+
+    def test_empty_when_nothing_to_show(self):
+        self.assertEqual(views.strike_map([], {}, 25950.0), "")

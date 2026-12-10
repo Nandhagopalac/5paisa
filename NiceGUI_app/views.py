@@ -76,7 +76,7 @@ def nse_card(data, error):
             + (f'<br><span style="color:#b45309">{escape(error)}</span>' if error else "") + '</div></div>')
 
 
-def glance(rows, ranges, view, speeds=None, live=True, stale="", moves=()):
+def glance(rows, ranges, view, speeds=None, live=True, stale="", moves=(), extra=""):
     """The Live card for a narrow (split-screen) window: every number of the full card (six tiles, one CALL | PUT table
     per monitored strike with premium / intrinsic / extrinsic / IV / future / today's MIN, MAX, median, status, how it is
     calculated, and the intrinsic range table of every strike), stacked so nothing is cut off or has to be zoomed."""
@@ -168,7 +168,7 @@ def glance(rows, ranges, view, speeds=None, live=True, stale="", moves=()):
     return ('<div style="background:#fff;border:1px solid #dde5f0;border-radius:8px;padding:6px 8px">'
             f'<div style="display:flex;gap:6px 16px;flex-wrap:wrap">{tiles}</div>'
             + "".join(table(c) for c in shown)
-            + f'<div style="overflow-x:auto;max-width:100%">{range_table}</div>'
+            + f'<div style="overflow-x:auto;max-width:100%">{range_table}{extra}</div>'
             + '<div style="font-size:10px;color:#64748b;margin-top:6px">ATM always follows the spot. Intrinsic = CE − PE on the ITM '
               'leg (the leg with the higher premium); extrinsic = premium − intrinsic. '
               f'Expiry {esc(r["expiry"])} · saved every {view.SLOT_MINUTES} min between 09:15 and 15:30.</div></div>')
@@ -272,6 +272,49 @@ def range_strip(calc, entry, speeds, view, live=True, stale="", moves=()):
                    f'<span>low {low:,.2f}</span><span>median {median:,.2f}</span><span>high {high:,.2f}</span></div></div></div>')
     out.append(trail_html(list(moves)))
     return "".join(out)
+
+
+def strike_map(calcs, ranges, atm, limit=9):
+    """Every strike seen today next to the others: where CE and PE stand in each strike's OWN range (0 low · 50 median · 100 high).
+    calcs = the live calculation rows of the strikes around ATM; ranges = today's low / high per strike."""
+    rows = []
+    for calc in sorted(calcs, key=lambda c: -c["strike"]):
+        entry = ranges.get(float(calc["strike"])) or {}
+        if not entry and calc["strike"] != atm:
+            continue                 # never ATM today: it has no range of its own
+        rows.append((calc, entry))
+    if len(rows) > limit:            # keep the strikes nearest to ATM
+        rows = sorted(sorted(rows, key=lambda r: abs(r[0]["strike"] - atm))[:limit], key=lambda r: -r[0]["strike"])
+
+    def cell(now, point, color):
+        value = score_of(now, point)
+        if value is None:
+            return '<td style="padding:2px 8px;color:#94a3b8;text-align:center">–</td>'
+        dot = "#dc2626" if value < 35 else "#d97706" if value < 65 else "#16a34a"
+        return ('<td style="padding:2px 8px"><div style="display:flex;align-items:center;gap:6px">'
+                '<div style="position:relative;width:110px;height:10px;border-radius:5px;flex:none;'
+                'background:linear-gradient(90deg,#fecaca 0 50%,#bbf7d0 50% 100%)">'
+                '<div style="position:absolute;left:50%;top:-2px;bottom:-2px;width:1px;background:#64748b"></div>'
+                f'<div style="position:absolute;top:-2px;left:{value:.1f}%;width:14px;height:14px;margin-left:-7px;border-radius:50%;'
+                f'background:{dot};box-shadow:0 1px 2px rgba(0,0,0,.35)"></div></div>'
+                f'<b style="color:{dot};font-size:12px;min-width:22px">{value:.0f}</b></div></td>')
+
+    body = []
+    for calc, entry in rows:
+        here = calc["strike"] == atm
+        background = "#fef3c7" if here else "#fff"
+        body.append(f'<tr style="background:{background}"><td style="padding:2px 8px;font-weight:700;font-size:12px;text-align:right">'
+                    f'{calc["strike"]:,.0f}{" ◀ now" if here else ""}</td>'
+                    + cell(calc["ce_intrinsic"], entry.get("ce"), "#16a34a") + cell(calc["pe_intrinsic"], entry.get("pe"), "#dc2626")
+                    + "</tr>")
+    if not body:
+        return ""
+    th = "padding:2px 8px;font-size:10px;color:#64748b;text-align:left;font-weight:600"
+    return ('<div style="font-size:11px;font-weight:700;color:#14213d;margin:8px 0 2px">Strike map · every strike seen today, each against its own range '
+            '<span style="font-weight:400;color:#64748b">(0 low · 50 median · 100 high)</span></div>'
+            '<div style="overflow-x:auto"><table style="border-collapse:collapse;border:1px solid #e3e8f0">'
+            f'<thead><tr><th style="{th};text-align:right">Strike</th><th style="{th}">CE</th><th style="{th}">PE</th></tr></thead>'
+            f'<tbody>{"".join(body)}</tbody></table></div>')
 
 
 RANGE_START = '<div style="font-size:11px;font-weight:700;color:#14213d;margin:8px 0 3px">Intrinsic range today'
