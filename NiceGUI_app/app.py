@@ -14,7 +14,7 @@ import logging
 
 from nicegui import app, ui
 
-from NiceGUI_app import legacy, theme
+from NiceGUI_app import autoreload, legacy, theme
 from NiceGUI_app.engine import Engine
 from NiceGUI_app.history_tab import build_history
 from NiceGUI_app.live_tab import build_live
@@ -53,12 +53,16 @@ def main():
     parser.add_argument("--no-record", action="store_true", help="do not write the history files")
     parser.add_argument("--no-browser", action="store_true", help="do not open the browser automatically")
     parser.add_argument("--port", type=int, default=PORT)
+    parser.add_argument("--auto-restart", action="store_true",
+                        help="restart by itself when the program files change (use start_nicegui.cmd, which loops)")
     args = parser.parse_args()
     quiet_py5paisa.quiet()   # no 'Success' line for every request
     logging.getLogger("streamlit").setLevel(logging.ERROR)   # the 'No runtime found' notice is harmless
     engine = Engine(feed=args.feed, record=False if (args.no_record or args.feed == "demo") else None)
     app.on_startup(engine.start)
     app.on_shutdown(engine.stop)
+    if args.auto_restart:
+        app.on_startup(lambda: autoreload.start(engine.stop))
     ui.run(port=args.port, title="NIFTY · NiceGUI", reload=False, show=not args.no_browser)
 
 
