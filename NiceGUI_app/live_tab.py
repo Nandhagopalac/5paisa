@@ -78,12 +78,15 @@ def build_live(engine, active):
         if snap["version"] == state["version"]:
             return
         state["version"] = snap["version"]
+        if "expiry" not in snap:   # the first price cycle has not finished yet (start-up, or no connection yet)
+            state["info"] = f"Starting... waiting for the first prices{' · ' + snap['error'] if snap.get('error') else ''} · "
+            return
         try:
             expiry = datetime.fromisoformat(snap["expiry"]).strftime("%d-%b-%Y")
         except ValueError:
             expiry = snap["expiry"]
-        state["info"] = (f"Option expiry {expiry} · feed {snap['feed']} · ws {snap['ws']} · "
-                         f"{'recording' if snap['record'] else 'not recording'}"
+        state["info"] = (f"Option expiry {expiry} · feed {snap.get('feed', '-')} · ws {snap.get('ws', '-')} · "
+                         f"{'recording' if snap.get('record') else 'not recording'}"
                          f"{' · ' + snap['error'] if snap.get('error') else ''} · ")
         blocks = snap.get("html") or {}
         put("decision", decision, decision_html(snap.get("decision")))

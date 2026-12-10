@@ -76,7 +76,7 @@ def nse_card(data, error):
             + (f'<br><span style="color:#b45309">{escape(error)}</span>' if error else "") + '</div></div>')
 
 
-def glance(rows, ranges, view, speeds=None, live=True, stale=""):
+def glance(rows, ranges, view, speeds=None, live=True, stale="", moves=()):
     """The Live card for a narrow (split-screen) window: every number of the full card (six tiles, one CALL | PUT table
     per monitored strike with premium / intrinsic / extrinsic / IV / future / today's MIN, MAX, median, status, how it is
     calculated, and the intrinsic range table of every strike), stacked so nothing is cut off or has to be zoomed."""
@@ -164,7 +164,7 @@ def glance(rows, ranges, view, speeds=None, live=True, stale=""):
                 f'<th style="{th}background:#fef2f2;color:{rd}">PUT {calc["pe_state"]}</th></tr></thead><tbody>{body}</tbody></table>'
                 f'<div style="font-size:10px;color:#64748b;margin:1px 0 0">{esc(calc["how"])}</div>')
 
-    range_table = range_strip(shown[0], day_ranges.get(float(r["strike"])), speeds or {}, view, live, stale)
+    range_table = range_strip(shown[0], day_ranges.get(float(r["strike"])), speeds or {}, view, live, stale, moves)
     return ('<div style="background:#fff;border:1px solid #dde5f0;border-radius:8px;padding:6px 8px">'
             f'<div style="display:flex;gap:6px 16px;flex-wrap:wrap">{tiles}</div>'
             + "".join(table(c) for c in shown)
@@ -182,7 +182,46 @@ MIN_RANGE_POINTS = 5.0     # a day's range narrower than this says "range too sm
 SPEED_MIN_SECONDS = 20     # speed needs at least this much history
 
 
-def range_strip(calc, entry, speeds, view, live=True, stale=""):
+def score_of(now, point):
+    """0-100 position of an intrinsic value in a strike's range (0 low, 50 median, 100 high; the live value counts as part of
+    the range). None when there is no intrinsic value or the range is still too small."""
+    if not now:
+        return None
+    low = min([point["min"][0]] if point else [now])
+    high = max([point["max"][0]] if point else [now])
+    low, high = min(low, now), max(high, now)
+    width = high - low
+    return None if width < MIN_RANGE_POINTS else (now - low) / width * 100
+
+
+def strike_moved(last, calc, ranges, clock):
+    """The record of an ATM strike change, or None. last = {"strike", "ce", "pe"} of the previous cycle (None at start-up).
+    The record keeps where each leg stood in the OLD strike's own range when the strike changed."""
+    if not last or float(last["strike"]) == float(calc["strike"]):
+        return None
+    old = ranges.get(float(last["strike"])) or {}
+    return {"time": clock, "from": float(last["strike"]), "to": float(calc["strike"]),
+            "ce": score_of(last["ce"], old.get("ce")), "pe": score_of(last["pe"], old.get("pe"))}
+
+
+def trail_html(moves):
+    """The last few strike changes, newest first: where each leg stood in the strike it left."""
+    if not moves:
+        return ""
+    lines = []
+    for index, move in enumerate(moves):
+        up = move["to"] > move["from"]
+        color = "#0f172a" if index == 0 else "#94a3b8"
+        pos = lambda v: "–" if v is None else f"{v:.0f}"
+        lines.append(f'<div style="color:{color};white-space:nowrap">{"▲" if up else "▼"} {move["time"]} · '
+                     f'<b>{move["from"]:,.0f} → {move["to"]:,.0f}</b> · left {move["from"]:,.0f} at '
+                     f'<b>CE {pos(move["ce"])}</b> · <b>PE {pos(move["pe"])}</b></div>')
+    return ('<div style="font-size:11px;margin:4px 0 0;padding-top:4px;border-top:1px solid #eef2f7">'
+            '<span style="color:#64748b">Strike moves · grey ring = where it stood in the old strike</span>'
+            + "".join(lines) + "</div>")
+
+
+def range_strip(calc, entry, speeds, view, live=True, stale="", moves=()):
     """Where the CE / PE intrinsic value is inside today's range at the current strike, as a bar and one line.
     Score 0 = today's low, 50 = the median (middle of low and high), 100 = today's high. The live value counts as part of the range."""
     from html import escape as esc
@@ -215,10 +254,14 @@ def range_strip(calc, entry, speeds, view, live=True, stale=""):
             left = (median - now) / (median - low) * 100 if median > low else 0     # still to go to the median
         else:
             left = (high - now) / (high - median) * 100 if high > median else 0     # still to go to today's high
+        previous = moves[0][leg] if moves and moves[0].get(leg) is not None else None
+        ghost = (f'<div style="position:absolute;top:-3px;left:{previous:.1f}%;width:16px;height:16px;margin-left:-8px;'
+                 f'box-sizing:border-box;border-radius:50%;border:2px solid #475569;background:rgba(255,255,255,.55)"></div>') if previous is not None else ""
         out.append(row +
                    '<div style="padding-top:26px"><div style="position:relative;height:14px;border-radius:7px;'
                    'background:linear-gradient(90deg,#fecaca 0 50%,#bbf7d0 50% 100%)">'
                    '<div style="position:absolute;left:50%;top:-3px;bottom:-3px;width:2px;background:#64748b"></div>'
+                   + ghost +
                    f'<div style="position:absolute;top:-30px;left:{score:.1f}%;min-width:40px;height:22px;padding:0 5px;box-sizing:border-box;'
                    f'transform:translateX(-50%);border-radius:11px;background:#fff;border:2px solid {dot};color:{dot};font-size:12px;'
                    f'font-weight:700;display:flex;align-items:center;justify-content:center;box-shadow:0 1px 3px rgba(0,0,0,.25)">{left:.0f}%</div>'
@@ -227,6 +270,7 @@ def range_strip(calc, entry, speeds, view, live=True, stale=""):
                    f'box-shadow:0 1px 3px rgba(0,0,0,.3)">{score:.0f}</div></div>'
                    f'<div style="display:flex;justify-content:space-between;font-size:10px;color:#64748b;margin-top:2px">'
                    f'<span>low {low:,.2f}</span><span>median {median:,.2f}</span><span>high {high:,.2f}</span></div></div></div>')
+    out.append(trail_html(list(moves)))
     return "".join(out)
 
 

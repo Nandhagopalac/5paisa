@@ -94,3 +94,32 @@ class RangeStripStaleTests(unittest.TestCase):
         out = views.range_strip({"strike": 25950.0, "ce_intrinsic": 30.0, "pe_intrinsic": 0.0}, entry, {}, view, stale="2026-12-09")
         self.assertIn("2026-12-09", out)
         self.assertIn("%<", out)
+
+
+class StrikeTrailTests(unittest.TestCase):
+    def setUp(self):
+        from Option_chain import synthetic_future_view as view
+        self.view = view
+        self.ranges = {25900.0: {"ce": {"min": (10.0, "a"), "max": (90.0, "b")}, "pe": None}}
+
+    def test_no_move_without_a_change(self):
+        last = {"strike": 25900, "ce": 70.0, "pe": 0.0}
+        self.assertIsNone(views.strike_moved(last, {"strike": 25900}, self.ranges, "11:00:00"))
+        self.assertIsNone(views.strike_moved(None, {"strike": 25900}, self.ranges, "11:00:00"))
+
+    def test_move_keeps_where_the_old_strike_stood(self):
+        last = {"strike": 25900, "ce": 70.0, "pe": 0.0}
+        move = views.strike_moved(last, {"strike": 25950}, self.ranges, "11:12:03")
+        self.assertEqual((move["from"], move["to"]), (25900.0, 25950.0))
+        self.assertAlmostEqual(move["ce"], 75.0)    # (70-10)/(90-10)
+        self.assertIsNone(move["pe"])
+
+    def test_trail_and_ghost_are_drawn(self):
+        move = {"time": "11:12:03", "from": 25900.0, "to": 25950.0, "ce": 75.0, "pe": None}
+        calc = {"strike": 25950.0, "ce_intrinsic": 30.0, "pe_intrinsic": 0.0}
+        entry = {"ce": {"min": (10.0, "a"), "max": (90.0, "b")}}
+        html = views.range_strip(calc, entry, {}, self.view, moves=[move])
+        self.assertIn("25,900 → 25,950", html)
+        self.assertIn("CE 75", html)
+        self.assertIn("left:75.0%", html)           # the grey ring sits at the old position
+        self.assertNotIn("Strike moves", views.range_strip(calc, entry, {}, self.view))
