@@ -102,8 +102,8 @@ class Engine:
         self._seen = {}
         self._rest_stocks = {}
         self._intrinsic_history = collections.deque()
-        self._last_strike = None      # {strike, ce, pe} of the previous cycle
-        self._moves = collections.deque(maxlen=3)   # the last strike changes, newest last
+        self._stint = None            # the strike we are on: entry values and the last values seen
+        self._stints = collections.deque(maxlen=30)   # finished strikes of the day, newest first
         self._moves_day = None
         self._candidate = None
         self._rest_stocks_at = 0.0
@@ -344,49 +344,36 @@ class Engine:
             self._ranges = {"path": path, "keeper": intrinsic_ranges.DayRanges(path)}
         return self._ranges["keeper"].update()
 
-    def _previous_strikes(self, moves, ranges, view, how_many=2):
-        """[(move, live calc, today's range)] of the strikes the ATM left, newest first, from the synthetic panel's live prices."""
-        data = self._panel.get("data")
-        if not data or not moves:
-            return []
-        chain = {float(r["strike"]): r for r in data["chain"] if r["ce"]["ltp"] and r["pe"]["ltp"]}
-        expiry = data["expiry"].isoformat() if hasattr(data["expiry"], "isoformat") else data["expiry"]
-        out, seen = [], set()
-        for move in moves:
-            strike = float(move["from"])
-            if strike in seen or strike not in chain:
-                continue
-            seen.add(strike)
-            r = chain[strike]
-            calc = view._calc_rows([{"time": "", "strike": strike, "ce": r["ce"]["ltp"], "pe": r["pe"]["ltp"], "spot": data["spot"]}],
-                                   expiry=expiry)[0]
-            out.append((move, calc, ranges.get(strike)))
-            if len(out) == how_many:
-                break
-        return out
-
     STRIKE_STABLE_SECONDS = 10.0    # a new ATM strike counts as a move only after it has held this long (no flicker at a boundary)
 
-    def _track_strike(self, calc, ranges, now, day):
-        """Remember each ATM strike change (and where each leg stood in the old strike's range). Returns the last 3, newest first."""
-        t = time.monotonic()
+    def _track_strike(self, calc, now, day):
+        """Keep the strike history of the day: the strike we are on (with its entry values) and every finished one.
+        Returns {"current": {...}, "stints": [newest first]}."""
+        t, clock = time.monotonic(), now.strftime("%H:%M:%S")
         if self._moves_day != day:
-            self._moves.clear()
-            self._last_strike, self._candidate, self._moves_day = None, None, day
-        last = self._last_strike
-        if last is None or float(last["strike"]) == float(calc["strike"]):
+            self._stints.clear()
+            self._stint, self._candidate, self._moves_day = None, None, day
+        values = {"ce": calc["ce_intrinsic"], "pe": calc["pe_intrinsic"]}
+        if self._stint is None:
+            self._stint = {"strike": float(calc["strike"]), "t_in": clock, "ce_in": values["ce"], "pe_in": values["pe"],
+                           "ce_out": values["ce"], "pe_out": values["pe"]}
             self._candidate = None
-            self._last_strike = {"strike": calc["strike"], "ce": calc["ce_intrinsic"], "pe": calc["pe_intrinsic"]}
+        elif float(calc["strike"]) == self._stint["strike"]:
+            self._candidate = None
+            self._stint["ce_out"], self._stint["pe_out"] = values["ce"], values["pe"]   # the last values seen in this strike
         else:
-            if self._candidate is None or self._candidate[0] != calc["strike"]:
-                self._candidate = (calc["strike"], t, now.strftime("%H:%M:%S"))
-            if t - self._candidate[1] >= self.STRIKE_STABLE_SECONDS:
-                move = views.strike_moved(last, calc, ranges, self._candidate[2])
-                if move:
-                    self._moves.append(move)
-                self._last_strike = {"strike": calc["strike"], "ce": calc["ce_intrinsic"], "pe": calc["pe_intrinsic"]}
+            if self._candidate is None or self._candidate["strike"] != float(calc["strike"]):
+                self._candidate = {"strike": float(calc["strike"]), "since": t, "t_in": clock, "ce_in": values["ce"], "pe_in": values["pe"]}
+            if t - self._candidate["since"] >= self.STRIKE_STABLE_SECONDS:
+                done = dict(self._stint, t_out=self._candidate["t_in"], to=self._candidate["strike"])
+                self._stints.appendleft(done)
+                self._stint = {"strike": self._candidate["strike"], "t_in": self._candidate["t_in"],
+                               "ce_in": self._candidate["ce_in"], "pe_in": self._candidate["pe_in"],
+                               "ce_out": values["ce"], "pe_out": values["pe"]}
                 self._candidate = None
-        return list(self._moves)[::-1]
+        return {"current": {"strike": self._stint["strike"], "t_in": self._stint["t_in"],
+                            "ce_in": self._stint["ce_in"], "pe_in": self._stint["pe_in"]},
+                "stints": list(self._stints)}
 
     def _speeds(self, row, now):
         """CE / PE intrinsic change per minute over about the last 60 s at the current strike (None until 20 s of data)."""
@@ -480,10 +467,9 @@ class Engine:
                 speeds = self._speeds(rows[0], now)
                 calc = view._calc_rows([{"time": "ATM", "strike": rows[0]["strike"], "ce": rows[0]["ce"], "pe": rows[0]["pe"],
                                          "spot": rows[0]["spot"]}], expiry=rows[0]["expiry"])[0]
-                moves = self._track_strike(calc, ranges, now, now.date().isoformat())
-                previous = self._previous_strikes(moves, ranges, view)
-                html["glance"] = views.glance(rows, ranges, view, speeds, stale=stale, moves=moves, previous=previous)
-                strip = views.range_strip(calc, ranges.get(float(rows[0]["strike"])), speeds, view, stale=stale, moves=moves, previous=previous)
+                history = self._track_strike(calc, now, now.date().isoformat())
+                html["glance"] = views.glance(rows, ranges, view, speeds, stale=stale, history=history)
+                strip = views.range_strip(calc, ranges.get(float(rows[0]["strike"])), speeds, view, stale=stale, history=history, ranges=ranges)
                 html["card"] = views.with_strip(self._card_function(rows), strip)
             except Exception as error:   # a missing field in one cycle must not blank the page
                 html["card"] = html["glance"] = f'<div class="card">Live card: {error}</div>'

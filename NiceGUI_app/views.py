@@ -76,7 +76,7 @@ def nse_card(data, error):
             + (f'<br><span style="color:#b45309">{escape(error)}</span>' if error else "") + '</div></div>')
 
 
-def glance(rows, ranges, view, speeds=None, live=True, stale="", moves=(), extra="", previous=()):
+def glance(rows, ranges, view, speeds=None, live=True, stale="", history=None):
     """The Live card for a narrow (split-screen) window: every number of the full card (six tiles, one CALL | PUT table
     per monitored strike with premium / intrinsic / extrinsic / IV / future / today's MIN, MAX, median, status, how it is
     calculated, and the intrinsic range table of every strike), stacked so nothing is cut off or has to be zoomed."""
@@ -164,11 +164,11 @@ def glance(rows, ranges, view, speeds=None, live=True, stale="", moves=(), extra
                 f'<th style="{th}background:#fef2f2;color:{rd}">PUT {calc["pe_state"]}</th></tr></thead><tbody>{body}</tbody></table>'
                 f'<div style="font-size:10px;color:#64748b;margin:1px 0 0">{esc(calc["how"])}</div>')
 
-    range_table = range_strip(shown[0], day_ranges.get(float(r["strike"])), speeds or {}, view, live, stale, moves, previous)
+    range_table = range_strip(shown[0], day_ranges.get(float(r["strike"])), speeds or {}, view, live, stale, history, ranges)
     return ('<div style="background:#fff;border:1px solid #dde5f0;border-radius:8px;padding:6px 8px">'
             f'<div style="display:flex;gap:6px 16px;flex-wrap:wrap">{tiles}</div>'
             + "".join(table(c) for c in shown)
-            + f'<div style="overflow-x:auto;max-width:100%">{range_table}{extra}</div>'
+            + f'<div style="overflow-x:auto;max-width:100%">{range_table}</div>'
             + '<div style="font-size:10px;color:#64748b;margin-top:6px">ATM always follows the spot. Intrinsic = CE − PE on the ITM '
               'leg (the leg with the higher premium); extrinsic = premium − intrinsic. '
               f'Expiry {esc(r["expiry"])} · saved every {view.SLOT_MINUTES} min between 09:15 and 15:30.</div></div>')
@@ -194,17 +194,68 @@ def score_of(now, point):
     return None if width < MIN_RANGE_POINTS else (now - low) / width * 100
 
 
-def strike_moved(last, calc, ranges, clock):
-    """The record of an ATM strike change, or None. last = {"strike", "ce", "pe"} of the previous cycle (None at start-up).
-    The record keeps where each leg stood in the OLD strike's own range when the strike changed."""
-    if not last or float(last["strike"]) == float(calc["strike"]):
-        return None
-    old = ranges.get(float(last["strike"])) or {}
-    return {"time": clock, "from": float(last["strike"]), "to": float(calc["strike"]),
-            "ce": score_of(last["ce"], old.get("ce")), "pe": score_of(last["pe"], old.get("pe"))}
+HISTORY_SHOWN = 5   # finished strikes kept on screen per leg
 
 
-def _legs_html(calc, entry, view, ring=None):
+def _stint_row(title, sub, at_in, at_out, live=False):
+    """One strike of the history: a frozen bar with a ring where the value entered the strike and a circle where it left
+    (for the strike now: the live value), joined by a dashed line."""
+    track = "position:relative;height:14px;border-radius:7px;background:linear-gradient(90deg,#fecaca 0 50%,#bbf7d0 50% 100%)"
+    mid = '<div style="position:absolute;left:50%;top:-3px;bottom:-3px;width:2px;background:#64748b"></div>'
+    line = ""
+    if at_in is not None and at_out is not None:
+        line = (f'<div style="position:absolute;top:6px;left:{min(at_in, at_out):.1f}%;width:{abs(at_out - at_in):.1f}%;'
+                'border-top:2px dashed #475569"></div>')
+    ring = (f'<div style="position:absolute;top:-2px;left:{at_in:.1f}%;width:18px;height:18px;margin-left:-9px;box-sizing:border-box;'
+            'border-radius:50%;border:2px solid #334155;background:#fff;font-size:9px;font-weight:700;display:flex;align-items:center;'
+            f'justify-content:center">in</div>') if at_in is not None else ""
+    if at_out is None:
+        end = '<div style="position:absolute;right:6px;top:-2px;font-size:11px;color:#94a3b8">–</div>'
+    else:
+        tone = "#dc2626" if live and at_out < 35 else "#d97706" if live and at_out < 65 else "#16a34a" if live else "#64748b"
+        size = 22 if live else 20
+        end = (f'<div style="position:absolute;top:{-4 if live else -3}px;left:{at_out:.1f}%;width:{size}px;height:{size}px;margin-left:-{size // 2}px;'
+               f'border-radius:50%;background:{tone};color:#fff;font-size:10px;font-weight:700;display:flex;align-items:center;'
+               f'justify-content:center">{at_out:.0f}</div>')
+    return ('<div style="display:grid;grid-template-columns:130px 1fr;gap:10px;align-items:center">'
+            f'<div><div style="font-weight:700;font-size:12px">{title}</div><div style="font-size:10px;color:#64748b">{sub}</div></div>'
+            f'<div style="{track}">{mid}{line}{ring}{end}</div></div>')
+
+
+def _link(x_from, x_to):
+    """A line from where the newer strike was entered (top) down to where the older strike was left (bottom)."""
+    if x_from is None or x_to is None:
+        return '<div style="height:16px"></div>'
+    return ('<div style="display:grid;grid-template-columns:130px 1fr;gap:10px"><div></div>'
+            '<svg viewBox="0 0 100 22" preserveAspectRatio="none" style="width:100%;height:22px">'
+            f'<line x1="{x_from:.1f}" y1="0" x2="{x_to:.1f}" y2="22" stroke="#0ea5e9" stroke-width="2" '
+            'vector-effect="non-scaling-stroke" stroke-dasharray="4 3"/></svg></div>')
+
+
+def history_html(leg, current, stints, ranges):
+    """The strikes the ATM passed through, newest first, linked one to the next. current = {"strike","time","ce","pe" (entry
+    values),"now_ce","now_pe"}; stints = finished strikes {"strike","t_in","t_out","to","<leg>_in","<leg>_out"}; scores use each
+    strike's own range for the day."""
+    if not stints:
+        return ""
+    def sc(strike, value):
+        return score_of(value, (ranges.get(float(strike)) or {}).get(leg))
+    top_in = sc(current["strike"], current.get(f"{leg}_in"))
+    out = [f'<div style="margin:6px 0 2px;padding:4px 6px;background:#f8fafc;border-radius:6px">']
+    out.append(_stint_row(f'{current["strike"]:,.0f} · now', f'since {current["t_in"]}', top_in,
+                          sc(current["strike"], current.get(f"{leg}_now")), live=True))
+    above_in = top_in
+    for stint in list(stints)[:HISTORY_SHOWN]:
+        s_in, s_out = sc(stint["strike"], stint.get(f"{leg}_in")), sc(stint["strike"], stint.get(f"{leg}_out"))
+        out.append(_link(above_in, s_out))
+        arrow = "▲" if stint["to"] > stint["strike"] else "▼"
+        out.append(_stint_row(f'{stint["strike"]:,.0f} {arrow} left', f'{stint["t_in"]} → {stint["t_out"]}', s_in, s_out))
+        above_in = s_in
+    out.append("</div>")
+    return "".join(out)
+
+
+def _legs_html(calc, entry, view, hist=None):
     """The CE and PE bar of one strike. ring = {"ce": score, "pe": score}: where each leg stood when the ATM left this strike."""
     out = []
     for leg, name, color in (("ce", "CE", view.GREEN), ("pe", "PE", view.RED)):
@@ -214,6 +265,8 @@ def _legs_html(calc, entry, view, ring=None):
               f'<div style="font-weight:700;font-size:13px;color:{color}">{name}</div>'
         if not now:
             out.append(row + '<div style="font-size:13px;color:#64748b">no intrinsic now (out of the money)</div></div>')
+            if hist:
+                out.append(hist.get(leg, ""))
             continue
         low = min([point["min"][0]] if point else [now])
         high = max([point["max"][0]] if point else [now])
@@ -221,6 +274,8 @@ def _legs_html(calc, entry, view, ring=None):
         width = high - low
         if width < MIN_RANGE_POINTS:
             out.append(row + f'<div style="font-size:13px;color:#64748b">range too small yet ({width:.1f} pts) · now {now:,.2f}</div></div>')
+            if hist:
+                out.append(hist.get(leg, ""))
             continue
         score = (now - low) / width * 100
         median = (low + high) / 2
@@ -229,9 +284,7 @@ def _legs_html(calc, entry, view, ring=None):
             left = (median - now) / (median - low) * 100 if median > low else 0     # still to go to the median
         else:
             left = (high - now) / (high - median) * 100 if high > median else 0     # still to go to today's high
-        at = (ring or {}).get(leg)
-        ring_html = (f'<div style="position:absolute;top:-2px;left:{at:.1f}%;width:18px;height:18px;margin-left:-9px;box-sizing:border-box;'
-                     f'border-radius:50%;border:2px solid #334155;background:rgba(255,255,255,.6)"></div>') if at is not None else ""
+        ring_html = ""
         out.append(row +
                    '<div style="padding-top:26px"><div style="position:relative;height:14px;border-radius:7px;'
                    'background:linear-gradient(90deg,#fecaca 0 50%,#bbf7d0 50% 100%)">'
@@ -245,29 +298,29 @@ def _legs_html(calc, entry, view, ring=None):
                    f'box-shadow:0 1px 3px rgba(0,0,0,.3)">{score:.0f}</div></div>'
                    f'<div style="display:flex;justify-content:space-between;font-size:10px;color:#64748b;margin-top:2px">'
                    f'<span>low {low:,.2f}</span><span>median {median:,.2f}</span><span>high {high:,.2f}</span></div></div></div>')
+        if hist:
+            out.append(hist.get(leg, ""))
     return "".join(out)
 
 
-def range_strip(calc, entry, speeds, view, live=True, stale="", moves=(), previous=()):
+def range_strip(calc, entry, speeds, view, live=True, stale="", history=None, ranges=None):
     """Where the CE / PE intrinsic value is inside today's range at the current strike, as a bar with a % bubble.
     Score 0 = today's low, 50 = the median (middle of low and high), 100 = today's high. The live value counts as part of the range.
-    previous = [(move, calc, entry), ...] newest first: the strikes the ATM left, each kept as its own live bar below, with a ring
-    where it stood when it was left, so you can watch whether the strike is going up or down."""
+    history = {"current": {...}, "stints": [...]}: under each leg, one frozen bar per strike the ATM has passed through, newest first,
+    linked one to the next (see history_html)."""
     basis_note = f" · range of {stale}" if stale else ""
     if not live:
         return ('<div style="font-size:12px;color:#64748b;margin:8px 0">Intrinsic position (score, points to median, speed) '
                 'is shown during market hours, 09:15 – 15:30.</div>')
-    out = [f'<div style="font-size:11px;font-weight:700;color:#14213d;margin:8px 0 2px">Intrinsic position today · strike '
-           f'{calc["strike"]:,.0f} · now<span style="font-weight:400;color:#64748b">{basis_note}</span></div>',
-           _legs_html(calc, entry, view)]
-    for move, old_calc, old_entry in previous:
-        went_up = move["to"] > move["from"]
-        arrow = "▲ up" if went_up else "▼ down"
-        out.append(f'<div style="font-size:11px;font-weight:700;color:#334155;margin:10px 0 2px;padding:3px 6px;background:#f1f5f9;'
-                   f'border-radius:4px">Previous strike {move["from"]:,.0f} <span style="font-weight:400;color:#64748b">· '
-                   f'ATM went {arrow} to {move["to"]:,.0f} at {move["time"]} · ring = where it stood when left</span></div>')
-        out.append(_legs_html(old_calc, old_entry, view, ring=move))
-    return "".join(out)
+    hist = None
+    if history and history.get("stints"):
+        current = dict(history["current"], ce_now=calc["ce_intrinsic"], pe_now=calc["pe_intrinsic"])
+        def used(leg):     # a leg that never had intrinsic value in these strikes has nothing to show
+            return any(x.get(f"{leg}_in") or x.get(f"{leg}_out") for x in history["stints"]) or current.get(f"{leg}_now") or current.get(f"{leg}_in")
+        hist = {leg: history_html(leg, current, history["stints"], ranges or {}) if used(leg) else "" for leg in ("ce", "pe")}
+    return (f'<div style="font-size:11px;font-weight:700;color:#14213d;margin:8px 0 2px">Intrinsic position today · strike '
+            f'{calc["strike"]:,.0f}<span style="font-weight:400;color:#64748b">{basis_note}</span></div>'
+            + _legs_html(calc, entry, view, hist))
 
 
 RANGE_START = '<div style="font-size:11px;font-weight:700;color:#14213d;margin:8px 0 3px">Intrinsic range today'

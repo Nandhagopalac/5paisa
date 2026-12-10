@@ -96,32 +96,30 @@ class RangeStripStaleTests(unittest.TestCase):
         self.assertIn("%<", out)
 
 
-class StrikeTrailTests(unittest.TestCase):
+class StrikeHistoryTests(unittest.TestCase):
     def setUp(self):
         from Option_chain import synthetic_future_view as view
         self.view = view
-        self.ranges = {25900.0: {"ce": {"min": (10.0, "a"), "max": (90.0, "b")}, "pe": None}}
+        r = lambda lo, hi: {"min": (lo, "a"), "max": (hi, "b")}
+        self.ranges = {25900.0: {"ce": r(10.0, 90.0)}, 25950.0: {"ce": r(20.0, 100.0)}, 25850.0: {"ce": r(21.85, 67.2)}}
+        self.history = {
+            "current": {"strike": 25850.0, "t_in": "12:19:06", "ce_in": 30.0, "pe_in": 0.0},
+            "stints": [{"strike": 25900.0, "t_in": "12:10:40", "t_out": "12:19:06", "to": 25850.0,
+                        "ce_in": 50.0, "ce_out": 70.0, "pe_in": 0.0, "pe_out": 0.0},
+                       {"strike": 25950.0, "t_in": "11:40:12", "t_out": "12:10:40", "to": 25900.0,
+                        "ce_in": 40.0, "ce_out": 60.0, "pe_in": 0.0, "pe_out": 0.0}]}
 
-    def test_no_move_without_a_change(self):
-        last = {"strike": 25900, "ce": 70.0, "pe": 0.0}
-        self.assertIsNone(views.strike_moved(last, {"strike": 25900}, self.ranges, "11:00:00"))
-        self.assertIsNone(views.strike_moved(None, {"strike": 25900}, self.ranges, "11:00:00"))
+    def test_each_finished_strike_is_a_linked_bar(self):
+        calc = {"strike": 25850.0, "ce_intrinsic": 35.0, "pe_intrinsic": 0.0}
+        html = views.range_strip(calc, self.ranges[25850.0], {}, self.view, history=self.history, ranges=self.ranges)
+        self.assertIn("25,850 · now", html)
+        self.assertIn("25,900 ▼ left", html)
+        self.assertIn("25,950 ▼ left", html)
+        self.assertIn("12:10:40 → 12:19:06", html)
+        self.assertEqual(html.count("<line "), 2)      # newest -> 25,900 and 25,900 -> 25,950
+        self.assertEqual(html.count(">in<"), 3)        # three bars, each with an entry ring (the PE leg never had a value: no PE history)
 
-    def test_move_keeps_where_the_old_strike_stood(self):
-        last = {"strike": 25900, "ce": 70.0, "pe": 0.0}
-        move = views.strike_moved(last, {"strike": 25950}, self.ranges, "11:12:03")
-        self.assertEqual((move["from"], move["to"]), (25900.0, 25950.0))
-        self.assertAlmostEqual(move["ce"], 75.0)    # (70-10)/(90-10)
-        self.assertIsNone(move["pe"])
-
-    def test_previous_strike_gets_its_own_bar_with_a_ring(self):
-        move = {"time": "11:12:03", "from": 25900.0, "to": 25950.0, "ce": 75.0, "pe": None}
-        calc = {"strike": 25950.0, "ce_intrinsic": 30.0, "pe_intrinsic": 0.0}
-        old = {"strike": 25900.0, "ce_intrinsic": 60.0, "pe_intrinsic": 0.0}
-        entry = {"ce": {"min": (10.0, "a"), "max": (90.0, "b")}}
-        html = views.range_strip(calc, entry, {}, self.view, previous=[(move, old, entry)])
-        self.assertIn("Previous strike 25,900", html)
-        self.assertIn("ATM went ▲ up to 25,950 at 11:12:03", html)
-        self.assertIn("left:75.0%", html)                       # the ring: where it stood when the strike was left
-        self.assertEqual(html.count("CE</div>"), 2)             # a bar for the current strike and one for the previous
-        self.assertNotIn("Previous strike", views.range_strip(calc, entry, {}, self.view))
+    def test_no_history_means_no_extra_bars(self):
+        calc = {"strike": 25850.0, "ce_intrinsic": 35.0, "pe_intrinsic": 0.0}
+        html = views.range_strip(calc, self.ranges[25850.0], {}, self.view)
+        self.assertNotIn("<line ", html)

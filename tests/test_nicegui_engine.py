@@ -98,3 +98,31 @@ class CloseFeedTests(unittest.TestCase):
         self.assertEqual(closed, [1])
         self.assertIn('"u"', sent[0])
         self.assertIn('"ScripCode": 1', sent[0])
+
+
+class StrikeTrackingTests(unittest.TestCase):
+    def calc(self, strike, ce):
+        return {"strike": float(strike), "ce_intrinsic": ce, "pe_intrinsic": 0.0}
+
+    def test_a_move_is_recorded_only_after_the_new_strike_holds(self):
+        from datetime import datetime
+        engine = eng.Engine(feed="demo", record=False)
+        now = datetime(2026, 12, 10, 12, 0, 0)
+        with mock.patch.object(eng.time, "monotonic") as clock:
+            clock.return_value = 0.0
+            history = engine._track_strike(self.calc(25900, 70.0), now, "d")
+            self.assertEqual(history["stints"], [])
+            clock.return_value = 5.0          # flicker to 25,850 and back: no move
+            engine._track_strike(self.calc(25850, 30.0), now, "d")
+            clock.return_value = 6.0
+            engine._track_strike(self.calc(25900, 72.0), now, "d")
+            self.assertEqual(engine._track_strike(self.calc(25900, 72.0), now, "d")["stints"], [])
+            clock.return_value = 20.0         # now it really moves and holds
+            engine._track_strike(self.calc(25850, 31.0), now, "d")
+            clock.return_value = 31.0
+            history = engine._track_strike(self.calc(25850, 33.0), now, "d")
+        done = history["stints"][0]
+        self.assertEqual((done["strike"], done["to"]), (25900.0, 25850.0))
+        self.assertEqual((done["ce_in"], done["ce_out"]), (70.0, 72.0))     # entered at 70, last seen at 72
+        self.assertEqual(history["current"]["strike"], 25850.0)
+        self.assertEqual(history["current"]["ce_in"], 31.0)                 # the value when the new strike first appeared
