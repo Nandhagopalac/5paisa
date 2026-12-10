@@ -24,7 +24,7 @@ from Option_chain import live_prices
 from Option_chain import quiet_py5paisa
 from Option_chain import synthetic_future as sf
 from Option_chain import synthetic_future_cum_intrinsic as ci
-from NiceGUI_app import legacy, views
+from NiceGUI_app import legacy, panel_extra, views
 from Rulebased_trading import config as rules_config
 from Rulebased_trading import rules
 
@@ -119,6 +119,7 @@ class Engine:
 
     # ---- start / stop ----
     def start(self):
+        panel_extra.install()
         self.contracts = sf.load_contracts()
         if self.feed == "demo":
             from NiceGUI_app.demo import FakeClient
@@ -495,7 +496,7 @@ class Engine:
                                      f'<div style="font-size:11px;color:#64748b">NIFTY spot. Open / High / Low from {source}.</div>')
                 except Exception as error:
                     ohlc_html = f'<div class="card">NIFTY OHLC table not available: {error}</div>'
-                self._panel = {"panel": panel.panel_html(data), "ohlc": ohlc_html, "error": None, "data": data}
+                self._panel = {"panel": panel_extra.add_high_columns(panel.panel_html(data), data["chain"], data["atm"]), "ohlc": ohlc_html, "error": None, "data": data}
             except Exception as error:   # network / API hiccups must not break the page
                 self._panel = {**self._panel, "error": str(error)}
             self._stop.wait(1.0)

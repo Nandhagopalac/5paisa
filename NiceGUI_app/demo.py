@@ -37,7 +37,7 @@ class FakeClient:
         time_value = 130 * math.exp(-abs(spot - strike) / 220) * wiggle
         intrinsic = max(spot - strike, 0) if kind == "CE" else max(strike - spot, 0)
         price = round(intrinsic + time_value, 2)
-        return {"Token": code, "LastRate": price, "PClose": round(price * 0.96, 2), "OpenInterest": None}
+        return {"Token": code, "LastRate": price, "PClose": round(price * 0.96, 2), "High": round(price * 1.12, 2), "OpenInterest": None}
 
     def fetch_market_feed_scrip(self, requests):
         return {"Data": [self._tick(r) for r in requests]}
