@@ -144,3 +144,22 @@ class ScripLimitTests(unittest.TestCase):
         engine._on_message(ws, '[{"ExchType":"C","Token":1,"LastRate":5}]')
         engine._on_message(ws, "hello")
         self.assertFalse(engine._limit_hit)
+
+
+class StrikeReplayTests(unittest.TestCase):
+    def test_history_is_rebuilt_from_the_saved_log_after_a_restart(self):
+        import tempfile
+        engine = demo_engine()
+        rows = [("10:00:00", 25900, 50), ("10:00:20", 25900, 60), ("10:00:30", 25850, 40), ("10:00:50", 25850, 45),
+                ("10:01:00", 25800, 20), ("10:01:20", 25800, 22)]
+        with tempfile.TemporaryDirectory() as folder:
+            path = eng.Path(folder) / "log.csv"
+            path.write_text("time,spot,strike,ce,pe,ce_intrinsic,pe_intrinsic\n" +
+                            "".join(f"{t},0,{k},0,0,{c},0\n" for t, k, c in rows))
+            with mock.patch.object(eng.ci, "log_path", return_value=path):
+                history = engine._track_strike({"strike": 25800, "ce_intrinsic": 23, "pe_intrinsic": 0},
+                                               eng.datetime(2026, 12, 10, 10, 1, 30), "2026-12-10")
+        self.assertEqual([s["strike"] for s in history["stints"]], [25850.0, 25900.0])
+        self.assertEqual(history["current"]["strike"], 25800.0)
+        self.assertEqual(history["stints"][1]["t_in"], "10:00:00")
+        self.assertEqual(history["stints"][1]["t_out"], "10:00:30")

@@ -9,6 +9,7 @@ feed = "rest":      the WebSocket is not started; everything comes from REST (fo
 feed = "demo":      made-up prices, to look at the screen outside market hours.
 """
 import collections
+import csv
 import json
 import configparser
 import queue
@@ -366,22 +367,44 @@ class Engine:
 
     def _track_strike(self, calc, now, day):
         """Keep the strike history of the day: the strike we are on (with its entry values) and every finished one.
-        Returns {"current": {...}, "stints": [newest first]}."""
-        t, clock = time.monotonic(), now.strftime("%H:%M:%S")
+        Returns {"current": {...}, "stints": [newest first]}. After a restart (or a first start in the middle of the
+        day) the history is rebuilt from the day's saved log, so nothing is lost."""
         if self._moves_day != day:
             self._stints.clear()
             self._stint, self._candidate, self._moves_day = None, None, day
-        values = {"ce": calc["ce_intrinsic"], "pe": calc["pe_intrinsic"]}
+            self._replay_log(day)
+        self._step(float(calc["strike"]), calc["ce_intrinsic"], calc["pe_intrinsic"], now.strftime("%H:%M:%S"), time.monotonic())
+        return {"current": {"strike": self._stint["strike"], "t_in": self._stint["t_in"],
+                            "ce_in": self._stint["ce_in"], "pe_in": self._stint["pe_in"]},
+                "stints": list(self._stints)}
+
+    def _replay_log(self, day):
+        """Feed the saved one-line-per-second log of the day through the same strike tracking (its own clock times)."""
+        try:
+            with open(ci.log_path(day), encoding="utf-8", newline="") as handle:
+                for row in csv.DictReader(handle):
+                    try:
+                        h, m, sec = (int(x) for x in row["time"].split(":"))
+                        self._step(float(row["strike"]), float(row["ce_intrinsic"]), float(row["pe_intrinsic"]),
+                                   row["time"], h * 3600 + m * 60 + sec)
+                    except (KeyError, TypeError, ValueError):
+                        continue
+        except OSError:
+            pass
+        self._candidate = None   # replay times are clock seconds; live ones are monotonic
+
+    def _step(self, strike, ce, pe, clock, t):
+        values = {"ce": ce, "pe": pe}
         if self._stint is None:
-            self._stint = {"strike": float(calc["strike"]), "t_in": clock, "ce_in": values["ce"], "pe_in": values["pe"],
+            self._stint = {"strike": strike, "t_in": clock, "ce_in": values["ce"], "pe_in": values["pe"],
                            "ce_out": values["ce"], "pe_out": values["pe"]}
             self._candidate = None
-        elif float(calc["strike"]) == self._stint["strike"]:
+        elif strike == self._stint["strike"]:
             self._candidate = None
             self._stint["ce_out"], self._stint["pe_out"] = values["ce"], values["pe"]   # the last values seen in this strike
         else:
-            if self._candidate is None or self._candidate["strike"] != float(calc["strike"]):
-                self._candidate = {"strike": float(calc["strike"]), "since": t, "t_in": clock, "ce_in": values["ce"], "pe_in": values["pe"]}
+            if self._candidate is None or self._candidate["strike"] != strike:
+                self._candidate = {"strike": strike, "since": t, "t_in": clock, "ce_in": values["ce"], "pe_in": values["pe"]}
             if t - self._candidate["since"] >= self.STRIKE_STABLE_SECONDS:
                 done = dict(self._stint, t_out=self._candidate["t_in"], to=self._candidate["strike"])
                 self._stints.appendleft(done)
@@ -389,9 +412,6 @@ class Engine:
                                "ce_in": self._candidate["ce_in"], "pe_in": self._candidate["pe_in"],
                                "ce_out": values["ce"], "pe_out": values["pe"]}
                 self._candidate = None
-        return {"current": {"strike": self._stint["strike"], "t_in": self._stint["t_in"],
-                            "ce_in": self._stint["ce_in"], "pe_in": self._stint["pe_in"]},
-                "stints": list(self._stints)}
 
     def _speeds(self, row, now):
         """CE / PE intrinsic change per minute over about the last 60 s at the current strike (None until 20 s of data)."""
