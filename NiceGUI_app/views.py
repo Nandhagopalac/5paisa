@@ -211,27 +211,17 @@ def range_strip(calc, entry, speeds, view, live=True, stale=""):
         score = (now - low) / width * 100
         median = (low + high) / 2
         dot = "#dc2626" if score < 35 else "#d97706" if score < 65 else "#16a34a"
-        speed = speeds.get(leg)
         if now < median:
-            left = (median - now) / (median - low) * 100 if median > low else 0
-            text, remaining = f"<b>{left:.0f}%</b> to median", median - now
+            left = (median - now) / (median - low) * 100 if median > low else 0     # still to go to the median
         else:
-            left = (high - now) / (high - median) * 100 if high > median else 0
-            text, remaining = (f"past median · <b>{left:.0f}%</b> to high" if high > now else "at high"), high - now
-        move = ""
-        if speed is not None:
-            up, down = speed > 0.05, speed < -0.05
-            col = "#16a34a" if up else "#dc2626" if down else "#64748b"
-            arrow = "▲" if up else "▼" if down else "●"
-            move = f' <span style="color:{col};font-weight:700">{arrow}{abs(speed):.1f}/min</span>'
-            if up and remaining > 0 and remaining / speed < 120:
-                move += f' · ~{max(remaining / speed, 1):.0f} min'
+            left = (high - now) / (high - median) * 100 if high > median else 0     # still to go to today's high
         out.append(row +
-                   '<div style="padding-top:17px"><div style="position:relative;height:14px;border-radius:7px;'
+                   '<div style="padding-top:26px"><div style="position:relative;height:14px;border-radius:7px;'
                    'background:linear-gradient(90deg,#fecaca 0 50%,#bbf7d0 50% 100%)">'
                    '<div style="position:absolute;left:50%;top:-3px;bottom:-3px;width:2px;background:#64748b"></div>'
-                   f'<div style="position:absolute;bottom:20px;left:{score:.1f}%;transform:translateX(-{score:.1f}%);'
-                   f'white-space:nowrap;font-size:11px;line-height:1.1;color:#0f172a">{text}{move}</div>'
+                   f'<div style="position:absolute;top:-30px;left:{score:.1f}%;min-width:40px;height:22px;padding:0 5px;box-sizing:border-box;'
+                   f'transform:translateX(-50%);border-radius:11px;background:#fff;border:2px solid {dot};color:{dot};font-size:12px;'
+                   f'font-weight:700;display:flex;align-items:center;justify-content:center;box-shadow:0 1px 3px rgba(0,0,0,.25)">{left:.0f}%</div>'
                    f'<div style="position:absolute;top:-4px;left:{score:.1f}%;width:22px;height:22px;margin-left:-11px;border-radius:50%;'
                    f'background:{dot};color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;'
                    f'box-shadow:0 1px 3px rgba(0,0,0,.3)">{score:.0f}</div></div>'

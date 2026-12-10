@@ -62,18 +62,15 @@ class RangeStripTests(unittest.TestCase):
         entry = {"ce": {"min": (15.95, "09:15"), "max": (94.40, "11:00")}}
         html = views.range_strip(self.calc(26.65), entry, {"ce": 3.0}, self.view)
         self.assertIn(">14<", html)               # (26.65-15.95)/(94.40-15.95) = 13.6 % -> 14
-        self.assertIn("<b>73%</b> to median", html)   # (55.18-26.65)/(55.18-15.95)
+        self.assertIn(">73%<", html)   # (55.18-26.65)/(55.18-15.95)
         self.assertNotIn("title=", html)
-        self.assertIn("▲3.0/min", html)
-        self.assertIn("~10 min", html)          # 28.5 pts at 3 pts/min = 9.5
         self.assertIn("no intrinsic now", html)   # PE leg has none
 
     def test_small_range_and_above_median(self):
         small = views.range_strip(self.calc(10.0), {"ce": {"min": (9.0, "a"), "max": (11.0, "b")}}, {}, self.view)
         self.assertIn("range too small", small)
         high = views.range_strip(self.calc(90.0), {"ce": {"min": (10.0, "a"), "max": (100.0, "b")}}, {"ce": -2.0}, self.view)
-        self.assertIn("past median", high)
-        self.assertIn("▼2.0", high)
+        self.assertIn(">22%<", high)        # (100-89)/(100-55)
 
     def test_strip_replaces_the_range_table(self):
         card = f"<p>x</p>{views.RANGE_START}...table...{views.RANGE_END} note"
@@ -96,4 +93,4 @@ class RangeStripStaleTests(unittest.TestCase):
         entry = {"ce": {"min": (10.0, "a"), "max": (90.0, "b")}}
         out = views.range_strip({"strike": 25950.0, "ce_intrinsic": 30.0, "pe_intrinsic": 0.0}, entry, {}, view, stale="2026-12-09")
         self.assertIn("2026-12-09", out)
-        self.assertIn("to median", out)
+        self.assertIn("%<", out)
