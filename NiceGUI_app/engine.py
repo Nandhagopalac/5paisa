@@ -399,10 +399,11 @@ class Engine:
             self._ranges_now = ranges
             try:
                 speeds = self._speeds(rows[0], now)
-                html["glance"] = views.glance(rows, ranges, view, speeds)
+                live = ci.in_market_hours(now.replace(tzinfo=None))
+                html["glance"] = views.glance(rows, ranges, view, speeds, live)
                 calc = view._calc_rows([{"time": "ATM", "strike": rows[0]["strike"], "ce": rows[0]["ce"], "pe": rows[0]["pe"],
                                          "spot": rows[0]["spot"]}], expiry=rows[0]["expiry"])[0]
-                strip = views.range_strip(calc, ranges.get(float(rows[0]["strike"])), speeds, view)
+                strip = views.range_strip(calc, ranges.get(float(rows[0]["strike"])), speeds, view, live)
                 html["card"] = views.with_strip(self._card_function(rows), strip)
             except Exception as error:   # a missing field in one cycle must not blank the page
                 html["card"] = html["glance"] = f'<div class="card">Live card: {error}</div>'

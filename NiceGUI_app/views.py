@@ -76,7 +76,7 @@ def nse_card(data, error):
             + (f'<br><span style="color:#b45309">{escape(error)}</span>' if error else "") + '</div></div>')
 
 
-def glance(rows, ranges, view, speeds=None):
+def glance(rows, ranges, view, speeds=None, live=True):
     """The Live card for a narrow (split-screen) window: every number of the full card (six tiles, one CALL | PUT table
     per monitored strike with premium / intrinsic / extrinsic / IV / future / today's MIN, MAX, median, status, how it is
     calculated, and the intrinsic range table of every strike), stacked so nothing is cut off or has to be zoomed."""
@@ -164,7 +164,7 @@ def glance(rows, ranges, view, speeds=None):
                 f'<th style="{th}background:#fef2f2;color:{rd}">PUT {calc["pe_state"]}</th></tr></thead><tbody>{body}</tbody></table>'
                 f'<div style="font-size:10px;color:#64748b;margin:1px 0 0">{esc(calc["how"])}</div>')
 
-    range_table = range_strip(shown[0], day_ranges.get(float(r["strike"])), speeds or {}, view)
+    range_table = range_strip(shown[0], day_ranges.get(float(r["strike"])), speeds or {}, view, live)
     return ('<div style="background:#fff;border:1px solid #dde5f0;border-radius:8px;padding:6px 8px">'
             f'<div style="display:flex;gap:6px 16px;flex-wrap:wrap">{tiles}</div>'
             + "".join(table(c) for c in shown)
@@ -182,10 +182,13 @@ MIN_RANGE_POINTS = 5.0     # a day's range narrower than this says "range too sm
 SPEED_MIN_SECONDS = 20     # speed needs at least this much history
 
 
-def range_strip(calc, entry, speeds, view):
+def range_strip(calc, entry, speeds, view, live=True):
     """Where the CE / PE intrinsic value is inside today's range at the current strike, as a bar and one line.
     Score 0 = today's low, 50 = the median (middle of low and high), 100 = today's high. The live value counts as part of the range."""
     from html import escape as esc
+    if not live:
+        return ('<div style="font-size:12px;color:#64748b;margin:8px 0">Intrinsic position (score, points to median, speed) '
+                'is shown during market hours, 09:15 – 15:30.</div>')
     out = [f'<div style="font-size:11px;font-weight:700;color:#14213d;margin:8px 0 2px">Intrinsic position today · strike '
            f'{calc["strike"]:,.0f}<span style="font-weight:400;color:#64748b"> · 0 = today\'s low · 50 = median (|) · 100 = today\'s high</span></div>']
     for leg, name, color in (("ce", "CE", view.GREEN), ("pe", "PE", view.RED)):

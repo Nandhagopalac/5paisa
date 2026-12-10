@@ -42,7 +42,7 @@ class LegacyTests(unittest.TestCase):
         html = engine.snapshot()["html"]
         self.assertEqual(set(html), {"nifty", "nse", "card", "glance", "cum", "panel", "ohlc", "panel_error"})
         self.assertIn("Synthetic future (ATM)", html["card"])
-        self.assertIn("Intrinsic position today", html["card"])
+        self.assertTrue("Intrinsic position" in html["card"])
         self.assertIn("Cumulative CALL intrinsic", html["cum"])
 
 
@@ -79,3 +79,11 @@ class RangeStripTests(unittest.TestCase):
         out = views.with_strip(card, "<STRIP>")
         self.assertIn("<STRIP>", out)
         self.assertNotIn("table", out)
+
+
+class RangeStripClosedTests(unittest.TestCase):
+    def test_closed_market_shows_only_a_note(self):
+        from Option_chain import synthetic_future_view as view
+        out = views.range_strip({"strike": 25950.0, "ce_intrinsic": 26.0, "pe_intrinsic": 0.0}, None, {}, view, live=False)
+        self.assertIn("market hours", out)
+        self.assertNotIn("low ", out)
