@@ -165,3 +165,20 @@ class StrikeReplayTests(unittest.TestCase):
         self.assertEqual(history["stints"][1]["t_out"], "10:00:30")
         self.assertEqual((history["stints"][1]["ce_min"], history["stints"][1]["ce_max"]), (50.0, 60.0))   # its own low / high
         self.assertEqual((history["current"]["ce_min"], history["current"]["ce_max"]), (20.0, 23.0))
+
+
+class SavedStocksTests(unittest.TestCase):
+    def test_last_saved_prices_are_used_when_nothing_live_is_available(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            with mock.patch.object(eng.ci, "STATE_DIR", eng.Path(folder)):
+                engine = demo_engine()
+                code, symbol = engine.stocks[0]
+                engine._stocks_cache_path().write_text(
+                    '{"saved_at": "10-Dec 15:30", "quotes": {"%d": {"LastRate": 100.0, "PClose": 99.0}}}' % code)
+                engine._saved_stocks = engine._load_saved_stocks()
+                engine.client = type("C", (), {"fetch_market_feed_scrip": lambda self, r: {"Data": []}})()
+                engine.feed = "websocket"
+                rows = engine._stock_rows()
+        self.assertEqual(rows[0]["ltp"], 100.0)
+        self.assertEqual(engine.stocks_asof, "10-Dec 15:30")

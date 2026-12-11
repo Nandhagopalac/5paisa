@@ -111,6 +111,9 @@ class Engine:
         self._moves_day = None
         self._candidate = None
         self._rest_stocks_at = 0.0
+        self._saved_stocks = self._load_saved_stocks() if feed != "demo" else None
+        self._stocks_saved_at = 0.0
+        self.stocks_asof = ""
         self._events = queue.Queue()
         self._stop = threading.Event()
         self.ws_status = "off"
@@ -250,7 +253,10 @@ class Engine:
         self._record(rows, now)
         spot = rows[0]["spot"] if rows else None
         self._last_spot = spot
+        self.stocks_asof = ""
         stocks = self._stock_rows()
+        if not self.stocks_asof:
+            self._save_stocks(None)
         signals = self._signals(now)
         decision = self._decision(now, stocks, signals)
         self._build_html(now, rows, stocks)
@@ -258,7 +264,7 @@ class Engine:
             old = self._snap
             self._snap = {"rows": rows, "stocks": stocks, "spot": spot, "updated": time.time(),
                           "cycle_ms": old.get("cycle_ms"), "version": old["version"] + 1,
-                          "signals": signals, "decision": decision, "html": self._html, "ws": self.ws_status, "feed": self.feed,
+                          "signals": signals, "decision": decision, "html": self._html, "ws": self.ws_status, "feed": self.feed, "stocks_asof": self.stocks_asof,
                           "expiry": str(self.expiry), "record": self.record, "error": None,
                           "ws_counts": live_prices.stats() if hasattr(live_prices, "stats") else {}}
 
@@ -344,7 +350,41 @@ class Engine:
                 quotes = None
             if quotes:
                 self._rest_stocks = quotes
-        return self._rest_stocks.get(code)
+        found = self._rest_stocks.get(code)
+        if found is None and self._saved_stocks:   # no live price at all (market closed, feed down): the last saved ones
+            found = self._saved_stocks["quotes"].get(code)
+            if found:
+                self.stocks_asof = self._saved_stocks["saved_at"]
+        return found
+
+    def _stocks_cache_path(self):
+        return ci.STATE_DIR / "nifty_stocks_last.json"
+
+    def _load_saved_stocks(self):
+        try:
+            data = json.loads(self._stocks_cache_path().read_text(encoding="utf-8"))
+            return {"saved_at": data["saved_at"], "quotes": {int(k): v for k, v in data["quotes"].items()}}
+        except (OSError, ValueError, KeyError, AttributeError):
+            return None
+
+    def _save_stocks(self, rows_from):
+        """Keep the last prices of the stocks on disk (at most every 30 s), so the page still shows them after market hours
+        and after a restart."""
+        if time.monotonic() - self._stocks_saved_at < 30.0:
+            return
+        quotes = {}
+        for code, _ in self.stocks:
+            tick = live_prices.get("C", code, max_age=60.0) or self._rest_stocks.get(code)
+            if tick and float(tick.get("LastRate") or 0):
+                quotes[str(code)] = {"LastRate": tick.get("LastRate"), "PClose": tick.get("PClose")}
+        if not quotes:
+            return
+        self._stocks_saved_at = time.monotonic()
+        try:
+            self._stocks_cache_path().write_text(json.dumps({"saved_at": datetime.now(sf.INDIA_TIME).strftime("%d-%b %H:%M"),
+                                                             "quotes": quotes}), encoding="utf-8")
+        except OSError:
+            pass
 
     # ---- the entry decision (the same rule engine as the arrow-key trader) ----
     def _rule_settings(self):
