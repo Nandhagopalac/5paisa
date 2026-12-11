@@ -40,6 +40,16 @@ def request_headers():
 HIDDEN_ROWS = {"near_min_points", "near_max_pct"}
 
 
+# Automatic entry: settings that only the automatic trader (Rulebased_trading/auto.py) reads. Shown on this page only.
+core.LABELS.setdefault("auto_entry", "Send the order by itself")
+core.LABELS.setdefault("auto_gap_seconds", "Least seconds between orders")
+core.HELP.setdefault("auto_entry", "Only for the automatic trader (start_live_auto.cmd). On: it sends the real BUY order the moment every "
+                                   "rule passes, with no key press. It still obeys Max orders, Stop at and market hours. Off: it sends nothing.")
+core.HELP.setdefault("auto_gap_seconds", "Automatic trader only: the least wait between two orders, so one signal cannot fire a burst.")
+LAYOUT = [list(column) for column in core.LAYOUT]
+LAYOUT[1].append(("🤖 Automatic entry", ["auto_entry", "auto_gap_seconds"]))
+
+
 def build_rules():
     ui.add_css(CSS)
     holder = ui.column().classes("w-full gap-2")
@@ -64,6 +74,9 @@ def build_rules():
         headers = request_headers()
         allowed, reason = core.editing_allowed(headers) if headers is not None else (False, "could not tell where this page was opened from")
         ui.html(core.summary_html(current))
+        if current.get("auto_entry"):
+            ui.html('<div class="rules-note" style="border-color:#b91c1c;background:#fef2f2;color:#7f1d1d"><b>Automatic entry is ON.</b> '
+                    'The automatic trader (start_live_auto.cmd) sends real BUY orders by itself when every rule passes.</div>')
         if allowed:
             ui.html('<div class="rules-note"><b>Saved changes apply at once.</b> Stop the live trader before changing rules. '
                     'With confirmation off, a change can lead to a real order immediately.</div>')
@@ -130,7 +143,7 @@ def build_rules():
                 rebuild(f"Saved {len(changes)} change(s) at {datetime.now():%H:%M:%S}.")
 
         with ui.element("div").classes("rules-grid w-full"):
-            for column in core.LAYOUT:
+            for column in LAYOUT:
                 with ui.column().classes("gap-2"):
                     for title, rows in column:
                         if set(rows) <= HIDDEN_ROWS:   # settings this page no longer uses (the Streamlit page still shows them)

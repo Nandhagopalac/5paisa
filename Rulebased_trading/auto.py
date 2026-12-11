@@ -1,0 +1,109 @@
+"""Automatic entry: no key press. Every half second the same checks as the arrow-key trader run; when every rule passes the order
+is sent by itself (the same order code as the arrow-key trader).
+
+    python -m Rulebased_trading.auto            # PAPER: sends nothing
+    python -m Rulebased_trading.auto --live     # REAL market BUY orders, by itself
+
+It only acts while auto_entry is "yes" in entry_rules.csv (the Trading Rules page). Always on in this mode, whatever the page says:
+real orders only in market hours and not after last_entry. max_orders counts every live attempt of the day (also after a restart),
+and auto_gap_seconds is the least wait between two orders, so one signal cannot fire a burst of orders.
+"""
+import argparse
+import dataclasses
+import threading
+import time
+from datetime import datetime
+
+from Option_chain import synthetic_future as core
+from Rulebased_trading import hotkey, trader
+
+LOOP_SECONDS = 0.5
+
+
+def forced_settings(original):
+    """load_current_settings, but with the market-hours limit always on (the page's switch is ignored here)."""
+    def load(last_error):
+        cfg, error = original(last_error)
+        return (dataclasses.replace(cfg, market_hours_only=True) if cfg else cfg), error
+    return load
+
+
+def decide(cfg, state, used, since_last):
+    """(send, why not). The order is sent only when auto_entry is on, every rule passes, orders are left and the gap has passed."""
+    if not cfg.auto_entry:
+        return False, "auto_entry is OFF (switch it on in Trading Rules)"
+    if state.blocked:
+        return False, state.blocked
+    if used >= cfg.max_orders:
+        return False, f"max {cfg.max_orders} orders reached today"
+    if since_last < cfg.auto_gap_seconds:
+        return False, f"waiting {cfg.auto_gap_seconds - since_last:.0f} s since the last order"
+    return True, ""
+
+
+def run(args):
+    contracts = core.load_contracts()
+    expiries = core.upcoming_expiries(contracts)
+    expiry = args.expiry or (expiries[0] if expiries else None)
+    if expiry is None:
+        raise RuntimeError("No upcoming NIFTY expiry in scrip_master.csv.")
+    trader.load_current_settings = forced_settings(trader.load_current_settings)   # hotkey.press reads it through the module
+    orderer = None
+    if args.live:
+        from Rulebased_trading.fast_order import FastOrderer
+        orderer = FastOrderer()
+        threading.Thread(target=hotkey.keep_warm, args=(orderer,), daemon=True).start()
+    cfg, error = trader.load_current_settings("")
+    print("Automatic trader · " + ("LIVE - REAL ORDERS ARE SENT BY ITSELF" if args.live else "PAPER (nothing is sent)"))
+    if cfg:
+        print("\nSettings")
+        for line in trader.describe_lines(dataclasses.replace(cfg, confirm_order=False), expiry):
+            print(f"  • {line}")
+        print(f"  • Automatic entry: {'ON' if cfg.auto_entry else 'OFF'} · least {cfg.auto_gap_seconds} s between orders")
+    print("\nHow it works")
+    for line in ("Sends the BUY order by itself the moment every rule passes",
+                 "Real orders only in market hours, never after the last entry time",
+                 "Stops sending after max orders; turn auto_entry off on the Trading Rules page to pause",
+                 "Keep the dashboard running · Ctrl+C to stop"):
+        print(f"  • {line}")
+    if args.live and input("\nType YES to start sending REAL orders automatically: ").strip() != "YES":
+        raise SystemExit("Not started.")
+    print()
+    app = hotkey.HotkeyTrader(args, contracts, expiry, orderer)
+    last_order = float("-inf")
+    while True:
+        cfg, error = trader.load_current_settings(error)
+        if cfg:
+            moment = datetime.now(core.INDIA_TIME)
+            try:
+                day = moment.date().isoformat()
+                state = hotkey.assess(cfg, moment, args.live)
+                used = max(app.attempts if app.day == day else 0, hotkey.attempts_today(day)) if args.live else (app.attempts if app.day == day else 0)
+                send, why = decide(cfg, state, used, time.monotonic() - last_order)
+            except Exception as problem:  # noqa: BLE001 - if anything is unclear, send nothing
+                send, why = False, f"could not read dashboard data ({problem})"
+            if send:
+                print(f"\n   AUTO: every rule passed at {moment:%H:%M:%S} ({state.side})")
+                sent = app.press(moment)
+                # the gap starts now even if the send turned out unclear; a press that sent nothing only waits a few seconds
+                last_order = time.monotonic() if sent else time.monotonic() - cfg.auto_gap_seconds + 5
+            else:
+                trader.status(f"{moment:%H:%M:%S}  WAIT  {why}")
+        time.sleep(LOOP_SECONDS)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Automatic NIFTY option entry. Rules: entry_rules.csv")
+    parser.add_argument("--live", action="store_true", help="send real orders (default is paper mode)")
+    parser.add_argument("--expiry", type=lambda text: datetime.strptime(text, "%Y-%m-%d").date())
+    args = parser.parse_args()
+    try:
+        run(args)
+    except KeyboardInterrupt:
+        print("\nStopped.")
+    except Exception as error:  # noqa: BLE001
+        raise SystemExit(f"Cannot start or continue: {error}")
+
+
+if __name__ == "__main__":
+    main()
