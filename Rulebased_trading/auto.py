@@ -59,7 +59,8 @@ def run(args):
         for line in trader.describe_lines(cfg, expiry):
             if not line.startswith("Confirmation"):
                 print(f"  • {line}")
-        print(f"  • Automatic entry: {'ON' if cfg.auto_entry else 'OFF'} · least {cfg.auto_gap_seconds} s between orders")
+        print(f"  • Automatic entry was {'ON' if cfg.auto_entry else 'OFF'} when this window started (the line at the bottom "
+              f"always shows the current state) · least {cfg.auto_gap_seconds} s between orders")
     print("\nHow it works")
     for line in ("Sends the BUY order by itself the moment every rule passes",
                  "Real orders only in market hours, never after the last entry time",
@@ -87,7 +88,7 @@ def run(args):
                 # the gap starts now even if the send turned out unclear; a press that sent nothing only waits a few seconds
                 last_order = time.monotonic() if sent else time.monotonic() - cfg.auto_gap_seconds + 5
             else:
-                trader.status(f"{moment:%H:%M:%S}  WAIT  {why}")
+                trader.status(f"{moment:%H:%M:%S}  AUTO {'ON ' if cfg.auto_entry else 'OFF'}  WAIT  {why}")
         time.sleep(LOOP_SECONDS)
 
 
