@@ -94,7 +94,7 @@ def run(args):
                 print(f"\n   AUTO: every rule passed at {moment:%H:%M:%S} ({state.side})")
                 sent = app.press(moment)
                 # the gap starts now even if the send turned out unclear; a press that sent nothing only waits a few seconds
-                last_order = time.monotonic() if sent else time.monotonic() - cfg.auto_gap_seconds + 5
+                last_order = time.monotonic() if sent else time.monotonic() - max(0, cfg.auto_gap_seconds - 5)
             else:
                 trader.status(f"{moment:%H:%M:%S}  AUTO {'ON ' if cfg.auto_entry else 'OFF'}  WAIT  {why}")
         time.sleep(LOOP_SECONDS)

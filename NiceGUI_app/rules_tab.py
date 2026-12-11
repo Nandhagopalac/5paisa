@@ -45,7 +45,7 @@ core.LABELS.setdefault("auto_entry", "Send the order by itself")
 core.LABELS.setdefault("auto_gap_seconds", "Least seconds between orders")
 core.HELP.setdefault("auto_entry", "Only for the automatic trader (start_live_auto.cmd). On: it sends the real BUY order the moment every "
                                    "rule passes, with no key press. It still obeys Max orders, Stop at and market hours. Off: it sends nothing.")
-core.HELP.setdefault("auto_gap_seconds", "Automatic trader only: the least wait between two orders, so one signal cannot fire a burst.")
+core.HELP.setdefault("auto_gap_seconds", "Automatic trader only: the least wait between two orders (1 = as soon as the rules pass again; Max orders still caps the day).")
 LAYOUT = [list(column) for column in core.LAYOUT]
 LAYOUT[1].append(("🤖 Automatic entry", ["auto_entry", "auto_gap_seconds"]))
 

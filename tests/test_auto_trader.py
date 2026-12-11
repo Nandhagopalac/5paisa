@@ -39,8 +39,10 @@ class SettingsTests(unittest.TestCase):
         cfg = config.parse("auto_entry,yes\nauto_gap_seconds,30")
         self.assertTrue(cfg.auto_entry)
         self.assertEqual(cfg.auto_gap_seconds, 30)
+        self.assertEqual(config.Settings().auto_gap_seconds, 1)       # one second unless you say otherwise
+        self.assertEqual(config.parse("auto_gap_seconds,1").auto_gap_seconds, 1)
         with self.assertRaises(ValueError):
-            config.parse("auto_gap_seconds,1")
+            config.parse("auto_gap_seconds,0")
 
     def test_the_shipped_rules_file_still_loads_with_auto_off(self):
         cfg = config.load_settings()
