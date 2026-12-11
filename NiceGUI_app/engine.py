@@ -191,7 +191,8 @@ class Engine:
         text = message.decode("utf-8", "ignore") if isinstance(message, (bytes, bytearray)) else str(message)
         if "limit" in text.lower():   # 5paisa refuses the subscription: prices come from REST until the retry
             self._limit_hit = True
-            self.ws_status = "scrip limit (REST in use, retrying)"
+            asked = len(self.stocks) + len(live_prices.extra_items()) + len(live_prices.subscribed_items())
+            self.ws_status = f"scrip limit (this app asked for {asked} scrips; REST in use, retrying)"
             try:
                 ws.close()   # ends receive_data so the loop waits and reconnects
             except Exception:
