@@ -41,6 +41,14 @@ def decide(cfg, state, used, since_last):
     return True, ""
 
 
+def show_settings(cfg, expiry, title="Settings"):
+    print(f"\n{title}")
+    for line in trader.describe_lines(cfg, expiry):
+        if not line.startswith("Confirmation"):
+            print(f"  • {line}")
+    print(f"  • Automatic entry: {'ON' if cfg.auto_entry else 'OFF'} · least {cfg.auto_gap_seconds} s between orders")
+
+
 def run(args):
     contracts = core.load_contracts()
     expiries = core.upcoming_expiries(contracts)
@@ -54,13 +62,10 @@ def run(args):
     threading.Thread(target=hotkey.keep_warm, args=(orderer,), daemon=True).start()
     cfg, error = trader.load_current_settings("")
     print("Automatic trader · LIVE - REAL ORDERS ARE SENT BY ITSELF")
+    shown = None
     if cfg:
-        print("\nSettings")
-        for line in trader.describe_lines(cfg, expiry):
-            if not line.startswith("Confirmation"):
-                print(f"  • {line}")
-        print(f"  • Automatic entry was {'ON' if cfg.auto_entry else 'OFF'} when this window started (the line at the bottom "
-              f"always shows the current state) · least {cfg.auto_gap_seconds} s between orders")
+        show_settings(cfg, expiry)
+        shown = cfg
     print("\nHow it works")
     for line in ("Sends the BUY order by itself the moment every rule passes",
                  "Real orders only in market hours, never after the last entry time",
@@ -75,6 +80,9 @@ def run(args):
         cfg, error = trader.load_current_settings(error)
         if cfg:
             moment = datetime.now(core.INDIA_TIME)
+            if cfg != shown:   # the rules were saved again: show the new values at once
+                show_settings(cfg, expiry, f"Rules changed at {moment:%H:%M:%S} - now")
+                shown = cfg
             try:
                 day = moment.date().isoformat()
                 state = hotkey.assess(cfg, moment, True)

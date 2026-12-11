@@ -45,3 +45,15 @@ class SettingsTests(unittest.TestCase):
     def test_the_shipped_rules_file_still_loads_with_auto_off(self):
         cfg = config.load_settings()
         self.assertFalse(cfg.auto_entry)
+
+
+class ShowSettingsTests(unittest.TestCase):
+    def test_settings_block_names_the_automatic_entry_state(self):
+        import contextlib, io, datetime
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            auto.show_settings(settings(auto_entry=True), datetime.date(2026, 12, 15), "Rules changed - now")
+        text = out.getvalue()
+        self.assertIn("Rules changed - now", text)
+        self.assertIn("Automatic entry: ON", text)
+        self.assertNotIn("Confirmation", text)
