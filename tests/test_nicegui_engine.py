@@ -182,3 +182,31 @@ class SavedStocksTests(unittest.TestCase):
                 rows = engine._stock_rows()
         self.assertEqual(rows[0]["ltp"], 100.0)
         self.assertEqual(engine.stocks_asof, "10-Dec 15:30")
+
+
+class ShareWithTraderTests(unittest.TestCase):
+    rows = [{"sym": "A", "wt": 10.0, "ltp": 1, "pct": 1.0, "imp": 0.1}, {"sym": "B", "wt": 5.0, "ltp": 1, "pct": -1.0, "imp": -0.05}]
+
+    def share(self, feed="websocket", asof="", open_now=True):
+        import tempfile, json
+        from Rulebased_trading import snapshot
+        engine = demo_engine()
+        engine.feed, engine.stocks_asof = feed, asof
+        with tempfile.TemporaryDirectory() as folder:
+            path = eng.Path(folder) / "live_rules.json"
+            real = snapshot.write_snapshot
+            with mock.patch.object(snapshot, "write_snapshot", lambda payload, p=path: real(payload, p)), \
+                    mock.patch.object(eng.Engine, "_market", return_value=(open_now, "")):
+                engine._share_with_trader(eng.datetime(2026, 12, 11, 10, 0), self.rows, 25800.0)
+            return json.loads(path.read_text()) if path.exists() else None
+
+    def test_live_prices_are_written_in_the_streamlit_format(self):
+        data = self.share()
+        self.assertEqual((data["gainers"], data["losers"], data["spot"]), (1, 1, 25800.0))
+        self.assertEqual(data["top5"][0]["sym"], "A")
+        self.assertTrue(data["market_open"])
+
+    def test_nothing_is_written_for_demo_saved_or_closed_market(self):
+        self.assertIsNone(self.share(feed="demo"))
+        self.assertIsNone(self.share(asof="10-Dec 15:30"))
+        self.assertIsNone(self.share(open_now=False))

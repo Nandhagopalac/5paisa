@@ -111,6 +111,7 @@ class Engine:
         self._moves_day = None
         self._candidate = None
         self._rest_stocks_at = 0.0
+        self._shared_at = 0.0
         self._saved_stocks = self._load_saved_stocks() if feed != "demo" else None
         self._stocks_saved_at = 0.0
         self.stocks_asof = ""
@@ -260,6 +261,7 @@ class Engine:
             self._save_stocks(None)
         signals = self._signals(now)
         decision = self._decision(now, stocks, signals)
+        self._share_with_trader(now, stocks, spot)
         self._build_html(now, rows, stocks)
         with self._lock:
             old = self._snap
@@ -385,6 +387,27 @@ class Engine:
             self._stocks_cache_path().write_text(json.dumps({"saved_at": datetime.now(sf.INDIA_TIME).strftime("%d-%b %H:%M"),
                                                              "quotes": quotes}), encoding="utf-8")
         except OSError:
+            pass
+
+    def _share_with_trader(self, now, stocks, spot):
+        """Write the numbers the rule trader / automatic trader read (Rulebased_trading/snapshot.py, the same file the Streamlit
+        dashboard writes), about twice a second. Never from demo prices, never from saved (old) stock prices, never when closed."""
+        if self.feed == "demo" or self.stocks_asof or time.monotonic() - self._shared_at < 0.5:
+            return
+        weighted = [r for r in stocks if r["wt"] is not None]
+        if not weighted or not self._market(now)[0]:
+            return
+        self._shared_at = time.monotonic()
+        try:
+            from Rulebased_trading.snapshot import write_snapshot
+            write_snapshot({"ts": time.time(), "market_open": True,
+                            "net_impact": sum(r["imp"] or 0 for r in weighted[:5]),
+                            "spot": float(spot) if spot else None,
+                            "gainers": sum(1 for r in weighted if r["pct"] > 0),
+                            "losers": sum(1 for r in weighted if r["pct"] < 0),
+                            "unchanged": sum(1 for r in weighted if r["pct"] == 0),
+                            "top5": [{"sym": r["sym"], "pct": r["pct"], "imp": r["imp"]} for r in weighted[:5]]})
+        except Exception:   # the dashboard must go on if the file cannot be written
             pass
 
     # ---- the entry decision (the same rule engine as the arrow-key trader) ----

@@ -1,10 +1,10 @@
-"""Automatic entry: no key press. Every half second the same checks as the arrow-key trader run; when every rule passes the order
-is sent by itself (the same order code as the arrow-key trader).
+"""Automatic LIVE trader: no key press, no paper mode. Every half second the same checks as the arrow-key trader run; when every rule
+passes, the REAL market BUY order is sent by itself (the same order code as the arrow-key trader).
 
-    python -m Rulebased_trading.auto            # PAPER: sends nothing
-    python -m Rulebased_trading.auto --live     # REAL market BUY orders, by itself
+    python -m Rulebased_trading.auto
 
-It only acts while auto_entry is "yes" in entry_rules.csv (the Trading Rules page). Always on in this mode, whatever the page says:
+It needs the NiceGUI app (or the Streamlit dashboard) running: they write the live numbers it reads. It only acts while auto_entry is
+"yes" in entry_rules.csv (the Trading Rules page). Always on in this mode, whatever the page says:
 real orders only in market hours and not after last_entry. max_orders counts every live attempt of the day (also after a restart),
 and auto_gap_seconds is the least wait between two orders, so one signal cannot fire a burst of orders.
 """
@@ -48,26 +48,25 @@ def run(args):
     if expiry is None:
         raise RuntimeError("No upcoming NIFTY expiry in scrip_master.csv.")
     trader.load_current_settings = forced_settings(trader.load_current_settings)   # hotkey.press reads it through the module
-    orderer = None
-    if args.live:
-        from Rulebased_trading.fast_order import FastOrderer
-        orderer = FastOrderer()
-        threading.Thread(target=hotkey.keep_warm, args=(orderer,), daemon=True).start()
+    # no slow fallback: if the fast order connection cannot start, stop and say why
+    from Rulebased_trading.fast_order import FastOrderer
+    orderer = FastOrderer()
+    threading.Thread(target=hotkey.keep_warm, args=(orderer,), daemon=True).start()
     cfg, error = trader.load_current_settings("")
-    print("Automatic trader · " + ("LIVE - REAL ORDERS ARE SENT BY ITSELF" if args.live else "PAPER (nothing is sent)"))
+    print("Automatic trader · LIVE - REAL ORDERS ARE SENT BY ITSELF")
     if cfg:
         print("\nSettings")
-        for line in trader.describe_lines(dataclasses.replace(cfg, confirm_order=False), expiry):
-            print(f"  • {line}")
+        for line in trader.describe_lines(cfg, expiry):
+            if not line.startswith("Confirmation"):
+                print(f"  • {line}")
         print(f"  • Automatic entry: {'ON' if cfg.auto_entry else 'OFF'} · least {cfg.auto_gap_seconds} s between orders")
     print("\nHow it works")
     for line in ("Sends the BUY order by itself the moment every rule passes",
                  "Real orders only in market hours, never after the last entry time",
+                 "Needs the NiceGUI app running (it feeds this window)",
                  "Stops sending after max orders; turn auto_entry off on the Trading Rules page to pause",
                  "Keep the dashboard running · Ctrl+C to stop"):
         print(f"  • {line}")
-    if args.live and input("\nType YES to start sending REAL orders automatically: ").strip() != "YES":
-        raise SystemExit("Not started.")
     print()
     app = hotkey.HotkeyTrader(args, contracts, expiry, orderer)
     last_order = float("-inf")
@@ -77,8 +76,8 @@ def run(args):
             moment = datetime.now(core.INDIA_TIME)
             try:
                 day = moment.date().isoformat()
-                state = hotkey.assess(cfg, moment, args.live)
-                used = max(app.attempts if app.day == day else 0, hotkey.attempts_today(day)) if args.live else (app.attempts if app.day == day else 0)
+                state = hotkey.assess(cfg, moment, True)
+                used = max(app.attempts if app.day == day else 0, hotkey.attempts_today(day))
                 send, why = decide(cfg, state, used, time.monotonic() - last_order)
             except Exception as problem:  # noqa: BLE001 - if anything is unclear, send nothing
                 send, why = False, f"could not read dashboard data ({problem})"
@@ -93,10 +92,10 @@ def run(args):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Automatic NIFTY option entry. Rules: entry_rules.csv")
-    parser.add_argument("--live", action="store_true", help="send real orders (default is paper mode)")
+    parser = argparse.ArgumentParser(description="Automatic LIVE NIFTY option entry. Rules: entry_rules.csv")
     parser.add_argument("--expiry", type=lambda text: datetime.strptime(text, "%Y-%m-%d").date())
     args = parser.parse_args()
+    args.live = True   # the order code asks for it: this program is always live
     try:
         run(args)
     except KeyboardInterrupt:
