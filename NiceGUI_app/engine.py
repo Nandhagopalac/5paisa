@@ -371,7 +371,7 @@ class Engine:
     def _save_stocks(self, rows_from):
         """Keep the last prices of the stocks on disk (at most every 30 s), so the page still shows them after market hours
         and after a restart."""
-        if time.monotonic() - self._stocks_saved_at < 30.0:
+        if self.feed == "demo" or time.monotonic() - self._stocks_saved_at < 30.0:   # never keep made-up prices
             return
         quotes = {}
         for code, _ in self.stocks:
