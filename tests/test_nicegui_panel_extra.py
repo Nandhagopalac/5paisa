@@ -39,3 +39,14 @@ class TraderBannerTests(unittest.TestCase):
         self.assertIn("Strike: 400 pts ITM", lines)
         self.assertIn("Limit: max 2 orders/day", lines)
         self.assertTrue(lines[-1].startswith("Time limit: none"))
+
+
+class RulesHiddenRowsTests(unittest.TestCase):
+    def test_range_table_labels_are_hidden_here_but_still_in_the_streamlit_layout(self):
+        try:
+            from NiceGUI_app import rules_tab
+        except ImportError:
+            self.skipTest("nicegui is not installed")
+        from Rulebased_trading import rules_tab as core
+        self.assertEqual(rules_tab.HIDDEN_ROWS, {"near_min_points", "near_max_pct"})
+        self.assertTrue(any("near_min_points" in rows for column in core.LAYOUT for _t, rows in column))

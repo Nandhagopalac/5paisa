@@ -36,6 +36,10 @@ def request_headers():
         return None
 
 
+# The strike range table with near min / near maximum labels is not in this app any more (the median bubble replaced it).
+HIDDEN_ROWS = {"near_min_points", "near_max_pct"}
+
+
 def build_rules():
     ui.add_css(CSS)
     holder = ui.column().classes("w-full gap-2")
@@ -129,6 +133,8 @@ def build_rules():
             for column in core.LAYOUT:
                 with ui.column().classes("gap-2"):
                     for title, rows in column:
+                        if set(rows) <= HIDDEN_ROWS:   # settings this page no longer uses (the Streamlit page still shows them)
+                            continue
                         with ui.element("div").classes("rules-box"):
                             ui.html(f'<div class="rules-card">{title}</div>')
                             for row in rows:
