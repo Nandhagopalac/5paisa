@@ -21,6 +21,7 @@ _ticks = {}            # (ExchType, token) -> (time received, tick)
 _counts = {"ws": 0, "rest": 0}
 _futures = set()       # tokens of futures (price only is needed from them, so the WebSocket tick is enough)
 _subscribed = set()    # (ExchType, token) already sent on the open connection
+_full = {"reached": False}   # 5paisa said 'Scrip Limit Exceeded': no more late subscriptions on this connection
 
 
 def _key(exch_type, token):
@@ -78,7 +79,7 @@ def get_option(token, now=None):
 def subscribe(client, items):
     """Late subscription on the open connection. Only items not sent before are sent. Never raises.
     Returns how many new instruments were requested (0 when the connection is not running)."""
-    if not alive():
+    if not alive() or _full["reached"]:
         return 0
     with _lock:
         new = [i for i in items if (str(i.get("ExchType")), int(i["ScripCode"])) not in _subscribed]
@@ -111,6 +112,19 @@ def new_connection():
     connection are gone, so they must be requested again."""
     with _lock:
         _subscribed.clear()
+        _full["reached"] = False
+
+
+def limit_reached():
+    """5paisa refused a subscription (scrip limit): stop asking for more on this connection. What is subscribed keeps ticking;
+    everything else comes from REST."""
+    with _lock:
+        _full["reached"] = True
+
+
+def is_full():
+    with _lock:
+        return _full["reached"]
 
 
 def count(source, number=1):

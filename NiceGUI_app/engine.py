@@ -119,6 +119,8 @@ class Engine:
         self._stop = threading.Event()
         self.ws_status = "off"
         self._limit_hit = False
+        self._ws_minimal = False   # after a scrip limit with no ticks at all: subscribe to the index and future only
+        self._ws_wait = LIMIT_RETRY_SECONDS
         self._rec_second = None
         self._cum_state, self._cum_second = None, None
         self._hist = []
@@ -188,23 +190,32 @@ class Engine:
 
     def _on_message(self, ws, message):
         if live_prices.store_message(message):
+            self._ws_wait = LIMIT_RETRY_SECONDS   # ticks are flowing: a later failure starts the back-off from the beginning
             return
         text = message.decode("utf-8", "ignore") if isinstance(message, (bytes, bytearray)) else str(message)
-        if "limit" in text.lower():   # 5paisa refuses the subscription: prices come from REST until the retry
-            self._limit_hit = True
-            asked = len(self.stocks) + len(live_prices.extra_items()) + len(live_prices.subscribed_items())
-            self.ws_status = f"scrip limit (this app asked for {asked} scrips; REST in use, retrying)"
-            try:
-                ws.close()   # ends receive_data so the loop waits and reconnects
-            except Exception:
-                pass
+        if "limit" not in text.lower():
+            return
+        asked = len(self.stocks) + len(live_prices.extra_items()) + len(live_prices.subscribed_items())
+        if live_prices.alive():
+            # ticks still arrive: only the extra strikes were refused. Keep the connection, ask for no more, use REST for the rest.
+            live_prices.limit_reached()
+            self.ws_status = f"connected (scrip limit reached at {asked}: other prices from REST)"
+            return
+        # nothing arrives at all: the quota is used up (an old connection still counted by 5paisa). Reconnect later with
+        # only the NIFTY index and future, waiting longer after every failure; the stocks come from REST meanwhile.
+        self._limit_hit, self._ws_minimal = True, True
+        self.ws_status = f"scrip limit (asked {asked}; REST in use, next try in {self._ws_wait:.0f} s)"
+        try:
+            ws.close()   # ends receive_data so the loop waits and reconnects
+        except Exception:
+            pass
 
     # ---- WebSocket (same wiring as the Streamlit dashboard) ----
     def _websocket(self):
         client = self.client
         while not self._stop.is_set():
             try:
-                req = [{"Exch": "N", "ExchType": "C", "ScripCode": code} for code, _ in self.stocks]
+                req = [] if self._ws_minimal else [{"Exch": "N", "ExchType": "C", "ScripCode": code} for code, _ in self.stocks]
                 client.connect(client.Request_Feed("mf", "s", req + live_prices.extra_items()))
                 if client.ws is None:
                     raise RuntimeError("5paisa did not initialize its WebSocket.")
@@ -214,7 +225,7 @@ class Engine:
                     live_prices.new_connection()
                     if sdk_on_open is not None:
                         sdk_on_open(ws)
-                    self.ws_status = "connected"
+                    self.ws_status = "connected" + (" (index and future only)" if self._ws_minimal else "")
 
                 client.ws.on_open = on_open
                 client.ws.on_error = lambda _w, e: setattr(self, "ws_status", f"error ({type(e).__name__})")
@@ -223,8 +234,11 @@ class Engine:
                 client.receive_data(lambda w, message: self._on_message(w, message))   # blocks until closed
             except Exception as error:
                 self.ws_status = f"error ({type(error).__name__})"
-            # After 'Scrip Limit Exceeded' 5paisa still counts the old connection, so wait for it to expire.
-            self._stop.wait(LIMIT_RETRY_SECONDS if self._limit_hit else 5)
+            wait = 5.0
+            if self._limit_hit:   # 5paisa still counts the old connection: wait longer each time (30 s, 60 s ... 5 min)
+                wait = self._ws_wait
+                self._ws_wait = min(self._ws_wait * 2, 300.0)
+            self._stop.wait(wait)
             self._limit_hit = False
 
     # ---- the price loop ----
@@ -547,7 +561,7 @@ class Engine:
             return "Demo (made-up prices)"
         if self.feed == "rest":
             return "Live (REST)"
-        return "Live (WebSocket)" if self.ws_status == "connected" else f"Live (REST fallback · ws {self.ws_status})"
+        return "Live (WebSocket)" if self.ws_status.startswith("connected") else f"Live (REST fallback · ws {self.ws_status})"
 
     def _build_html(self, now, rows, stocks):
         """Blocks are rebuilt at most 4 times a second (the prices themselves are looked at 10 times a second)."""

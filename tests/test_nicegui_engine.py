@@ -129,21 +129,45 @@ class StrikeTrackingTests(unittest.TestCase):
 
 
 class ScripLimitTests(unittest.TestCase):
-    def test_limit_message_switches_to_rest_and_closes(self):
-        engine = demo_engine()
+    def setUp(self):
+        from Option_chain import live_prices
+        self.live = live_prices
+        live_prices.new_connection()
+        live_prices._ticks.clear()
+        self.addCleanup(live_prices._ticks.clear)
+        self.addCleanup(live_prices.new_connection)
+
+    def ws(self):
         closed = []
-        ws = type("W", (), {"close": lambda self: closed.append(1)})()
+        return type("W", (), {"close": lambda self: closed.append(1)})(), closed
+
+    def test_limit_with_no_ticks_closes_and_retries_with_the_index_only(self):
+        engine = demo_engine()
+        ws, closed = self.ws()
         engine._on_message(ws, "Scrip Limit Exceeded.")
         self.assertTrue(engine._limit_hit)
+        self.assertTrue(engine._ws_minimal)
         self.assertIn("scrip limit", engine.ws_status)
         self.assertEqual(closed, [1])
 
+    def test_limit_while_ticks_flow_keeps_the_connection_and_stops_asking_for_more(self):
+        engine = demo_engine()
+        ws, closed = self.ws()
+        self.live.store_message('[{"ExchType":"C","Token":999920000,"LastRate":25800.0}]')
+        engine._on_message(ws, "Scrip Limit Exceeded.")
+        self.assertEqual(closed, [])
+        self.assertFalse(engine._limit_hit)
+        self.assertTrue(self.live.is_full())
+        self.assertTrue(engine.ws_status.startswith("connected"))
+        self.assertEqual(self.live.subscribe(object(), [{"Exch": "N", "ExchType": "D", "ScripCode": 1}]), 0)
+
     def test_ticks_and_other_text_are_ignored(self):
         engine = demo_engine()
-        ws = type("W", (), {"close": lambda self: self.fail("closed")})()
+        ws, closed = self.ws()
         engine._on_message(ws, '[{"ExchType":"C","Token":1,"LastRate":5}]')
         engine._on_message(ws, "hello")
         self.assertFalse(engine._limit_hit)
+        self.assertEqual(closed, [])
 
 
 class StrikeReplayTests(unittest.TestCase):
