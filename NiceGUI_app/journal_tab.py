@@ -160,7 +160,7 @@ def context_html(row):
 def build_journal(directory=None):
     directory = directory or HISTORY_DIR
     ui.add_css(CSS)
-    state = {"from": (date.today() - timedelta(days=30)).isoformat(), "to": date.today().isoformat(),
+    state = {"from": (journal.now_ist().date() - timedelta(days=30)).isoformat(), "to": journal.now_ist().date().isoformat(),
              "all": False, "rows": []}
     try:
         journal.import_csv(directory)   # orders logged before the journal existed
@@ -262,7 +262,7 @@ def build_journal(directory=None):
             return
         waiting = [r for r in state["rows"] if r["result"] == "sent" and r["mode"] == "LIVE"
                    and journal.broker_state(r) in ("", "pending", "executed") and (r["closed_qty"] or 0) < (r["qty"] or 0)]
-        if waiting and any(r["date"] == date.today().isoformat() for r in waiting):
+        if waiting and any(r["date"] == journal.now_ist().date().isoformat() for r in waiting):
             await sync()
 
     ui.timer(30.0, auto_sync)

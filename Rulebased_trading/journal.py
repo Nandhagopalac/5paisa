@@ -27,6 +27,11 @@ CREATE TABLE IF NOT EXISTS trades (
 )"""
 
 
+def now_ist():
+    """The current India time (naive), whatever the time zone of this computer is."""
+    return datetime.now(INDIA).replace(tzinfo=None)
+
+
 def db_path(directory):
     return Path(directory) / DB_NAME
 
@@ -64,7 +69,7 @@ def add(record, directory, context=None):
                  _number(row["spot"]), str(row["expiry"]), str(row["scrip_code"]), _number(row["qty"], int),
                  _number(row["lots"], int), str(row["product"]), str(row["mode"]), str(row["broker_order_id"] or ""),
                  str(row["result"]), json.dumps(context, default=str) if context else None,
-                 datetime.now().isoformat(timespec="seconds")))
+                 now_ist().isoformat(timespec="seconds")))
         return cursor.lastrowid if cursor.rowcount else None
     finally:
         conn.close()
@@ -130,7 +135,7 @@ def backup_today(directory, keep=60):
         return None
     folder = Path(directory) / "journal_backups"
     folder.mkdir(exist_ok=True)
-    target = folder / f"journal_{datetime.now():%Y-%m-%d}.sqlite"
+    target = folder / f"journal_{now_ist():%Y-%m-%d}.sqlite"
     if not target.exists():
         src, dst = sqlite3.connect(path), sqlite3.connect(target)
         try:
@@ -181,7 +186,7 @@ def apply_positions(directory, positions, now=None):
 
     Rows with a final exit (closed quantity = quantity) are never touched again. Several entries on one contract
     share the position's average buy price; sold quantity is given to the earliest entries first."""
-    now = (now or datetime.now()).isoformat(timespec="seconds")
+    now = (now or now_ist()).isoformat(timespec="seconds")
     by_code = {str(p.get("ScripCode")): p for p in positions if isinstance(p, dict)}
     conn = connect(directory)
     updated = 0
@@ -303,9 +308,11 @@ def _reason(order):
 
 
 def _order_time(order, now):
-    """When 5paisa says the order was made, as India clock time. 5paisa's /Date(ms)/ is sometimes a true UTC time and
-    sometimes the India clock time written as if it were UTC, so both are tried and the one that is not in the
-    future (and closest to now) wins. Plain 'YYYY-MM-DD HH:MM:SS' text is taken as India time."""
+    """When 5paisa says the order was made, as India time (IST).
+
+    In the order book, /Date(ms)/ holds the India clock time written as if it were UTC (an order made at 15:36 India
+    time shows 21:06 if it is wrongly converted again), so it is read as is. If that would be in the future, the value
+    must be real UTC and is converted to India time. Plain 'YYYY-MM-DD HH:MM:SS' text is already India time."""
     import re
     for key in ("ExchOrderTime", "OrderDateTime", "ReqTime", "Time", "BrokerOrderTime"):
         text = str(order.get(key) or "")
@@ -313,12 +320,11 @@ def _order_time(order, now):
         if found:
             try:
                 ms = int(found.group(1)) // 1000
-                true_utc = datetime.fromtimestamp(ms, tz=INDIA).replace(tzinfo=None)
                 wall = datetime.fromtimestamp(ms, tz=timezone.utc).replace(tzinfo=None)
+                true_utc = datetime.fromtimestamp(ms, tz=INDIA).replace(tzinfo=None)
             except (OverflowError, ValueError, OSError):
                 continue
-            ok = [c for c in (true_utc, wall) if c <= now + timedelta(minutes=2)]
-            return min(ok, key=lambda c: abs((now - c).total_seconds())) if ok else wall
+            return wall if wall <= now + timedelta(minutes=2) else true_utc
         plain = re.match(r"(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})", text)
         if plain:
             return datetime.strptime(" ".join(plain.groups()), "%Y-%m-%d %H:%M:%S")
@@ -329,7 +335,7 @@ def apply_order_book(directory, orders, now=None):
     """Write 5paisa's answer (executed / rejected / pending, and the reason) on every journal order, and add the BUY
     F&O orders that 5paisa has but the journal does not (placed by hand, by a script or from another app).
     Returns (updated, added)."""
-    now = now or datetime.now()
+    now = now or now_ist()
     book = {_broker_id(o): o for o in orders if isinstance(o, dict) and _broker_id(o)}
     conn = connect(directory)
     updated = 0
@@ -383,7 +389,7 @@ def apply_order_book(directory, orders, now=None):
 def record_api_order(body, head, order_result, source, why, directory):
     """Journal one order made by a script (any BUY with a BrokerOrderID or an error). Never raises."""
     try:
-        now = datetime.now()
+        now = now_ist()
         ok = head.get("status") == "0" and order_result.get("Status") == 0
         message = order_result.get("Message") or head.get("statusDescription") or ""
         context = {"kind": "manual-script", "source": source, "decided_at": f"{now:%Y-%m-%d %H:%M:%S}", "reason": why,

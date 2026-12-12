@@ -146,19 +146,20 @@ class BrokerAnswerTests(unittest.TestCase):
 
 
 class TimeAndSizeTests(unittest.TestCase):
-    def test_order_time_handles_true_utc_and_india_clock_written_as_utc(self):
-        now = datetime(2026, 12, 12, 15, 53)
-        true_utc = {"Time": "/Date(1797069989918+0530)/"}       # 10:06:29 UTC = 15:36:29 India
-        shifted = {"ExchOrderTime": "/Date(1797089789000)/"}    # 15:36:29 written as if it were UTC
-        self.assertEqual(journal._order_time(true_utc, now), datetime(2026, 12, 12, 15, 36, 29))
-        self.assertEqual(journal._order_time(shifted, now), datetime(2026, 12, 12, 15, 36, 29))
+    def test_order_time_is_india_time(self):
+        now = datetime(2026, 12, 12, 20, 10)
+        wall = {"ExchOrderTime": "/Date(1797089789000)/"}       # 15:36:29 India time written as if it were UTC
+        self.assertEqual(journal._order_time(wall, now), datetime(2026, 12, 12, 15, 36, 29))
+        # later the same evening the old reading (21:06) would no longer look like the future: still 15:36
+        self.assertEqual(journal._order_time(wall, datetime(2026, 12, 12, 23, 0)), datetime(2026, 12, 12, 15, 36, 29))
         self.assertEqual(journal._order_time({"Time": "2026-12-12 15:36:29"}, now), datetime(2026, 12, 12, 15, 36, 29))
         self.assertEqual(journal._order_time({}, now), now)
+        self.assertEqual(journal.now_ist().tzinfo, None)
 
     def test_earlier_wrongly_timed_import_is_corrected_on_the_next_sync(self):
         with tempfile.TemporaryDirectory() as d:
             book = [{"BrokerOrderId": 5, "OrderStatus": "Rejected", "BuySell": "B", "ExchType": "D", "Qty": 65,
-                     "ScripName": "NIFTY 15 DEC 2026 PE 26700.00", "Time": "/Date(1797069989918+0530)/"}]
+                     "ScripName": "NIFTY 15 DEC 2026 PE 26700.00", "Time": "/Date(1797089789918+0530)/"}]
             journal.apply_order_book(d, book, datetime(2026, 12, 12, 15, 53))
             conn = journal.connect(d)
             conn.execute("UPDATE trades SET time='21:06:29'")
