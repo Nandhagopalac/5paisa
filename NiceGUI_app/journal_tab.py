@@ -27,6 +27,10 @@ CSS = """
 .jr-pos{color:#0f766e;font-weight:700}.jr-neg{color:#b91c1c;font-weight:700}
 .jr-side-CE{color:#0f766e;font-weight:700}.jr-side-PE{color:#b91c1c;font-weight:700}
 .jr-dim{color:#94a3b8}
+.jr-table td.why{white-space:normal;min-width:260px;max-width:460px;font-size:12px}
+.jr-kind-rule{background:#dbeafe;color:#1e3a8a;border-radius:4px;padding:1px 6px;font-weight:600}
+.jr-kind-manual{background:#ffedd5;color:#9a3412;border-radius:4px;padding:1px 6px;font-weight:700}
+.jr-kind-unknown{color:#64748b}
 .jr-scroll{max-height:560px;overflow:auto;border-radius:8px;box-shadow:0 1px 4px rgba(20,33,61,.08)}
 """
 
@@ -43,37 +47,57 @@ def price(value):
 
 def chips_html(rows):
     s = journal.summary(rows)
+    by = {w: journal.summary(only_kind(rows, w)) for w in ("rule", "manual")}
     cards = [("Orders sent", str(s["orders"]), ""),
              ("Rejected / failed", f'{s["rejected"]} / {s["failed"]}', "loss" if s["rejected"] or s["failed"] else ""),
              ("Closed P&L", f'{s["pnl"]:+,.0f}', "win" if s["pnl"] > 0 else "loss" if s["pnl"] < 0 else ""),
              ("Open P&L", f'{s["open_pnl"]:+,.0f}', ""),
-             ("Won / lost", f'{s["wins"]} / {s["losses"]}', "")]
+             ("Won / lost", f'{s["wins"]} / {s["losses"]}', ""),
+             ("Rule-based orders · P&L", f'{by["rule"]["orders"]} · {by["rule"]["pnl"]:+,.0f}', ""),
+             ("Manual orders · P&L", f'{by["manual"]["orders"]} · {by["manual"]["pnl"]:+,.0f}', "")]
     return '<div class="jr-chips">' + "".join(
         f'<div class="jr-chip {kind}">{title}<b>{value}</b></div>' for title, value, kind in cards) + "</div>"
+
+
+def trigger_line(row, ctx):
+    """One line for the table: the rules that matched, or that no rule made this entry."""
+    if not journal.is_rule(row):
+        return "not placed by the rules" if journal.kind_of(row) != "unknown" else ""
+    checks = [c for c in ctx.get("checks", []) if c.get("ok")]
+    text = " · ".join(f'{c["name"]} ({c["detail"]})' for c in checks)
+    return text[:110] + ("…" if len(text) > 110 else "")
+
+
+def only_kind(rows, which):
+    """which = all / rule / manual."""
+    if which == "all":
+        return list(rows)
+    return [r for r in rows if journal.kind_of(r).startswith(which)]
 
 
 def table_html(rows):
     if not rows:
         return '<div class="jr-dim" style="padding:12px">No orders in this period yet.</div>'
-    head = ("Date", "Time", "Side", "Strike", "Qty", "Spot", "Entry", "Exit", "P&L", "Open P&L", "Status", "Source", "Why", "Note")
+    head = ("Date", "Time", "Side", "Strike", "Qty", "Spot", "Entry", "Exit", "P&L", "Open P&L", "Status", "Type", "What matched / why", "Note")
     body = []
     for r in rows:
         status = journal.status_of(r)
         note = html.escape(r["note"] or "")
         ctx = journal.context_of(r)
-        source = html.escape(str(ctx.get("source", "")))
+        kind = journal.kind_of(r)
+        source = f'<span class="jr-kind-{kind.split("-")[0]}">{html.escape(journal.KINDS[kind])}</span>'
         reason_text = r["broker_reason"] or ""
         if status == "failed":
             reason_text = str(r["result"]).partition(":")[2].strip()
-        why = html.escape(((reason_text + " | ") if reason_text else "") + str(ctx.get("reason", ""))[:70])
+        why = html.escape(((reason_text + " | ") if reason_text else "") + trigger_line(r, ctx))
         body.append(
             f'<tr class="jr-row" onclick="emitEvent(\'journal_click\', {{id: {r["id"]}}})">'
             f'<td>{r["date"]}</td><td>{r["time"]}</td><td class="jr-side-{html.escape(str(r["side"]))}">{html.escape(str(r["side"]))}</td>'
-            f'<td class="num">{(r["strike"] or 0):,.0f}</td><td class="num">{r["qty"] or ""}</td>'
+            f'<td class="num">{f'{r["strike"]:,.0f}' if r["strike"] else "-"}</td><td class="num">{r["qty"] or ""}</td>'
             f'<td class="num">{price(r["spot"])}</td><td class="num">{price(r["entry_price"])}</td>'
             f'<td class="num">{price(r["exit_price"])}</td><td class="num">{money(r["pnl"])}</td>'
             f'<td class="num">{money(r["open_pnl"])}</td><td class="{"jr-neg" if status in ("rejected", "failed") else ""}">{html.escape(status)} ({html.escape(str(r["mode"]))})</td>'
-            f'<td>{source}</td><td title="{html.escape(reason_text + " | " + str(ctx.get("reason", "")), quote=True)}">{why}</td>'
+            f'<td>{source}</td><td class="why" title="{html.escape(reason_text + chr(10) + str(ctx.get("reason", "")), quote=True)}">{why}</td>'
             f'<td>{note[:40]}</td></tr>')
     return ('<div class="jr-scroll"><table class="jr-table"><tr>' + "".join(f"<th>{h}</th>" for h in head) + "</tr>"
             + "".join(body) + "</table></div>")
@@ -83,10 +107,10 @@ def csv_text(rows):
     out = io.StringIO()
     names = [c for c in journal.COLUMNS if c != "context"]
     writer = csv.writer(out)
-    writer.writerow(names + ["source", "reason", "decided_at"])
+    writer.writerow(names + ["type", "source", "reason", "decided_at"])
     for r in rows:
         ctx = journal.context_of(r)
-        writer.writerow([r[n] for n in names] + [ctx.get("source", ""), ctx.get("reason", ""), ctx.get("decided_at", "")])
+        writer.writerow([r[n] for n in names] + [journal.KINDS[journal.kind_of(r)], ctx.get("source", ""), ctx.get("reason", ""), ctx.get("decided_at", "")])
     return out.getvalue()
 
 
@@ -110,9 +134,9 @@ def context_html(row):
         why_not = row.get("broker_reason") or str(row["result"]).partition(":")[2].strip() or ctx.get("api_message", "")
         head += (f'<div style="margin-bottom:6px"><b>5paisa:</b> {html.escape(str(row.get("broker_status") or row["result"]))}'
                  + (f' · {html.escape(str(why_not))}' if why_not else "") + "</div>")
-    head += (f'<div style="margin-bottom:6px"><b>{html.escape(str(ctx.get("source") or "unknown").capitalize())} entry</b>'
+    head += (f'<div style="margin-bottom:6px"><b>{html.escape(journal.KINDS[journal.kind_of(row)])}</b>'
             f' · decided {html.escape(str(ctx.get("decided_at", "")))}</div>'
-            f'<div style="margin-bottom:8px">{html.escape(str(ctx.get("reason", "")))}</div>')
+            f'<div style="margin-bottom:8px;white-space:pre-line">{html.escape(str(ctx.get("reason", "")))}</div>')
     lines = "".join(f'<tr><td class="{"jr-pos" if c["ok"] else "jr-neg"}">{"✓" if c["ok"] else "✗"}</td>'
                     f'<td>{html.escape(c["name"])}</td><td>{html.escape(c["detail"])}</td></tr>' for c in ctx.get("checks", []))
     extra = []
@@ -150,6 +174,8 @@ def build_journal(directory=None):
         start = ui.input("From", value=state["from"]).props("dense outlined type=date").classes("w-36")
         end = ui.input("To", value=state["to"]).props("dense outlined type=date").classes("w-36")
         every = ui.switch("Include paper / skipped / cancelled")
+        which = ui.select({"all": "All entries", "rule": "Rule-based only", "manual": "Manual only"}, value="all"
+                          ).props("dense outlined").classes("w-40")
         auto = ui.switch("Auto-update from 5paisa", value=True)
         sync_button = ui.button("Update exits and P&L from 5paisa").props("dense no-caps color=primary")
         ui.button("Download CSV", on_click=lambda: ui.download.content(csv_text(state["rows"]).encode(), "journal.csv")
@@ -161,7 +187,8 @@ def build_journal(directory=None):
     def refresh():
         include = ("sent", "failed", "paper", "skipped", "cancelled") if every.value else ("sent", "failed")
         try:
-            state["rows"] = journal.trades(directory, start.value or None, end.value or None, include)
+            state["rows"] = only_kind(journal.trades(directory, start.value or None, end.value or None, include),
+                                      which.value)
         except Exception as error:  # noqa: BLE001
             state["rows"] = []
             status.set_text(f"journal unreadable: {error}")
@@ -180,7 +207,7 @@ def build_journal(directory=None):
         refresh()
 
     sync_button.on_click(sync)
-    for control in (start, end, every):
+    for control in (start, end, every, which):
         control.on_value_change(lambda _: refresh())
 
     with ui.dialog() as dialog, ui.card().classes("w-[640px] max-w-full"):

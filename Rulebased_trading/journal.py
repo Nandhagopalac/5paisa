@@ -201,6 +201,31 @@ def broker_state(row):
     return text
 
 
+KINDS = {"rule-auto": "Rule-based · automatic", "rule-key": "Rule-based · key press",
+         "manual-script": "MANUAL · script (not rules)", "manual-other": "MANUAL · app/other (not rules)",
+         "unknown": "Unknown (no record)"}
+
+
+def kind_of(row):
+    """Who made the entry: rule-auto, rule-key, manual-script, manual-other or unknown (older rows are worked out)."""
+    ctx = context_of(row)
+    kind = ctx.get("kind")
+    if kind in KINDS:
+        return kind
+    source = str(ctx.get("source") or "")
+    if source == "automatic":
+        return "rule-auto"
+    if source == "manual script":
+        return "manual-script"
+    if source == "5paisa order book":
+        return "manual-other"
+    return "rule-key" if ctx.get("checks") else "unknown"
+
+
+def is_rule(row):
+    return kind_of(row).startswith("rule")
+
+
 def status_of(row):
     """What the tab shows: 5paisa's answer when known, else that the order was only handed to the API."""
     if row["result"] != "sent":
@@ -292,7 +317,7 @@ def apply_order_book(directory, orders, now=None):
         side, strike = parse_contract(order.get("ScripName"))
         moment = _order_time(order, now)
         qty = int(_first(order, "Qty") or 0)
-        context = {"source": "5paisa order book", "decided_at": f"{moment:%Y-%m-%d %H:%M:%S}",
+        context = {"kind": "manual-other", "source": "5paisa order book", "decided_at": f"{moment:%Y-%m-%d %H:%M:%S}",
                    "reason": "Found in the 5paisa order book but not sent by the rule traders: placed by hand, by a "
                              "script or from another app. No rule checks were saved for it."}
         new = add({"date": f"{moment:%Y-%m-%d}", "time": f"{moment:%H:%M:%S}", "side": side, "strike": strike,
@@ -312,7 +337,7 @@ def record_api_order(body, head, order_result, source, why, directory):
         now = datetime.now()
         ok = head.get("status") == "0" and order_result.get("Status") == 0
         message = order_result.get("Message") or head.get("statusDescription") or ""
-        context = {"source": source, "decided_at": f"{now:%Y-%m-%d %H:%M:%S}", "reason": why,
+        context = {"kind": "manual-script", "source": source, "decided_at": f"{now:%Y-%m-%d %H:%M:%S}", "reason": why,
                    "api_message": message}
         add({"date": f"{now:%Y-%m-%d}", "time": f"{now:%H:%M:%S}", "side": "", "strike": "", "expiry": "",
              "scrip_code": str(body.get("ScripCode", "")), "qty": body.get("Qty", ""), "lots": "",

@@ -149,7 +149,7 @@ class WhyTests(unittest.TestCase):
         from Rulebased_trading.rules import Check
         checks = [Check("Top 3 positive", True, "A +0.3%"), Check("x", False, "no")]
         first = trader.why_text("CE", checks, {"source": "automatic", "last_entry": None, "order_number": 1, "max_orders": 5})
-        self.assertIn("Automatic entry: BUY CE", first)
+        self.assertIn("Rule-based entry, sent automatically: BUY CE", first)
         self.assertIn("A +0.3%", first)
         self.assertNotIn("no)", first)
         self.assertIn("First CE entry today", first)
@@ -157,7 +157,7 @@ class WhyTests(unittest.TestCase):
         more = trader.why_text("PE", checks, {"source": "automatic", "last_entry": 25900.0, "step": 10,
                                               "synthetic": 25850.0, "order_number": 2, "max_orders": 5})
         self.assertIn("below the last PE entry's 25,900.00 - 10 pts", more)
-        self.assertTrue(trader.why_text("CE", checks, {}).startswith("Manual entry"))
+        self.assertIn("key press", trader.why_text("CE", checks, {}))
 
     def test_context_is_saved_with_source_reason_and_settings(self):
         from Rulebased_trading import config
@@ -168,6 +168,20 @@ class WhyTests(unittest.TestCase):
             saved = journal.context_of(journal.trades(d)[0])
             self.assertEqual((saved["source"], saved["reason"]), ("automatic", "because"))
             self.assertIn("max_orders", saved["settings"])
+
+
+class KindTests(unittest.TestCase):
+    def test_kind_of_every_way_an_order_can_be_made(self):
+        def row(ctx):
+            return {"context": json.dumps(ctx) if ctx is not None else None}
+        self.assertEqual(journal.kind_of(row({"source": "automatic"})), "rule-auto")
+        self.assertEqual(journal.kind_of(row({"checks": [{"name": "x", "ok": True, "detail": ""}]})), "rule-key")
+        self.assertEqual(journal.kind_of(row({"source": "manual script"})), "manual-script")
+        self.assertEqual(journal.kind_of(row({"source": "5paisa order book"})), "manual-other")
+        self.assertEqual(journal.kind_of(row(None)), "unknown")
+        self.assertEqual(journal.kind_of(row({"kind": "rule-auto"})), "rule-auto")
+        self.assertTrue(journal.is_rule(row({"kind": "rule-key"})))
+        self.assertFalse(journal.is_rule(row({"kind": "manual-script"})))
 
 
 class TabTests(unittest.TestCase):
@@ -183,12 +197,16 @@ class TabTests(unittest.TestCase):
             self.assertNotIn("<b>x</b>", tab.table_html(rows))
             self.assertIn("✗", tab.context_html(rows[0]))
             journal.add(rec(time="10:30:00", broker_order_id="Z"), d,
-                        {"source": "automatic", "reason": "Automatic entry: BUY CE", "decided_at": "2026-12-11 10:30:00",
+                        {"source": "automatic", "reason": "Rule-based entry: BUY CE", "decided_at": "2026-12-11 10:30:00",
                          "checks": []})
             shown = journal.trades(d)
-            self.assertIn("Automatic entry: BUY CE", tab.table_html(shown))
+            self.assertIn("Rule-based entry: BUY CE", tab.table_html(shown))
             self.assertIn("decided 2026-12-11 10:30:00", tab.context_html(shown[0]))
-            self.assertIn("Automatic entry: BUY CE", tab.csv_text(shown))
+            self.assertIn("Rule-based", tab.table_html(shown))
+            only = journal.trades(d)
+            self.assertEqual(len(tab.only_kind(only, "manual")), 0)
+            self.assertEqual(len(tab.only_kind(only, "rule")), len(only))
+            self.assertIn("Rule-based entry: BUY CE", tab.csv_text(shown))
             self.assertIn("Orders sent", tab.chips_html(rows))
             self.assertIn("2026-12-11", tab.csv_text(rows))
             self.assertIn("No orders", tab.table_html([]))

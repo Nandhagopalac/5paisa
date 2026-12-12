@@ -285,21 +285,22 @@ ENTRY_NOTES = {}   # set by the automatic trader just before it presses: why thi
 
 
 def why_text(side, checks, notes):
-    """The reason for an entry in plain words, saved in the journal."""
-    who = "Automatic entry" if notes.get("source") == "automatic" else "Manual entry"
-    parts = [f"{who}: BUY {side} because every enabled rule passed ("
-             + "; ".join(f"{c.name}: {c.detail}" for c in checks if c.ok) + ")."]
+    """Why the rules made this entry, in plain words, saved in the journal (one fact per line)."""
+    how = "automatically" if notes.get("source") == "automatic" else "with a key press (the rules had all passed)"
+    lines = [f"Rule-based entry, sent {how}: BUY {side}.",
+             "Every enabled rule matched at that moment:"]
+    lines += [f"  \u2713 {c.name} \u2013 {c.detail}" for c in checks if c.ok]
     if notes.get("source") == "automatic":
         last, step, synthetic = notes.get("last_entry"), notes.get("step", 0), notes.get("synthetic")
         if last is None:
-            parts.append(f"First {side} entry today, so no scale-in condition applied.")
+            lines.append(f"First {side} entry today, so no scale-in condition applied.")
         elif synthetic is not None:
             word, sign = ("above", "+") if side == "CE" else ("below", "-")
-            parts.append(f"Scale-in: synthetic future {synthetic:,.2f} is {word} the last {side} entry's {last:,.2f} "
-                         f"{sign} {step:g} pts.")
+            lines.append(f"Scale-in rule: synthetic future {synthetic:,.2f} is {word} the last {side} entry's "
+                         f"{last:,.2f} {sign} {step:g} pts.")
         if notes.get("order_number"):
-            parts.append(f"Order {notes['order_number']} of max {notes.get('max_orders')} today.")
-    return " ".join(parts)
+            lines.append(f"Order {notes['order_number']} of max {notes.get('max_orders')} today.")
+    return "\n".join(lines)
 
 
 def journal_context(side, rows, day, cfg):
@@ -312,7 +313,8 @@ def journal_context(side, rows, day, cfg):
         last = rows[-1] if rows else {}
         synthetic = (float(last["strike"]) + float(last["ce"]) - float(last["pe"])) if last else None
         notes = dict(ENTRY_NOTES)
-        return {"source": notes.get("source", "manual"), "decided_at": f"{now:%Y-%m-%d %H:%M:%S}",
+        kind = "rule-auto" if notes.get("source") == "automatic" else "rule-key"
+        return {"kind": kind, "source": notes.get("source", "key press"), "decided_at": f"{now:%Y-%m-%d %H:%M:%S}",
                 "reason": why_text(side, checks, notes), "notes": notes,
                 "settings": dataclasses.asdict(cfg),
                 "checks": [{"name": c.name, "ok": bool(c.ok), "detail": c.detail} for c in checks],
