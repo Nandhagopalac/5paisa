@@ -10,12 +10,13 @@ and auto_gap_seconds is the least wait between two orders, so one signal cannot 
 """
 import argparse
 import dataclasses
+import json
 import threading
 import time
 from datetime import datetime
 
 from Option_chain import synthetic_future as core
-from Rulebased_trading import hotkey, trader
+from Rulebased_trading import hotkey, rules, trader
 
 LOOP_SECONDS = 0.5
 
@@ -28,8 +29,55 @@ def forced_settings(original):
     return load
 
 
-def decide(cfg, state, used, since_last):
-    """(send, why not). The order is sent only when auto_entry is on, every rule passes, orders are left and the gap has passed."""
+MEMORY_FILE = "auto_entries.json"
+
+
+def synthetic_of(row):
+    """The ATM synthetic future of one signal-log row: strike + CE - PE (what the Live tab shows)."""
+    return float(row["strike"]) + float(row["ce"]) - float(row["pe"])
+
+
+def fresh_synthetic(rows, moment):
+    """The synthetic future of the newest signal row, or None when that row is older than MAX_SIGNAL_AGE (the dashboard stopped)."""
+    if not rows:
+        return None
+    try:
+        if not 0 <= rules.now_seconds(moment) - rules.seconds_of_day(rows[-1]["time"]) <= rules.MAX_SIGNAL_AGE:
+            return None
+        return synthetic_of(rows[-1])
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+class Memory:
+    """The synthetic future at the last automatic entry of each side, today. Kept on disk, so a restart does not forget it."""
+    def __init__(self, day, directory=None):
+        self.day, self.path = day, (directory or trader.HISTORY_DIR) / MEMORY_FILE
+        self.entries = {}
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+            if data.get("day") == day:
+                self.entries = data.get("entries", {})
+        except (OSError, ValueError, AttributeError):
+            pass
+
+    def last(self, side):
+        found = self.entries.get(side)
+        return None if not found else float(found["synthetic"])
+
+    def record(self, side, synthetic, clock):
+        self.entries[side] = {"synthetic": synthetic, "time": clock}
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self.path.write_text(json.dumps({"day": self.day, "entries": self.entries}), encoding="utf-8")
+        except OSError:
+            pass
+
+
+def decide(cfg, state, used, since_last, synthetic=None, last_entry=None):
+    """(send, why not). An order goes only when auto_entry is on, every rule passes, orders are left, the gap has passed and,
+    for a second or later entry on the same side, the synthetic future has moved on in the trade's favour:
+    CE needs it ABOVE the last CE entry's value (+ add_step_points), PE needs it BELOW the last PE entry's (- add_step_points)."""
     if not cfg.auto_entry:
         return False, "auto_entry is OFF (switch it on in Trading Rules)"
     if state.blocked:
@@ -38,6 +86,13 @@ def decide(cfg, state, used, since_last):
         return False, f"max {cfg.max_orders} orders reached today"
     if since_last < cfg.auto_gap_seconds:
         return False, f"waiting {cfg.auto_gap_seconds - since_last:.0f} s since the last order"
+    if synthetic is None:
+        return False, "no fresh synthetic future from the dashboard"
+    if last_entry is not None:
+        if state.side == "CE" and not synthetic > last_entry + cfg.add_step_points:
+            return False, f"next CE entry waits: synthetic future {synthetic:,.2f} must be above {last_entry + cfg.add_step_points:,.2f}"
+        if state.side == "PE" and not synthetic < last_entry - cfg.add_step_points:
+            return False, f"next PE entry waits: synthetic future {synthetic:,.2f} must be below {last_entry - cfg.add_step_points:,.2f}"
     return True, ""
 
 
@@ -76,6 +131,7 @@ def run(args):
     print()
     app = hotkey.HotkeyTrader(args, contracts, expiry, orderer)
     last_order = float("-inf")
+    memory = None
     while True:
         cfg, error = trader.load_current_settings(error)
         if cfg:
@@ -87,12 +143,17 @@ def run(args):
                 day = moment.date().isoformat()
                 state = hotkey.assess(cfg, moment, True)
                 used = max(app.attempts if app.day == day else 0, hotkey.attempts_today(day))
-                send, why = decide(cfg, state, used, time.monotonic() - last_order)
+                if memory is None or memory.day != day:
+                    memory = Memory(day)
+                synthetic = fresh_synthetic(state.rows, moment)
+                send, why = decide(cfg, state, used, time.monotonic() - last_order, synthetic, memory.last(state.side))
             except Exception as problem:  # noqa: BLE001 - if anything is unclear, send nothing
                 send, why = False, f"could not read dashboard data ({problem})"
             if send:
-                print(f"\n   AUTO: every rule passed at {moment:%H:%M:%S} ({state.side})")
+                print(f"\n   AUTO: every rule passed at {moment:%H:%M:%S} ({state.side}) · synthetic future {synthetic:,.2f}")
                 sent = app.press(moment)
+                if sent:    # remembered (and saved) for the next entry's rule, also when the broker answer was unclear
+                    memory.record(state.side, synthetic, f"{moment:%H:%M:%S}")
                 # the gap starts now even if the send turned out unclear; a press that sent nothing only waits a few seconds
                 last_order = time.monotonic() if sent else time.monotonic() - max(0, cfg.auto_gap_seconds - 5)
             else:

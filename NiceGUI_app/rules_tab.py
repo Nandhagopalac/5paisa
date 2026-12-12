@@ -43,11 +43,15 @@ HIDDEN_ROWS = {"near_min_points", "near_max_pct"}
 # Automatic entry: settings that only the automatic trader (Rulebased_trading/auto.py) reads. Shown on this page only.
 core.LABELS.setdefault("auto_entry", "Send the order by itself")
 core.LABELS.setdefault("auto_gap_seconds", "Least seconds between orders")
+core.LABELS.setdefault("add_step_points", "Next entry: synthetic future must move (pts)")
 core.HELP.setdefault("auto_entry", "Only for the automatic trader (start_live_auto.cmd). On: it sends the real BUY order the moment every "
                                    "rule passes, with no key press. It still obeys Max orders, Stop at and market hours. Off: it sends nothing.")
+core.HELP.setdefault("add_step_points", "Automatic trader, second and later entries of the same side. CE: the synthetic future (strike + CE - PE) must be above the "
+                                        "last CE entry's value by at least this many points; PE: below the last PE entry's. 0 = any move in your favour. "
+                                        "Every other rule must pass again too.")
 core.HELP.setdefault("auto_gap_seconds", "Automatic trader only: the least wait between two orders (1 = as soon as the rules pass again; Max orders still caps the day).")
 LAYOUT = [list(column) for column in core.LAYOUT]
-LAYOUT[1].append(("🤖 Automatic entry", ["auto_entry", "auto_gap_seconds"]))
+LAYOUT[1].append(("🤖 Automatic entry", ["auto_entry", "auto_gap_seconds", "add_step_points"]))
 
 
 def build_rules():

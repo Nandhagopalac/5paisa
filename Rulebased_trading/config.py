@@ -36,6 +36,7 @@ class Settings:
     signal_strike_trend: bool = True
     auto_entry: bool = False           # only the automatic trader (auto.py) reads these two; off = it sends nothing
     auto_gap_seconds: int = 1          # automatic trader: least seconds between two orders
+    add_step_points: int = 0           # automatic trader: the synthetic future must be this many points beyond the last entry's (same side)
     near_min_points: int = 8           # range table label only: "near min" up to this many points above MIN (0 = off)
     near_max_pct: int = 80             # range table label only: "near maximum" from this % of MIN to MAX
 
@@ -44,7 +45,8 @@ _BOOLS = {"allow_ce", "allow_pe", "use_top_stocks", "use_impact", "use_breadth",
           "signal_buy_only", "signal_show_no_buy", "auto_entry",
           "signal_strike_trend"}
 _INTS = {"top_stocks": 1, "breadth_up_min": 0, "itm_steps": 1, "itm_points": 0, "lots": 1, "lot_size": 1,
-         "max_orders": 1, "signal_lookback": 1, "near_max_pct": 1, "near_min_points": 0, "auto_gap_seconds": 1}
+         "max_orders": 1, "signal_lookback": 1, "near_max_pct": 1, "near_min_points": 0, "auto_gap_seconds": 1,
+         "add_step_points": 0}
 _RETIRED = {"buy_streak"}   # BUY-in-a-row rule was removed; an old line in entry_rules.csv is ignored
 _YES = {"yes", "y", "true", "1", "on"}
 _NO = {"no", "n", "false", "0", "off"}

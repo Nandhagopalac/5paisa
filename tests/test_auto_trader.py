@@ -13,7 +13,7 @@ class DecideTests(unittest.TestCase):
 
     def test_sends_only_when_everything_allows(self):
         cfg = settings(auto_entry=True, max_orders=2, auto_gap_seconds=60)
-        self.assertEqual(auto.decide(cfg, self.ready, 0, 999), (True, ""))
+        self.assertEqual(auto.decide(cfg, self.ready, 0, 999, 25949.6), (True, ""))
 
     def test_off_by_default(self):
         send, why = auto.decide(settings(), self.ready, 0, 999)
@@ -44,9 +44,10 @@ class SettingsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             config.parse("auto_gap_seconds,0")
 
-    def test_the_shipped_rules_file_still_loads_with_auto_off(self):
-        cfg = config.load_settings()
-        self.assertFalse(cfg.auto_entry)
+    def test_the_rules_file_in_the_folder_loads(self):
+        cfg = config.load_settings()          # it is the user's own saved copy: only check that it is readable
+        self.assertIsInstance(cfg.auto_entry, bool)
+        self.assertGreaterEqual(cfg.add_step_points, 0)
 
 
 class ShowSettingsTests(unittest.TestCase):
@@ -59,3 +60,64 @@ class ShowSettingsTests(unittest.TestCase):
         self.assertIn("Rules changed - now", text)
         self.assertIn("Automatic entry: ON", text)
         self.assertNotIn("Confirmation", text)
+
+
+class ScaleInTests(unittest.TestCase):
+    cfg = settings(auto_entry=True, max_orders=5, auto_gap_seconds=1, add_step_points=10)
+
+    def decide(self, side, synthetic, last):
+        return auto.decide(self.cfg, hotkey.State(side=side), 1, 999, synthetic, last)
+
+    def test_the_first_entry_of_a_side_goes_at_once(self):
+        self.assertTrue(self.decide("CE", 25950.0, None)[0])
+        self.assertTrue(self.decide("PE", 25950.0, None)[0])
+
+    def test_a_second_ce_needs_the_synthetic_future_above_the_last_entry_plus_the_step(self):
+        self.assertFalse(self.decide("CE", 25949.0, 25950.0)[0])          # lower
+        self.assertFalse(self.decide("CE", 25950.0, 25950.0)[0])          # equal
+        self.assertFalse(self.decide("CE", 25959.9, 25950.0)[0])          # higher but less than the 10 point step
+        send, why = self.decide("CE", 25960.5, 25950.0)
+        self.assertTrue(send, why)
+
+    def test_a_second_pe_is_the_mirror_image(self):
+        self.assertFalse(self.decide("PE", 25951.0, 25950.0)[0])
+        self.assertFalse(self.decide("PE", 25945.0, 25950.0)[0])
+        self.assertTrue(self.decide("PE", 25939.0, 25950.0)[0])
+
+    def test_without_a_fresh_synthetic_future_nothing_is_sent(self):
+        send, why = self.decide("CE", None, None)
+        self.assertFalse(send)
+        self.assertIn("synthetic", why)
+
+    def test_every_other_rule_still_has_to_pass_and_max_orders_still_caps(self):
+        blocked = hotkey.State(side="CE", blocked="rule not met: breadth")
+        self.assertFalse(auto.decide(self.cfg, blocked, 1, 999, 26000.0, 25950.0)[0])
+        self.assertFalse(auto.decide(self.cfg, hotkey.State(side="CE"), 5, 999, 26000.0, 25950.0)[0])
+
+
+class MemoryTests(unittest.TestCase):
+    def test_last_entry_is_kept_on_disk_per_side_and_per_day(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as folder:
+            first = auto.Memory("2026-12-14", Path(folder))
+            self.assertIsNone(first.last("CE"))
+            first.record("CE", 25949.6, "09:21:05")
+            again = auto.Memory("2026-12-14", Path(folder))           # a restart
+            self.assertEqual(again.last("CE"), 25949.6)
+            self.assertIsNone(again.last("PE"))
+            self.assertIsNone(auto.Memory("2026-12-15", Path(folder)).last("CE"))   # tomorrow starts empty
+
+
+class SyntheticTests(unittest.TestCase):
+    def test_synthetic_future_of_a_log_row(self):
+        row = {"time": "10:00:00", "strike": "25900", "ce": "163.50", "pe": "113.90"}
+        self.assertAlmostEqual(auto.synthetic_of(row), 25949.6)
+
+    def test_old_rows_give_no_synthetic_future(self):
+        import datetime
+        row = {"time": "10:00:00", "strike": "25900", "ce": "163.50", "pe": "113.90"}
+        moment = datetime.datetime(2026, 12, 14, 10, 0, 2)
+        self.assertAlmostEqual(auto.fresh_synthetic([row], moment), 25949.6)
+        self.assertIsNone(auto.fresh_synthetic([row], datetime.datetime(2026, 12, 14, 10, 1, 0)))
+        self.assertIsNone(auto.fresh_synthetic([], moment))
