@@ -357,7 +357,7 @@ def handle_entry(args, cfg, contracts, expiry, side, signal_rows, moment, day, s
             print("   Rules no longer hold - order NOT sent.")
             log_trade(dict(record, time=f"{now:%H:%M:%S}", result="cancelled: rules changed"))
             return 0
-    env = dict(os.environ, FP_CONFIG=str(PROJECT_ROOT / "config.ini"))
+    env = dict(os.environ, FP_CONFIG=str(PROJECT_ROOT / "config.ini"), FP_NO_JOURNAL="1")
     if args.live and orderer is not None:
         ok, broker_id, message, ms = orderer.place(code, qty, cfg.intraday)
         returncode = 0 if ok else 1

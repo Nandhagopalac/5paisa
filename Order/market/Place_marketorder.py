@@ -119,6 +119,20 @@ def get_access_token(settings):
     return token
 
 
+def journal_order(args, body, head, order_result):
+    """Also write this order to the trading journal (data/history/journal.sqlite). Never stops the order."""
+    try:
+        if args.side != "B" or os.environ.get("FP_NO_JOURNAL"):   # the rule trader journals its own orders
+            return
+        sys.path.insert(0, str(PROJECT_ROOT))
+        from Rulebased_trading import journal
+        journal.record_api_order(body, head, order_result, "manual script",
+                                 "Placed by running Place_marketorder.py by hand (not by the rule traders). "
+                                 "No rule checks apply.", PROJECT_ROOT / "data" / "history")
+    except Exception as error:  # noqa: BLE001
+        print(f"(journal not saved: {error})")
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Place a regular 5paisa market order (dry run unless --confirm is used)."
@@ -201,6 +215,7 @@ def main():
     order_result = result.get("body") or {}
     if not isinstance(head, dict) or not isinstance(order_result, dict):
         raise RuntimeError("5paisa returned an unexpected response format.")
+    journal_order(args, body, head, order_result)
     if head.get("status") == "0" and order_result.get("Status") == 0:
         print(
             "\nMarket order accepted. "

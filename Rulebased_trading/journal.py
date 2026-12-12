@@ -7,13 +7,14 @@ Nothing here can stop an order: a journal error is printed and ignored.
 """
 import json
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 DB_NAME = "journal.sqlite"
+INDIA = timezone(timedelta(hours=5, minutes=30))
 COLUMNS = ["id", "date", "time", "side", "strike", "points_itm", "spot", "expiry", "scrip_code", "qty", "lots",
            "product", "mode", "broker_order_id", "result", "context", "entry_price", "exit_time", "exit_price",
-           "closed_qty", "pnl", "open_pnl", "note", "synced_at", "created_at"]
+           "closed_qty", "pnl", "open_pnl", "note", "synced_at", "created_at", "broker_status", "broker_reason"]
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS trades (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -36,6 +37,10 @@ def connect(directory):
     conn = sqlite3.connect(path, timeout=5)
     conn.row_factory = sqlite3.Row
     conn.execute(SCHEMA)
+    have = {r["name"] for r in conn.execute("PRAGMA table_info(trades)")}
+    for name in ("broker_status", "broker_reason"):   # added later: older journal files get them here
+        if name not in have:
+            conn.execute(f"ALTER TABLE trades ADD COLUMN {name} TEXT")
     return conn
 
 
@@ -156,6 +161,8 @@ def apply_positions(directory, positions, now=None):
                 position = by_code.get(row["scrip_code"])
                 if position is None or (row["closed_qty"] or 0) >= (row["qty"] or 0) > 0:
                     continue
+                if broker_state(dict(row)) in ("rejected", "cancelled"):
+                    continue
                 buy = _first(position, "BuyAvgRate")
                 sell = _first(position, "SellAvgRate")
                 ltp = _first(position, "LTP")
@@ -182,21 +189,138 @@ def context_of(row):
         return {}
 
 
+def broker_state(row):
+    """What 5paisa says about the order: rejected / executed / pending / cancelled, or '' when not read yet."""
+    text = str(row.get("broker_status") or "").lower()
+    if not text:
+        return ""
+    for word, state in (("reject", "rejected"), ("cancel", "cancelled"), ("fully executed", "executed"),
+                        ("executed", "executed"), ("complete", "executed"), ("pending", "pending")):
+        if word in text:
+            return state
+    return text
+
+
 def status_of(row):
-    """open / partly closed / closed / not filled, for the tab."""
+    """What the tab shows: 5paisa's answer when known, else that the order was only handed to the API."""
     if row["result"] != "sent":
         return str(row["result"]).split(":")[0]
+    state = broker_state(row)
+    if state in ("rejected", "cancelled", "pending"):
+        return state
     done, qty = row.get("closed_qty") or 0, row.get("qty") or 0
-    return "closed" if qty and done >= qty else ("partly closed" if done else "open")
+    if qty and done >= qty:
+        return "closed"
+    if done:
+        return "partly closed"
+    return "open" if state else "sent to API (5paisa answer not read yet)"
 
 
 def summary(rows):
     """Totals over sent orders: count, closed profit/loss, open profit/loss, wins, losses."""
-    sent = [r for r in rows if r["result"] == "sent"]
+    sent = [r for r in rows if r["result"] == "sent" and broker_state(r) not in ("rejected", "cancelled")]
     closed = [r for r in sent if r.get("pnl") is not None]
-    return {"orders": len(sent), "pnl": sum(r["pnl"] for r in closed),
+    return {"orders": len(sent), "rejected": sum(1 for r in rows if broker_state(r) == "rejected"),
+            "failed": sum(1 for r in rows if str(r["result"]).startswith("failed")), "pnl": sum(r["pnl"] for r in closed),
             "open_pnl": sum(r["open_pnl"] or 0 for r in sent),
             "wins": sum(1 for r in closed if r["pnl"] > 0), "losses": sum(1 for r in closed if r["pnl"] < 0)}
+
+
+def parse_contract(name):
+    """('CE'|'PE', strike) from a scrip name like 'NIFTY 15 Dec 2026 PE 26700.00', else ('', None)."""
+    import re
+    found = re.search(r"\b(CE|PE)\s+([\d.]+)", str(name or "").upper())
+    return (found.group(1), float(found.group(2))) if found else ("", None)
+
+
+def _broker_id(order):
+    return str(order.get("BrokerOrderId") or order.get("BrokerOrderID") or "").strip()
+
+
+def _reason(order):
+    for key in ("Reason", "RMSReason", "RejectionReason", "ExchRejectReason", "Remark", "Message"):
+        if str(order.get(key) or "").strip():
+            return str(order[key]).strip()
+    return ""
+
+
+def _order_time(order, now):
+    import re
+    for key in ("ExchOrderTime", "OrderDateTime", "ReqTime", "Time", "BrokerOrderTime"):
+        found = re.search(r"/Date\((\d+)", str(order.get(key) or ""))
+        if found:
+            try:
+                return datetime.fromtimestamp(int(found.group(1)) / 1000, tz=INDIA).replace(tzinfo=None)
+            except (OverflowError, ValueError, OSError):
+                pass
+    return now
+
+
+def apply_order_book(directory, orders, now=None):
+    """Write 5paisa's answer (executed / rejected / pending, and the reason) on every journal order, and add the BUY
+    F&O orders that 5paisa has but the journal does not (placed by hand, by a script or from another app).
+    Returns (updated, added)."""
+    now = now or datetime.now()
+    book = {_broker_id(o): o for o in orders if isinstance(o, dict) and _broker_id(o)}
+    conn = connect(directory)
+    updated = 0
+    try:
+        with conn:
+            for row in conn.execute("SELECT id, broker_order_id FROM trades WHERE broker_order_id != ''").fetchall():
+                order = book.get(row["broker_order_id"])
+                if order is None:
+                    continue
+                status = str(order.get("OrderStatus") or "")
+                price = _first(order, "AvgRate", "AveragePrice", "AvgPrice")
+                side, strike = parse_contract(order.get("ScripName"))
+                conn.execute("UPDATE trades SET broker_status=?, broker_reason=?, synced_at=?, "
+                             "entry_price=COALESCE(?, entry_price), side=COALESCE(NULLIF(side,''), ?), "
+                             "strike=COALESCE(strike, ?) WHERE id=?",
+                             (status, _reason(order), now.isoformat(timespec="seconds"),
+                              price if (price and "reject" not in status.lower()) else None, side or None, strike,
+                              row["id"]))
+                updated += 1
+            known = {r[0] for r in conn.execute("SELECT broker_order_id FROM trades WHERE broker_order_id != ''")}
+    finally:
+        conn.close()
+    added = 0
+    for bid, order in book.items():
+        if bid in known or str(order.get("BuySell") or "").upper() not in ("B", "BUY"):
+            continue
+        if str(order.get("ExchType") or "D").upper() != "D":
+            continue
+        side, strike = parse_contract(order.get("ScripName"))
+        moment = _order_time(order, now)
+        qty = int(_first(order, "Qty") or 0)
+        context = {"source": "5paisa order book", "decided_at": f"{moment:%Y-%m-%d %H:%M:%S}",
+                   "reason": "Found in the 5paisa order book but not sent by the rule traders: placed by hand, by a "
+                             "script or from another app. No rule checks were saved for it."}
+        new = add({"date": f"{moment:%Y-%m-%d}", "time": f"{moment:%H:%M:%S}", "side": side, "strike": strike,
+                   "expiry": "", "scrip_code": str(order.get("ScripCode") or ""), "qty": qty,
+                   "product": "intraday" if str(order.get("DelvIntra") or "").upper().startswith("I") else "",
+                   "mode": "LIVE", "broker_order_id": bid, "result": "sent"}, directory, context)
+        if new:
+            added += 1
+    if added:
+        return apply_order_book(directory, orders, now)[0], added
+    return updated, added
+
+
+def record_api_order(body, head, order_result, source, why, directory):
+    """Journal one order made by a script (any BUY with a BrokerOrderID or an error). Never raises."""
+    try:
+        now = datetime.now()
+        ok = head.get("status") == "0" and order_result.get("Status") == 0
+        message = order_result.get("Message") or head.get("statusDescription") or ""
+        context = {"source": source, "decided_at": f"{now:%Y-%m-%d %H:%M:%S}", "reason": why,
+                   "api_message": message}
+        add({"date": f"{now:%Y-%m-%d}", "time": f"{now:%H:%M:%S}", "side": "", "strike": "", "expiry": "",
+             "scrip_code": str(body.get("ScripCode", "")), "qty": body.get("Qty", ""), "lots": "",
+             "product": "intraday" if body.get("IsIntraday") else "delivery/NRML", "mode": "LIVE",
+             "broker_order_id": str(order_result.get("BrokerOrderID") or ""),
+             "result": "sent" if ok else f"failed: {message}"}, directory, context)
+    except Exception as error:  # noqa: BLE001
+        print(f"   (journal not saved: {error})")
 
 
 def sync_from_broker(directory, config_path=None):
@@ -220,6 +344,9 @@ def sync_from_broker(directory, config_path=None):
     client = FivePaisaClient(cred={k: s[k].strip() for k in ("APP_NAME", "APP_SOURCE", "USER_ID", "PASSWORD",
                                                            "USER_KEY", "ENCRYPTION_KEY")})
     client.set_access_token(token, s["CLIENT_CODE"].strip())
+    book = client.order_book()
+    if isinstance(book, list):
+        apply_order_book(directory, book)
     positions = client.positions()
     if not isinstance(positions, list):
         raise RuntimeError("5paisa did not return a position list")

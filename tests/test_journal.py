@@ -51,7 +51,7 @@ class JournalTests(unittest.TestCase):
         self.assertEqual(journal.status_of(rows["B1"]), "closed")
         self.assertIsNone(rows["B2"]["pnl"])
         self.assertEqual(rows["B2"]["open_pnl"], -10 * 65)
-        self.assertEqual(journal.status_of(rows["B2"]), "open")
+        self.assertIn("not read yet", journal.status_of(rows["B2"]))
 
     def test_a_closed_trade_is_not_changed_by_a_later_sync_and_paper_orders_are_ignored(self):
         journal.add(rec(), self.dir)
@@ -71,13 +71,77 @@ class JournalTests(unittest.TestCase):
         journal.set_note(self.dir, row["id"], "stopped out")
         row = journal.trades(self.dir)[0]
         self.assertEqual((row["pnl"], row["note"]), (-650, "stopped out"))
-        self.assertEqual(journal.summary([row]), {"orders": 1, "pnl": -650, "open_pnl": 0, "wins": 0, "losses": 1})
+        self.assertEqual(journal.summary([row]), {"orders": 1, "rejected": 0, "failed": 0, "pnl": -650, "open_pnl": 0, "wins": 0, "losses": 1})
 
     def test_date_filter_and_default_view_hides_skipped(self):
         journal.add(rec(date="2026-12-01"), self.dir)
         journal.add(rec(time="10:01:00", result="skipped", broker_order_id=""), self.dir)
         self.assertEqual([r["result"] for r in journal.trades(self.dir, "2026-12-10")], ["skipped"])
         self.assertEqual(len(journal.trades(self.dir, include=("sent", "failed"))), 1)
+
+
+class BrokerAnswerTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_rejected_order_is_marked_with_5paisas_reason_and_ignored_by_pnl(self):
+        journal.add(rec(broker_order_id="261212000001857"), self.dir)
+        book = [{"BrokerOrderId": 261212000001857, "OrderStatus": "Rejected By 5P", "Reason": "RMS: insufficient funds",
+                 "ScripName": "NIFTY 15 DEC 2026 PE 26700.00", "BuySell": "B", "ExchType": "D", "Qty": 65}]
+        self.assertEqual(journal.apply_order_book(self.dir, book), (1, 0))
+        row = journal.trades(self.dir)[0]
+        self.assertEqual((journal.status_of(row), row["broker_reason"]), ("rejected", "RMS: insufficient funds"))
+        self.assertEqual((row["side"], row["strike"]), ("CE", 25800))   # existing fields are kept
+        journal.apply_positions(self.dir, [{"ScripCode": "111", "BuyAvgRate": 100, "SellAvgRate": 90, "SellQty": 65}])
+        self.assertIsNone(journal.trades(self.dir)[0]["pnl"])
+        s = journal.summary(journal.trades(self.dir))
+        self.assertEqual((s["orders"], s["rejected"]), (0, 1))
+
+    def test_sent_order_shows_not_confirmed_until_the_order_book_is_read(self):
+        journal.add(rec(), self.dir)
+        self.assertIn("not read yet", journal.status_of(journal.trades(self.dir)[0]))
+
+    def test_script_order_is_journaled_then_completed_from_the_order_book_without_a_duplicate(self):
+        body = {"ScripCode": "52851", "Qty": 65, "IsIntraday": False}
+        journal.record_api_order(body, {"status": "0"}, {"Status": 0, "BrokerOrderID": 261212000001857},
+                                 "manual script", "by hand", self.dir)
+        book = [{"BrokerOrderId": 261212000001857, "OrderStatus": "Rejected By 5P", "BuySell": "B", "ExchType": "D",
+                 "ScripName": "NIFTY 15 DEC 2026 PE 26400.00", "Qty": 65}]
+        self.assertEqual(journal.apply_order_book(self.dir, book), (1, 0))
+        rows = journal.trades(self.dir)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual((rows[0]["side"], rows[0]["strike"]), ("PE", 26400))
+        self.assertEqual(journal.context_of(rows[0])["source"], "manual script")
+
+    def test_api_failure_is_journaled_with_the_message(self):
+        journal.record_api_order({"ScripCode": "1", "Qty": 65}, {"status": "0"}, {"Status": 1, "Message": "RMS blocked"},
+                                 "manual script", "by hand", self.dir)
+        row = journal.trades(self.dir)[0]
+        self.assertEqual(journal.status_of(row), "failed")
+        self.assertEqual(journal.summary([row])["failed"], 1)
+
+    def test_buy_orders_unknown_to_the_journal_are_added_from_the_order_book_but_sells_are_not(self):
+        book = [{"BrokerOrderId": 7, "OrderStatus": "Fully Executed", "BuySell": "B", "ExchType": "D", "Qty": 65,
+                 "ScripName": "NIFTY 15 DEC 2026 CE 25800.00", "ScripCode": 5, "AvgRate": 101.5},
+                {"BrokerOrderId": 8, "OrderStatus": "Fully Executed", "BuySell": "S", "ExchType": "D", "Qty": 65,
+                 "ScripName": "NIFTY 15 DEC 2026 CE 25800.00", "ScripCode": 5}]
+        self.assertEqual(journal.apply_order_book(self.dir, book)[1], 1)
+        self.assertEqual(journal.apply_order_book(self.dir, book)[1], 0)
+        row = journal.trades(self.dir)[0]
+        self.assertEqual((row["side"], row["entry_price"], journal.status_of(row)), ("CE", 101.5, "open"))
+        self.assertEqual(journal.context_of(row)["source"], "5paisa order book")
+
+    def test_old_journal_file_gets_the_new_columns(self):
+        import sqlite3
+        conn = sqlite3.connect(self.dir / "journal.sqlite")
+        conn.execute(journal.SCHEMA)
+        conn.commit()
+        conn.close()
+        self.assertEqual(journal.trades(self.dir), [])
 
 
 class WhyTests(unittest.TestCase):
@@ -125,7 +189,7 @@ class TabTests(unittest.TestCase):
             self.assertIn("Automatic entry: BUY CE", tab.table_html(shown))
             self.assertIn("decided 2026-12-11 10:30:00", tab.context_html(shown[0]))
             self.assertIn("Automatic entry: BUY CE", tab.csv_text(shown))
-            self.assertIn("Real orders", tab.chips_html(rows))
+            self.assertIn("Orders sent", tab.chips_html(rows))
             self.assertIn("2026-12-11", tab.csv_text(rows))
             self.assertIn("No orders", tab.table_html([]))
 

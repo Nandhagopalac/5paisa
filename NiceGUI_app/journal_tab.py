@@ -43,7 +43,8 @@ def price(value):
 
 def chips_html(rows):
     s = journal.summary(rows)
-    cards = [("Real orders", str(s["orders"]), ""),
+    cards = [("Orders sent", str(s["orders"]), ""),
+             ("Rejected / failed", f'{s["rejected"]} / {s["failed"]}', "loss" if s["rejected"] or s["failed"] else ""),
              ("Closed P&L", f'{s["pnl"]:+,.0f}', "win" if s["pnl"] > 0 else "loss" if s["pnl"] < 0 else ""),
              ("Open P&L", f'{s["open_pnl"]:+,.0f}', ""),
              ("Won / lost", f'{s["wins"]} / {s["losses"]}', "")]
@@ -61,15 +62,18 @@ def table_html(rows):
         note = html.escape(r["note"] or "")
         ctx = journal.context_of(r)
         source = html.escape(str(ctx.get("source", "")))
-        why = html.escape(str(ctx.get("reason", ""))[:70])
+        reason_text = r["broker_reason"] or ""
+        if status == "failed":
+            reason_text = str(r["result"]).partition(":")[2].strip()
+        why = html.escape(((reason_text + " | ") if reason_text else "") + str(ctx.get("reason", ""))[:70])
         body.append(
             f'<tr class="jr-row" onclick="emitEvent(\'journal_click\', {{id: {r["id"]}}})">'
             f'<td>{r["date"]}</td><td>{r["time"]}</td><td class="jr-side-{html.escape(str(r["side"]))}">{html.escape(str(r["side"]))}</td>'
             f'<td class="num">{(r["strike"] or 0):,.0f}</td><td class="num">{r["qty"] or ""}</td>'
             f'<td class="num">{price(r["spot"])}</td><td class="num">{price(r["entry_price"])}</td>'
             f'<td class="num">{price(r["exit_price"])}</td><td class="num">{money(r["pnl"])}</td>'
-            f'<td class="num">{money(r["open_pnl"])}</td><td>{html.escape(status)} ({html.escape(str(r["mode"]))})</td>'
-            f'<td>{source}</td><td title="{html.escape(str(ctx.get("reason", "")), quote=True)}">{why}</td>'
+            f'<td class="num">{money(r["open_pnl"])}</td><td class="{"jr-neg" if status in ("rejected", "failed") else ""}">{html.escape(status)} ({html.escape(str(r["mode"]))})</td>'
+            f'<td>{source}</td><td title="{html.escape(reason_text + " | " + str(ctx.get("reason", "")), quote=True)}">{why}</td>'
             f'<td>{note[:40]}</td></tr>')
     return ('<div class="jr-scroll"><table class="jr-table"><tr>' + "".join(f"<th>{h}</th>" for h in head) + "</tr>"
             + "".join(body) + "</table></div>")
@@ -98,11 +102,15 @@ def context_html(row):
         ctx = json.loads(row["context"]) if row.get("context") else None
     except ValueError:
         ctx = None
-    if not ctx:
-        return '<div class="jr-dim">No rule checks were saved for this order.</div>'
+    ctx = ctx or {}
     if "error" in ctx:
-        return f'<div class="jr-dim">Rule checks not saved: {html.escape(ctx["error"])}</div>'
-    head = (f'<div style="margin-bottom:6px"><b>{html.escape(str(ctx.get("source", "manual")).title())} entry</b>'
+        ctx = {"reason": f'Rule checks not saved: {ctx["error"]}'}
+    head = ""
+    if row.get("broker_status") or str(row["result"]).startswith("failed"):
+        why_not = row.get("broker_reason") or str(row["result"]).partition(":")[2].strip() or ctx.get("api_message", "")
+        head += (f'<div style="margin-bottom:6px"><b>5paisa:</b> {html.escape(str(row.get("broker_status") or row["result"]))}'
+                 + (f' · {html.escape(str(why_not))}' if why_not else "") + "</div>")
+    head += (f'<div style="margin-bottom:6px"><b>{html.escape(str(ctx.get("source") or "unknown").capitalize())} entry</b>'
             f' · decided {html.escape(str(ctx.get("decided_at", "")))}</div>'
             f'<div style="margin-bottom:8px">{html.escape(str(ctx.get("reason", "")))}</div>')
     lines = "".join(f'<tr><td class="{"jr-pos" if c["ok"] else "jr-neg"}">{"✓" if c["ok"] else "✗"}</td>'
@@ -142,6 +150,7 @@ def build_journal(directory=None):
         start = ui.input("From", value=state["from"]).props("dense outlined type=date").classes("w-36")
         end = ui.input("To", value=state["to"]).props("dense outlined type=date").classes("w-36")
         every = ui.switch("Include paper / skipped / cancelled")
+        auto = ui.switch("Auto-update from 5paisa", value=True)
         sync_button = ui.button("Update exits and P&L from 5paisa").props("dense no-caps color=primary")
         ui.button("Download CSV", on_click=lambda: ui.download.content(csv_text(state["rows"]).encode(), "journal.csv")
                   ).props("dense no-caps outline")
@@ -211,3 +220,14 @@ def build_journal(directory=None):
     ui.on("journal_click", clicked)
     refresh()
     ui.timer(10.0, refresh)
+
+    async def auto_sync():
+        """While the tab is open, ask 5paisa again about orders whose answer is not final (every 30 s)."""
+        if not auto.value or sync_button.props.get("disable"):
+            return
+        waiting = [r for r in state["rows"] if r["result"] == "sent" and r["mode"] == "LIVE"
+                   and journal.broker_state(r) in ("", "pending", "executed") and (r["closed_qty"] or 0) < (r["qty"] or 0)]
+        if waiting and any(r["date"] == date.today().isoformat() for r in waiting):
+            await sync()
+
+    ui.timer(30.0, auto_sync)
