@@ -1,3 +1,3 @@
 @echo off
-"%LOCALAPPDATA%\Microsoft\WindowsApps\wt.exe" -w new new-tab cmd /k C:\dev\5paisa\NiceGUI_app\start_nicegui.cmd ; new-tab cmd /k C:\dev\5paisa\Rulebased_trading\start_live_auto.cmd ; new-tab cmd /k C:\dev\5paisa\Rulebased_trading\start_close_all.cmd ; focus-tab -t 0
+"%LOCALAPPDATA%\Microsoft\WindowsApps\wt.exe" -w new new-tab cmd /k C:\dev\5paisa\NiceGUI_app\start_nicegui.cmd ; new-tab -d C:\dev\5paisa --title "Auto trader" cmd /k .venv_5paisa\Scripts\python.exe -u -m Rulebased_trading.auto ; new-tab -d C:\dev\5paisa --title "Close all" cmd /k .venv_5paisa\Scripts\python.exe -u -m Rulebased_trading.close_all ; focus-tab -t 0
 if errorlevel 1 pause

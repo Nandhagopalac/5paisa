@@ -1,5 +1,4 @@
 @echo off
-title CLOSE ALL - LIVE - ANY KEY SELLS
-cd /d "%~dp0.."
-".venv_5paisa\Scripts\python.exe" -u -m Rulebased_trading.close_all
-pause
+rem Opens the program in its own window WITHOUT a batch file running in it, so Ctrl+C stops it cleanly
+rem (no 'Terminate batch job (Y/N)?' question). The window stays open afterwards.
+start "CLOSE ALL - LIVE - ANY KEY SELLS" /d "%~dp0.." cmd /k .venv_5paisa\Scripts\python.exe -u -m Rulebased_trading.close_all

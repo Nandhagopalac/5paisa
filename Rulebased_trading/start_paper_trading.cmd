@@ -1,5 +1,4 @@
 @echo off
-title PAPER arrow-key trader
-cd /d "%~dp0.."
-".venv_5paisa\Scripts\python.exe" -u -m Rulebased_trading.hotkey
-pause
+rem Opens the program in its own window WITHOUT a batch file running in it, so Ctrl+C stops it cleanly
+rem (no 'Terminate batch job (Y/N)?' question). The window stays open afterwards.
+start "PAPER arrow-key trader" /d "%~dp0.." cmd /k .venv_5paisa\Scripts\python.exe -u -m Rulebased_trading.hotkey
