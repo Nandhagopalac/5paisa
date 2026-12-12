@@ -109,13 +109,23 @@ def monthly_html(daily, fetched_on, now, point, older=None):
         except OSError as error:
             out.append(warn(f"Month-end closes could not be saved: {error}"))
     current = (point[0], point[1]) if point else None
-    cells, annual, live, mismatches = nm.build(nm.load_reference(), (older.closes if older else {}) | saved | fresh, now.date(), current)
+    # The table is calculated from 5paisa's candles. Your reference sheet only fills months 5paisa cannot give, and is compared with them.
+    cells, annual, live, _ = nm.build(({}, {}), (older.closes if older else {}) | saved | fresh, now.date(), current)
+    sheet, sheet_annual = nm.load_reference()
+    mismatches = []
+    for key, value in sorted(sheet.items()):
+        if key not in cells:
+            cells[key] = value
+        elif abs(cells[key] - value) > nm.MATCH_TOLERANCE:
+            mismatches.append((key, value, cells[key]))
+    for year, value in sheet_annual.items():
+        annual.setdefault(year, value)
     first = now.year - long_history.YEARS_SHOWN + 1          # the last 20 years (this one included); the year before is only a base
     cells = {key: value for key, value in cells.items() if key[0] >= first}
     annual = {year: value for year, value in annual.items() if year >= first}
     # a fixed-height box that scrolls (newest year on top, header stays): twenty years do not make the page longer
     out.append('<div class="m-scroll" style="max-height:400px;overflow:auto;border:1px solid #edf0f5;border-radius:6px">'
-               + nm.table_html(cells, annual, live, now.date()).replace('<div style="overflow-x:auto">', "<div>", 1) + "</div>")
+               + long_history.table_html(cells, annual, live, now.date()) + "</div>")
     if older is not None and (older.running or older.note):
         out.append(note("Older years: " + ("loading from 5paisa in the background, the table fills in by itself... " if older.running else "")
                         + (older.note + "." if older.note and not older.running else "")))
@@ -133,10 +143,11 @@ def monthly_html(daily, fetched_on, now, point, older=None):
     if missing:
         out.append(warn("No data to calculate: " + ", ".join(reversed(missing)) + "."))
     if mismatches:
-        out.append(warn("5paisa daily closes differ from the sheet (the table shows the sheet): " + "; ".join(
-            f"{nm.MONTHS[m - 1]} {y}: sheet {a:.2f}%, 5paisa {b:.2f}%" for (y, m), a, b in mismatches)))
-    out.append(note("Return = month's last close against the previous month's last close. Up to Nov 2026: your reference "
-                    "sheet. Later months: calculated from 5paisa. Price index only (no dividends)."))
+        shown = sorted(mismatches, key=lambda x: -abs(x[1] - x[2]))[:6]
+        out.append(warn(f"Your sheet differs from 5paisa in {len(mismatches)} month(s); the table shows 5paisa. Biggest: " + "; ".join(
+            f"{nm.MONTHS[m - 1]} {y}: sheet {a:.2f}%, 5paisa {b:.2f}%" for (y, m), a, b in shown)))
+    out.append(note("Every figure is calculated from 5paisa daily candles: the month's last close against the previous month's last "
+                    "close (price index, no dividends). Click a month to see its open, high, low, close and both percentages."))
     return "".join(out), nm.as_csv(cells, annual, now.date())
 
 
@@ -144,7 +155,7 @@ def nifty_section(engine):
     heading("NIFTY 50 · daily history and breakout checks")
     message = ui.html("")
     checks = ui.html("")
-    monthly = ui.html("")
+    monthly = ui.html("", sanitize=False)   # our own markup; the cells carry a click handler
     with ui.row().classes("items-center gap-2"):
         monthly_csv = download_button("Download monthly returns (CSV)", lambda: state["monthly_csv"], "nifty_monthly_returns.csv")
     heading("Daily records")
@@ -155,6 +166,23 @@ def nifty_section(engine):
     ui.html(note("Source: 5paisa daily candles. Compare the latest rows with NSE's official data. In the table, each day's "
                  "close is checked against levels from earlier days. Past levels, not advice."))
     older = long_history.Backfill()
+    sheet_months = nm.load_reference()[0]
+    dialog = ui.dialog()
+    with dialog, ui.card().classes("min-w-[430px]"):
+        detail = ui.html("")
+        ui.button("Close", on_click=dialog.close).props("flat dense")
+
+    async def month_clicked(event):
+        year, month = int(event.args["year"]), int(event.args["month"])
+        detail.set_content(info(f"Loading {nm.MONTHS[month - 1]} {year} from 5paisa..."))
+        dialog.open()
+        try:
+            found = await run.io_bound(long_history.month_details, engine.client, year, month, datetime.now(sf.INDIA_TIME).date())
+            detail.set_content(long_history.details_html(year, month, found, sheet_value=sheet_months.get((year, month))))
+        except Exception as error:
+            detail.set_content(warn(f"Could not load {nm.MONTHS[month - 1]} {year} from 5paisa: {error}"))
+
+    ui.on("month_click", month_clicked)
     state = {"tried": float("-inf"), "daily": None, "error": "", "day": None, "fetched": None, "monthly_csv": "",
              "records": pd.DataFrame(), "shown": {}}
 
