@@ -1,0 +1,197 @@
+"""The Journal tab: every order the traders made, kept in data/history/journal.sqlite (Rulebased_trading/journal.py).
+
+Newest first, with the date and time of each entry, the contract, entry / exit price and profit or loss, and your own
+notes. Click a row for the rule checks that were true at that moment, to type a note or to type an exit by hand.
+"Update exits and P&L from 5paisa" reads your positions with the saved login (it never starts a login itself)."""
+import csv
+import html
+import io
+import json
+from datetime import date, timedelta
+
+from nicegui import run, ui
+
+from Rulebased_trading import journal
+from Rulebased_trading.trader import HISTORY_DIR
+
+CSS = """
+.jr-chips{display:flex;flex-wrap:wrap;gap:6px}
+.jr-chip{background:#1e293b;color:#fff;border-radius:6px;padding:3px 10px;font-size:12px;line-height:1.25}
+.jr-chip b{display:block;font-size:15px}
+.jr-chip.win{background:#0f766e}.jr-chip.loss{background:#b91c1c}
+.jr-table{width:100%;border-collapse:collapse;background:#fff;font-size:13px}
+.jr-table th{background:#f1f5f9;text-align:left;padding:5px 8px;position:sticky;top:0;z-index:1;white-space:nowrap}
+.jr-table td{padding:4px 8px;border-top:1px solid #eef2f7;white-space:nowrap}
+.jr-table tr.jr-row{cursor:pointer}.jr-table tr.jr-row:hover{background:#f8fafc}
+.jr-table .num{text-align:right;font-variant-numeric:tabular-nums}
+.jr-pos{color:#0f766e;font-weight:700}.jr-neg{color:#b91c1c;font-weight:700}
+.jr-side-CE{color:#0f766e;font-weight:700}.jr-side-PE{color:#b91c1c;font-weight:700}
+.jr-dim{color:#94a3b8}
+.jr-scroll{max-height:560px;overflow:auto;border-radius:8px;box-shadow:0 1px 4px rgba(20,33,61,.08)}
+"""
+
+
+def money(value):
+    if value is None:
+        return '<span class="jr-dim">-</span>'
+    return f'<span class="{"jr-pos" if value > 0 else "jr-neg" if value < 0 else ""}">{value:+,.0f}</span>'
+
+
+def price(value):
+    return "-" if value is None else f"{value:,.2f}"
+
+
+def chips_html(rows):
+    s = journal.summary(rows)
+    cards = [("Real orders", str(s["orders"]), ""),
+             ("Closed P&L", f'{s["pnl"]:+,.0f}', "win" if s["pnl"] > 0 else "loss" if s["pnl"] < 0 else ""),
+             ("Open P&L", f'{s["open_pnl"]:+,.0f}', ""),
+             ("Won / lost", f'{s["wins"]} / {s["losses"]}', "")]
+    return '<div class="jr-chips">' + "".join(
+        f'<div class="jr-chip {kind}">{title}<b>{value}</b></div>' for title, value, kind in cards) + "</div>"
+
+
+def table_html(rows):
+    if not rows:
+        return '<div class="jr-dim" style="padding:12px">No orders in this period yet.</div>'
+    head = ("Date", "Time", "Side", "Strike", "Qty", "Spot", "Entry", "Exit", "P&L", "Open P&L", "Status", "Note")
+    body = []
+    for r in rows:
+        status = journal.status_of(r)
+        note = html.escape(r["note"] or "")
+        body.append(
+            f'<tr class="jr-row" onclick="emitEvent(\'journal_click\', {{id: {r["id"]}}})">'
+            f'<td>{r["date"]}</td><td>{r["time"]}</td><td class="jr-side-{html.escape(str(r["side"]))}">{html.escape(str(r["side"]))}</td>'
+            f'<td class="num">{(r["strike"] or 0):,.0f}</td><td class="num">{r["qty"] or ""}</td>'
+            f'<td class="num">{price(r["spot"])}</td><td class="num">{price(r["entry_price"])}</td>'
+            f'<td class="num">{price(r["exit_price"])}</td><td class="num">{money(r["pnl"])}</td>'
+            f'<td class="num">{money(r["open_pnl"])}</td><td>{html.escape(status)} ({html.escape(str(r["mode"]))})</td>'
+            f'<td>{note[:40]}</td></tr>')
+    return ('<div class="jr-scroll"><table class="jr-table"><tr>' + "".join(f"<th>{h}</th>" for h in head) + "</tr>"
+            + "".join(body) + "</table></div>")
+
+
+def csv_text(rows):
+    out = io.StringIO()
+    names = [c for c in journal.COLUMNS if c != "context"]
+    writer = csv.writer(out)
+    writer.writerow(names)
+    for r in rows:
+        writer.writerow([r[n] for n in names])
+    return out.getvalue()
+
+
+def report_html(rows):
+    """A single printable page of the shown trades (a copy for keeping; the journal itself is the SQLite file)."""
+    return ('<!doctype html><meta charset="utf-8"><title>Trading journal</title>'
+            "<style>body{font-family:sans-serif;margin:16px}" + CSS + "</style>"
+            + f"<h2>Trading journal</h2>{chips_html(rows)}<br>" + table_html(rows).replace("jr-scroll", "") + "")
+
+
+def context_html(row):
+    try:
+        ctx = json.loads(row["context"]) if row.get("context") else None
+    except ValueError:
+        ctx = None
+    if not ctx:
+        return '<div class="jr-dim">No rule checks were saved for this order.</div>'
+    if "error" in ctx:
+        return f'<div class="jr-dim">Rule checks not saved: {html.escape(ctx["error"])}</div>'
+    lines = "".join(f'<tr><td class="{"jr-pos" if c["ok"] else "jr-neg"}">{"✓" if c["ok"] else "✗"}</td>'
+                    f'<td>{html.escape(c["name"])}</td><td>{html.escape(c["detail"])}</td></tr>' for c in ctx.get("checks", []))
+    extra = []
+    if ctx.get("synthetic") is not None:
+        extra.append(f'synthetic future {ctx["synthetic"]:,.2f}')
+    if ctx.get("net_impact") is not None:
+        extra.append(f'top-5 impact {float(ctx["net_impact"]):+.3f}')
+    if ctx.get("gainers") is not None:
+        extra.append(f'{ctx["gainers"]} stocks up')
+    return f'<table class="jr-table">{lines}</table><div style="margin-top:6px">{" · ".join(extra)}</div>'
+
+
+def build_journal(directory=None):
+    directory = directory or HISTORY_DIR
+    ui.add_css(CSS)
+    state = {"from": (date.today() - timedelta(days=30)).isoformat(), "to": date.today().isoformat(),
+             "all": False, "rows": []}
+    try:
+        journal.import_csv(directory)   # orders logged before the journal existed
+    except Exception:  # noqa: BLE001
+        pass
+    with ui.row().classes("items-center gap-2"):
+        ui.html('<div style="font-size:20px;font-weight:700;color:#14213d">Trading journal</div>')
+        status = ui.label("").classes("text-xs text-grey-7")
+    summary = ui.html("", sanitize=False)
+    with ui.row().classes("items-center gap-2"):
+        start = ui.input("From", value=state["from"]).props("dense outlined type=date").classes("w-36")
+        end = ui.input("To", value=state["to"]).props("dense outlined type=date").classes("w-36")
+        every = ui.switch("Include paper / skipped / cancelled")
+        sync_button = ui.button("Update exits and P&L from 5paisa").props("dense no-caps color=primary")
+        ui.button("Download CSV", on_click=lambda: ui.download.content(csv_text(state["rows"]).encode(), "journal.csv")
+                  ).props("dense no-caps outline")
+        ui.button("Download page", on_click=lambda: ui.download.content(report_html(state["rows"]).encode(), "journal.html")
+                  ).props("dense no-caps outline")
+    table = ui.html("", sanitize=False).classes("w-full")
+
+    def refresh():
+        include = ("sent", "failed", "paper", "skipped", "cancelled") if every.value else ("sent", "failed")
+        try:
+            state["rows"] = journal.trades(directory, start.value or None, end.value or None, include)
+        except Exception as error:  # noqa: BLE001
+            state["rows"] = []
+            status.set_text(f"journal unreadable: {error}")
+        summary.set_content(chips_html(state["rows"]))
+        table.set_content(table_html(state["rows"]))
+
+    async def sync():
+        sync_button.disable()
+        status.set_text("asking 5paisa ...")
+        try:
+            count = await run.io_bound(journal.sync_from_broker, directory)
+            status.set_text(f"updated {count} order(s) from 5paisa")
+        except Exception as error:  # noqa: BLE001
+            status.set_text(f"not updated: {error}")
+        sync_button.enable()
+        refresh()
+
+    sync_button.on_click(sync)
+    for control in (start, end, every):
+        control.on_value_change(lambda _: refresh())
+
+    with ui.dialog() as dialog, ui.card().classes("w-[640px] max-w-full"):
+        title = ui.label("").classes("text-lg font-bold")
+        details = ui.html("", sanitize=False)
+        note = ui.textarea("Note (why you took it, what you learned)").props("outlined dense autogrow").classes("w-full")
+        with ui.row().classes("items-end gap-2"):
+            exit_price = ui.number("Exit price", format="%.2f").props("dense outlined").classes("w-32")
+            exit_time = ui.input("Exit time").props("dense outlined").classes("w-28")
+        with ui.row():
+            save = ui.button("Save").props("no-caps dense")
+            ui.button("Close", on_click=dialog.close).props("no-caps dense flat")
+    current = {"id": None}
+
+    def clicked(event):
+        trade_id = int(event.args["id"])
+        row = next((r for r in state["rows"] if r["id"] == trade_id), None)
+        if row is None:
+            return
+        current["id"] = trade_id
+        title.set_text(f'{row["date"]} {row["time"]} · BUY {row["side"]} {row["strike"]:,.0f} · {row["qty"]} qty · '
+                       f'{journal.status_of(row)}')
+        details.set_content(context_html(row))
+        note.value = row["note"] or ""
+        exit_price.value = row["exit_price"]
+        exit_time.value = row["exit_time"] or ""
+        dialog.open()
+
+    def save_clicked():
+        journal.set_note(directory, current["id"], note.value or "")
+        if exit_price.value:
+            journal.set_exit(directory, current["id"], exit_price.value, exit_time.value or "")
+        dialog.close()
+        refresh()
+
+    save.on_click(save_clicked)
+    ui.on("journal_click", clicked)
+    refresh()
+    ui.timer(10.0, refresh)

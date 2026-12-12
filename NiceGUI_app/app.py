@@ -14,7 +14,7 @@ import logging
 
 from nicegui import Client, app, background_tasks, ui
 
-from NiceGUI_app import autoreload, history_tab, legacy, live_tab, rules_tab, theme
+from NiceGUI_app import autoreload, history_tab, journal_tab, legacy, live_tab, rules_tab, theme
 from NiceGUI_app.engine import Engine
 from Option_chain import quiet_py5paisa
 
@@ -29,6 +29,7 @@ def build_page():
         live = ui.tab("live", label="📊 Live")
         hist = ui.tab("history", label="🕘 History details")
         rules = ui.tab("rules", label="⚙️ Trading Rules")
+        journ = ui.tab("journal", label="📒 Journal")
     with ui.tab_panels(tabs, value="live").classes("w-full"):
         with ui.tab_panel(live):
             live_tab.build_live(engine, lambda: tabs.value == "live")
@@ -36,6 +37,8 @@ def build_page():
             history_tab.build_history(engine, lambda: tabs.value == "history")
         with ui.tab_panel(rules):
             rules_tab.build_rules()
+        with ui.tab_panel(journ):
+            journal_tab.build_journal()
 
 
 @ui.page("/")

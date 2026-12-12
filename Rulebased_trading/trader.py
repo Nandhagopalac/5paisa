@@ -117,7 +117,9 @@ ORDER_COLUMNS = ["date", "time", "side", "strike", "points_itm", "spot", "expiry
 
 
 def log_trade(record, directory=HISTORY_DIR):
-    """Append one order (sent, paper, skipped or cancelled) to data/history/rule_trades.csv."""
+    """Append one order (sent, paper, skipped or cancelled) to data/history/rule_trades.csv and to the journal."""
+    from Rulebased_trading import journal
+    journal.record(record, directory, record.get("context"))
     path = Path(directory) / TRADE_LOG
     path.parent.mkdir(parents=True, exist_ok=True)
     new = not path.exists()
@@ -278,6 +280,22 @@ def latest_logged_spot(directory=HISTORY_DIR):
     return None
 
 
+def journal_context(side, rows, day, cfg):
+    """What the rules saw at this moment, saved with the order in the journal. Never raises."""
+    try:
+        now = datetime.now(core.INDIA_TIME)
+        snapshot, _ = read_snapshot()
+        checks = rules.evaluate(side, rows, snapshot, rules.now_seconds(now), cfg,
+                                day_ranges(day) if cfg.use_median else None)
+        last = rows[-1] if rows else {}
+        synthetic = (float(last["strike"]) + float(last["ce"]) - float(last["pe"])) if last else None
+        return {"checks": [{"name": c.name, "ok": bool(c.ok), "detail": c.detail} for c in checks],
+                "synthetic": synthetic, "signal_row": last, "gainers": (snapshot or {}).get("gainers"),
+                "net_impact": (snapshot or {}).get("net_impact")}
+    except Exception as error:  # noqa: BLE001
+        return {"error": str(error)}
+
+
 def handle_entry(args, cfg, contracts, expiry, side, signal_rows, moment, day, spot=None, orderer=None):
     """Show the order, wait for the keypress, re-check the rules, then send. Returns 1 if sent."""
     spot = spot if spot is not None else float(signal_rows[-1]["spot"])
@@ -287,7 +305,8 @@ def handle_entry(args, cfg, contracts, expiry, side, signal_rows, moment, day, s
     inside = (spot - strike) if side == "CE" else (strike - spot)
     record = {"date": day, "side": side, "strike": strike, "points_itm": f"{inside:.0f}", "spot": f"{spot:.2f}",
               "expiry": expiry.isoformat(), "scrip_code": code, "qty": qty, "lots": cfg.lots,
-              "product": "intraday" if cfg.intraday else "delivery/NRML", "mode": mode}
+              "product": "intraday" if cfg.intraday else "delivery/NRML", "mode": mode,
+              "context": journal_context(side, signal_rows, day, cfg)}
     print(f"\n   ORDER  BUY {side} {strike} ({inside:+.0f} pts {'ITM' if inside > 0 else 'OTM'}) · "
           f"expiry {expiry:%d %b %Y} · scrip {code} · "
           f"{cfg.lots} lot ({qty}) · MARKET · {'intraday' if cfg.intraday else 'delivery/NRML'} · "
