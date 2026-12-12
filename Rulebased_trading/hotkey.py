@@ -85,7 +85,7 @@ def assess(cfg, moment, live):
         spot = float(rows[-1]["spot"])
     state = State(side, checks, rows, spot)
     failed = [c.name for c in checks if not c.ok]
-    allowed, why = (trader.entry_allowed_now(moment, cfg.last_entry, cfg.market_hours_only)
+    allowed, why = (trader.entry_allowed_now(moment, cfg.last_entry, cfg.market_hours_only, cfg.start_at)
                     if live else (True, ""))
     if failed:
         state.blocked = "rule not met: " + "; ".join(failed)

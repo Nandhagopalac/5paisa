@@ -29,6 +29,7 @@ class Settings:
     lots: int = 1
     lot_size: int = 65
     last_entry: str = "15:15"
+    start_at: str = "00:00"            # no order starts before this time (HH:MM); 00:00 = no limit of its own
     max_orders: int = 3
     signal_lookback: int = 10          # the next three drive the dashboard's BUY / NO BUY signal
     signal_buy_only: bool = True
@@ -80,12 +81,12 @@ def parse(text):
             values[name] = value
         elif name in _RETIRED:
             continue   # old line from an earlier version of the file: ignored
-        elif name == "last_entry":
+        elif name in ("last_entry", "start_at"):
             try:
                 hour, minute = (int(part) for part in raw.split(":")[:2])
                 assert 0 <= hour <= 23 and 0 <= minute <= 59 and ":" in raw
             except (ValueError, AssertionError):
-                raise ValueError(f"{where}: last_entry must look like 15:15, got '{raw}'") from None
+                raise ValueError(f"{where}: {name} must look like 15:15, got '{raw}'") from None
             values[name] = f"{hour:02d}:{minute:02d}"
         else:
             raise ValueError(f"{where}: unknown rule '{name}'")

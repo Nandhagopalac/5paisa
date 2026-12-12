@@ -56,6 +56,10 @@ core.HELP.setdefault("add_step_points", "Automatic trader, second and later entr
                                         "Every other rule must pass again too.")
 core.HELP.setdefault("auto_gap_seconds", "Automatic trader only: the least wait between two orders (1 = as soon as the rules pass again; Max orders still caps the day).")
 core.SHORT_LABELS.setdefault("add_step_points", "Min move before next entry (pts)")
+core.LABELS.setdefault("start_at", "No orders before (HH:MM)")
+core.SHORT_LABELS.setdefault("start_at", "Start at (HH:MM)")
+core.HELP.setdefault("start_at", "Safety: no real order starts before this time, whatever the rules say (checked on every order, also when market hours "
+                                 "only is off). 00:00 = no start limit of its own. Stop at works the other way: no new orders from that time.")
 
 # One flat list of cards, in the order a trader needs them. The page flows them into as many columns as fit (no empty gaps).
 CARDS = {"auto": ("🤖 Automatic entry", ["auto_entry", "auto_gap_seconds", "add_step_points"],
@@ -68,7 +72,9 @@ for _column in core.LAYOUT:
                 CARDS[_key] = (_title, _rows, "")
 CARDS["checks"] = (*CARDS["checks"][:2], "Every enabled check must pass for an entry")
 CARDS["signal"] = (*CARDS["signal"][:2], "Drives the BUY / NO BUY badges on the Live tab only, not the orders")
-CARDS["safety"] = (*CARDS["safety"][:2], "Limits that apply to every real order")
+_safety = [row for item in CARDS["safety"][1] for row in (item if isinstance(item, tuple) else (item,))]
+_safety.insert(_safety.index("last_entry"), "start_at")
+CARDS["safety"] = (CARDS["safety"][0], _safety, "Limits that apply to every real order")
 ORDER = ["auto", "safety", "checks", "entry", "order", "signal"]
 
 
@@ -85,6 +91,7 @@ def summary_chips(values):
              ("Max orders", values["max_orders"], ""),
              ("Next entry needs", f"{values['add_step_points']}+ pts move", ""),
              ("Market-hours limit", "ON" if values["market_hours_only"] else "OFF", "on" if values["market_hours_only"] else "off"),
+             ("Start at", values["start_at"], ""),
              ("Stop at", values["last_entry"], ""),
              ("Y-key confirm (plain trader)", "ON" if values["confirm_order"] else "OFF", "plain")]
     return '<div class="rules-strip">' + "".join(

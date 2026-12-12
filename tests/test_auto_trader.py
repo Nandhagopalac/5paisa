@@ -121,3 +121,31 @@ class SyntheticTests(unittest.TestCase):
         self.assertAlmostEqual(auto.fresh_synthetic([row], moment), 25949.6)
         self.assertIsNone(auto.fresh_synthetic([row], datetime.datetime(2026, 12, 14, 10, 1, 0)))
         self.assertIsNone(auto.fresh_synthetic([], moment))
+
+
+class StartAtTests(unittest.TestCase):
+    def test_no_order_before_the_start_time_even_when_everything_else_allows_it(self):
+        from datetime import datetime
+        from Rulebased_trading import trader
+        monday = lambda h, m: datetime(2026, 12, 14, h, m, 30, tzinfo=trader.core.INDIA_TIME)
+        self.assertEqual(trader.entry_allowed_now(monday(9, 44), "15:15", True, "09:45"), (False, "orders start at 09:45"))
+        self.assertTrue(trader.entry_allowed_now(monday(9, 45), "15:15", True, "09:45")[0])
+        self.assertTrue(trader.entry_allowed_now(monday(10, 0), "15:15", True, "09:45")[0])
+        # applies also when the market-hours limit is switched off
+        self.assertFalse(trader.entry_allowed_now(monday(9, 30), "15:15", False, "09:45")[0])
+        # the default start (00:00) changes nothing
+        self.assertTrue(trader.entry_allowed_now(monday(9, 15), "15:15", True)[0])
+        self.assertTrue(trader.entry_allowed_now(monday(9, 15), "15:15", False, "00:00")[0])
+
+    def test_setting_is_read_checked_and_off_by_default(self):
+        self.assertEqual(config.Settings().start_at, "00:00")
+        self.assertEqual(config.parse("start_at,9:45").start_at, "09:45")
+        with self.assertRaises(ValueError):
+            config.parse("start_at,25:00")
+        with self.assertRaises(ValueError):
+            config.parse("start_at,soon")
+
+    def test_assess_blocks_before_the_start_time(self):
+        from Rulebased_trading import hotkey
+        import inspect
+        self.assertIn("cfg.start_at", inspect.getsource(hotkey.assess))

@@ -29,7 +29,7 @@ class FileTests(unittest.TestCase):
         self.backups = Path(self.folder.name) / "bak"
 
     def test_every_rule_is_on_the_screen(self):
-        automatic_trader_only = {"auto_entry", "auto_gap_seconds", "add_step_points"}   # drawn by the NiceGUI page only
+        automatic_trader_only = {"auto_entry", "auto_gap_seconds", "add_step_points", "start_at"}   # drawn by the NiceGUI page only
         self.assertEqual(set(rules_tab.LABELS), set(asdict(config.Settings())) - automatic_trader_only)
 
     def test_layout_shows_each_rule_once_and_flags_safety(self):
