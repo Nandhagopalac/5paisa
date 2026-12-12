@@ -15,7 +15,7 @@ intraday,no,yes = intraday order / no = delivery (NRML)
 market_hours_only,yes,yes = real orders only 09:15 to last_entry on weekdays / no = no time limit (for testing: the exchange itself rejects orders when the market is closed)
 confirm_order,no,yes = ask for the Y key before each order / no = place the order immediately with no question
 last_entry,15:30,no new real orders from this time (used when market_hours_only is yes)
-max_orders,2,stop after this many real orders in a day
+max_orders,5,stop after this many real orders in a day
 signal_lookback,1,BUY needs this second's intrinsic above each of the last N values in the list. The first N non-zero values of the day only fill the list.
 signal_show_no_buy,yes,Display only. The saved log and the trader are not affected.
 signal_buy_only,no,"On: NO BUY values are skipped, so each new BUY must beat the previous BUY (N then mostly sets the start-of-day warm-up). Off: every non-zero value enters, so the last N keep moving."
@@ -25,3 +25,4 @@ near_min_points,5,"Red label in the strike range table only (it does not block a
 use_median,yes,"Off by default. CE entries only (PE is not checked). On: a CE order also needs the CE intrinsic value (at the strike of the newest signal row) to be above the middle of today's lowest and highest value for that strike, (MIN + MAX) / 2. Needs a few minutes of data: right at the start, MIN = MAX and nothing is above."
 auto_entry,yes,"Only for the automatic trader (start_live_auto.cmd). On: it sends the real BUY order the moment every rule passes, with no key press. It still obeys Max orders, Stop at and market hours. Off: it sends nothing."
 auto_gap_seconds,1,"Automatic trader only: the least wait between two orders, so one signal cannot fire a burst."
+add_step_points,10,"Automatic trader, second and later entries of the same side. CE: the synthetic future (strike + CE - PE) must be above the last CE entry's value by at least this many points; PE: below the last PE entry's. 0 = any move in your favour. Every other rule must pass again too."
