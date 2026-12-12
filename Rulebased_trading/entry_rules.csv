@@ -7,14 +7,14 @@ use_impact,yes,yes = Top-5 impact must agree (CE above 0 / PE below 0)
 use_breadth,yes,yes = market breadth must agree (CE: up count above the number below / PE: at or below)
 breadth_up_min,15,advancing-stocks number used by the breadth rule
 use_itm,yes,yes = in-the-money strike / no = at-the-money strike
-itm_points,400,points in the money from the spot (CE = spot minus this / PE = spot plus this / nearest strike) - 0 = use itm_steps instead
+itm_points,100,points in the money from the spot (CE = spot minus this / PE = spot plus this / nearest strike) - 0 = use itm_steps instead
 itm_steps,1,used only when itm_points is 0: how many strikes in the money
 lots,1,number of lots
 lot_size,65,quantity in one lot
 intraday,no,yes = intraday order / no = delivery (NRML)
-market_hours_only,no,yes = real orders only 09:15 to last_entry on weekdays / no = no time limit (for testing: the exchange itself rejects orders when the market is closed)
+market_hours_only,yes,yes = real orders only 09:15 to last_entry on weekdays / no = no time limit (for testing: the exchange itself rejects orders when the market is closed)
 confirm_order,no,yes = ask for the Y key before each order / no = place the order immediately with no question
-last_entry,15:15,no new real orders from this time (used when market_hours_only is yes)
+last_entry,15:30,no new real orders from this time (used when market_hours_only is yes)
 max_orders,2,stop after this many real orders in a day
 signal_lookback,1,BUY needs this second's intrinsic above each of the last N values in the list. The first N non-zero values of the day only fill the list.
 signal_show_no_buy,yes,Display only. The saved log and the trader are not affected.
@@ -23,3 +23,5 @@ signal_strike_trend,yes,On: after the strike steps down (25900 to 25850) there i
 near_max_pct,80,Label in the strike range table only (not a BUY rule). Today's MIN is 0% and MAX is 100%. 80 shows near maximum in the top 20%; 90 only in the top 10%; 100 only at the MAX.
 near_min_points,5,"Red label in the strike range table only (it does not block any order). With 8 and MIN 0.50, values up to 8.50 show near min. It wins over near maximum. 0 turns near min off."
 use_median,yes,"Off by default. CE entries only (PE is not checked). On: a CE order also needs the CE intrinsic value (at the strike of the newest signal row) to be above the middle of today's lowest and highest value for that strike, (MIN + MAX) / 2. Needs a few minutes of data: right at the start, MIN = MAX and nothing is above."
+auto_entry,yes,"Only for the automatic trader (start_live_auto.cmd). On: it sends the real BUY order the moment every rule passes, with no key press. It still obeys Max orders, Stop at and market hours. Off: it sends nothing."
+auto_gap_seconds,1,"Automatic trader only: the least wait between two orders, so one signal cannot fire a burst."
