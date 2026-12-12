@@ -13,7 +13,12 @@ from Rulebased_trading import rules_tab as core
 
 CSS = "".join(rule + "}" for rule in core.STYLE.replace("<style>", "").replace("</style>", "").split("}")
               if re.match(r"\s*\.rules-", rule)) + """
-.rules-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:10px;align-items:start}
+.rules-masonry{column-width:330px;column-gap:10px;width:100%}
+.rules-masonry .rules-box{break-inside:avoid;margin-bottom:10px}
+.rules-sub{font-size:12px;color:#64748b;margin:-2px 0 4px}
+.rules-chip.auto-on{background:#b91c1c;color:#fff}.rules-chip.auto-off{background:#e2e8f0;color:#334155}
+.rules-chip.plain{background:#475569;color:#fff}
+.rules-warn{border-left:4px solid #b91c1c;background:#fef2f2;color:#7f1d1d;border-radius:6px;padding:7px 12px;font-size:14px}
 .rules-box{background:#fff;border-radius:10px;box-shadow:0 1px 4px rgba(20,33,61,.08);padding:10px 12px;display:flex;flex-direction:column;gap:2px}
 .rules-box .q-field__control{min-height:34px !important;height:34px !important;background:#fff}
 .rules-box .q-field__native{padding:0 8px !important;font-size:15px !important;font-weight:700 !important;color:#0f172a !important;text-align:right}
@@ -23,7 +28,7 @@ CSS = "".join(rule + "}" for rule in core.STYLE.replace("<style>", "").replace("
 .rules-line:last-child{border-bottom:0}
 .rules-name{font-size:14px;color:#1e293b;line-height:1.2}
 .rules-pair{display:block}
-.rules-grid>div{width:100%;min-width:0}.rules-box{width:100%;box-sizing:border-box}
+.rules-box{width:100%;box-sizing:border-box}
 .rules-review td,.rules-review th{border:1px solid #dde5f0;padding:3px 10px;font-size:13px}
 .rules-review th{background:#f1f5f9;text-align:left}
 """
@@ -50,8 +55,40 @@ core.HELP.setdefault("add_step_points", "Automatic trader, second and later entr
                                         "last CE entry's value by at least this many points; PE: below the last PE entry's. 0 = any move in your favour. "
                                         "Every other rule must pass again too.")
 core.HELP.setdefault("auto_gap_seconds", "Automatic trader only: the least wait between two orders (1 = as soon as the rules pass again; Max orders still caps the day).")
-LAYOUT = [list(column) for column in core.LAYOUT]
-LAYOUT[1].append(("🤖 Automatic entry", ["auto_entry", "auto_gap_seconds", "add_step_points"]))
+core.SHORT_LABELS.setdefault("add_step_points", "Min move before next entry (pts)")
+
+# One flat list of cards, in the order a trader needs them. The page flows them into as many columns as fit (no empty gaps).
+CARDS = {"auto": ("🤖 Automatic entry", ["auto_entry", "auto_gap_seconds", "add_step_points"],
+                  "Sends real BUY orders by itself when every rule passes")}
+for _column in core.LAYOUT:
+    for _title, _rows in _column:
+        for _key, _word in (("safety", "Safety"), ("checks", "Entry checks"), ("entry", "Entry and strike"),
+                            ("order", "Order"), ("signal", "BUY signal")):
+            if _word in _title:
+                CARDS[_key] = (_title, _rows, "")
+CARDS["checks"] = (*CARDS["checks"][:2], "Every enabled check must pass for an entry")
+CARDS["signal"] = (*CARDS["signal"][:2], "Drives the BUY / NO BUY badges on the Live tab only, not the orders")
+CARDS["safety"] = (*CARDS["safety"][:2], "Limits that apply to every real order")
+ORDER = ["auto", "safety", "checks", "entry", "order", "signal"]
+
+
+def summary_chips(values):
+    """The status strip of the SAVED rules (this app's own version: automatic entry first, no red chip for a setting the
+    automatic trader does not use)."""
+    sides = " + ".join(n for n, key in (("CE", "allow_ce"), ("PE", "allow_pe")) if values[key]) or "None"
+    strike = ("ATM" if not values["use_itm"] else
+              f"{values['itm_points']} pts ITM" if values["itm_points"] else f"{values['itm_steps']} ITM")
+    chips = [("Automatic entry", "ON" if values["auto_entry"] else "OFF", "auto-on" if values["auto_entry"] else "auto-off"),
+             ("Entries", sides, ""), ("Strike", strike, ""),
+             ("Quantity per order", f"{values['lots']} × {values['lot_size']} = {values['lots'] * values['lot_size']}", ""),
+             ("Product", "Intraday" if values["intraday"] else "Delivery (NRML)", ""),
+             ("Max orders", values["max_orders"], ""),
+             ("Next entry needs", f"{values['add_step_points']}+ pts move", ""),
+             ("Market-hours limit", "ON" if values["market_hours_only"] else "OFF", "on" if values["market_hours_only"] else "off"),
+             ("Stop at", values["last_entry"], ""),
+             ("Y-key confirm (plain trader)", "ON" if values["confirm_order"] else "OFF", "plain")]
+    return '<div class="rules-strip">' + "".join(
+        f'<div class="rules-chip {kind}">{title}<b>{value}</b></div>' for title, value, kind in chips) + "</div>"
 
 
 def build_rules():
@@ -77,14 +114,15 @@ def build_rules():
             ui.label(message).classes("text-green-700 font-bold")
         headers = request_headers()
         allowed, reason = core.editing_allowed(headers) if headers is not None else (False, "could not tell where this page was opened from")
-        ui.html(core.summary_html(current))
-        if current.get("auto_entry"):
-            ui.html('<div class="rules-note" style="border-color:#b91c1c;background:#fef2f2;color:#7f1d1d"><b>Automatic entry is ON.</b> '
-                    'The automatic trader (start_live_auto.cmd) sends real BUY orders by itself when every rule passes.</div>')
-        if allowed:
-            ui.html('<div class="rules-note"><b>Saved changes apply at once.</b> Stop the live trader before changing rules. '
-                    'With confirmation off, a change can lead to a real order immediately.</div>')
-        else:
+        ui.html(summary_chips(current))
+        if allowed and current.get("auto_entry"):
+            ui.html('<div class="rules-warn"><b>Automatic entry is ON.</b> The automatic trader (start_live_auto.cmd) sends real BUY orders by '
+                    'itself when every rule passes. Saved changes apply at once.</div>')
+        elif allowed:
+            ui.html('<div class="rules-note"><b>Saved changes apply at once.</b> Stop the live trader before changing rules.</div>')
+        elif current.get("auto_entry"):
+            ui.html('<div class="rules-warn"><b>Automatic entry is ON.</b> The automatic trader sends real BUY orders by itself when every rule passes.</div>')
+        if not allowed:
             ui.label(f"View only: {reason}.").classes("text-sm text-slate-600")
         help_texts = {**core.HELP, **core.descriptions(text)}
         new = dict(current)
@@ -146,21 +184,22 @@ def build_rules():
             else:
                 rebuild(f"Saved {len(changes)} change(s) at {datetime.now():%H:%M:%S}.")
 
-        with ui.element("div").classes("rules-grid w-full"):
-            for column in LAYOUT:
-                with ui.column().classes("gap-2"):
-                    for title, rows in column:
-                        if set(rows) <= HIDDEN_ROWS:   # settings this page no longer uses (the Streamlit page still shows them)
-                            continue
-                        with ui.element("div").classes("rules-box"):
-                            ui.html(f'<div class="rules-card">{title}</div>')
-                            for row in rows:
-                                if isinstance(row, tuple):
-                                    with ui.element("div").classes("rules-pair"):
-                                        for name in row:
-                                            make(name)
-                                else:
-                                    make(row)
+        with ui.element("div").classes("rules-masonry"):
+            for key in ORDER:
+                title, rows, subtitle = CARDS[key]
+                if set(rows) <= HIDDEN_ROWS:   # settings this page no longer uses (the Streamlit page still shows them)
+                    continue
+                with ui.element("div").classes("rules-box"):
+                    ui.html(f'<div class="rules-card">{title}</div>')
+                    if subtitle:
+                        ui.html(f'<div class="rules-sub">{subtitle}</div>')
+                    for row in rows:
+                        if isinstance(row, tuple):
+                            with ui.element("div").classes("rules-pair"):
+                                for name in row:
+                                    make(name)
+                        else:
+                            make(row)
         refresh_state()
 
     rebuild()
