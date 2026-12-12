@@ -80,6 +80,32 @@ class JournalTests(unittest.TestCase):
         self.assertEqual(len(journal.trades(self.dir, include=("sent", "failed"))), 1)
 
 
+class WhyTests(unittest.TestCase):
+    def test_reason_text_for_automatic_first_and_scale_in_entries(self):
+        from Rulebased_trading.rules import Check
+        checks = [Check("Top 3 positive", True, "A +0.3%"), Check("x", False, "no")]
+        first = trader.why_text("CE", checks, {"source": "automatic", "last_entry": None, "order_number": 1, "max_orders": 5})
+        self.assertIn("Automatic entry: BUY CE", first)
+        self.assertIn("A +0.3%", first)
+        self.assertNotIn("no)", first)
+        self.assertIn("First CE entry today", first)
+        self.assertIn("Order 1 of max 5", first)
+        more = trader.why_text("PE", checks, {"source": "automatic", "last_entry": 25900.0, "step": 10,
+                                              "synthetic": 25850.0, "order_number": 2, "max_orders": 5})
+        self.assertIn("below the last PE entry's 25,900.00 - 10 pts", more)
+        self.assertTrue(trader.why_text("CE", checks, {}).startswith("Manual entry"))
+
+    def test_context_is_saved_with_source_reason_and_settings(self):
+        from Rulebased_trading import config
+        with tempfile.TemporaryDirectory() as d:
+            ctx = trader.journal_context("CE", [], "2026-12-11", config.Settings())
+            ctx["source"], ctx["reason"] = "automatic", "because"
+            journal.add(rec(), d, ctx)
+            saved = journal.context_of(journal.trades(d)[0])
+            self.assertEqual((saved["source"], saved["reason"]), ("automatic", "because"))
+            self.assertIn("max_orders", saved["settings"])
+
+
 class TabTests(unittest.TestCase):
     def test_table_and_exports(self):
         try:
@@ -92,6 +118,13 @@ class TabTests(unittest.TestCase):
             self.assertIn("journal_click", tab.table_html(rows))
             self.assertNotIn("<b>x</b>", tab.table_html(rows))
             self.assertIn("✗", tab.context_html(rows[0]))
+            journal.add(rec(time="10:30:00", broker_order_id="Z"), d,
+                        {"source": "automatic", "reason": "Automatic entry: BUY CE", "decided_at": "2026-12-11 10:30:00",
+                         "checks": []})
+            shown = journal.trades(d)
+            self.assertIn("Automatic entry: BUY CE", tab.table_html(shown))
+            self.assertIn("decided 2026-12-11 10:30:00", tab.context_html(shown[0]))
+            self.assertIn("Automatic entry: BUY CE", tab.csv_text(shown))
             self.assertIn("Real orders", tab.chips_html(rows))
             self.assertIn("2026-12-11", tab.csv_text(rows))
             self.assertIn("No orders", tab.table_html([]))

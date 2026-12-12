@@ -54,11 +54,14 @@ def chips_html(rows):
 def table_html(rows):
     if not rows:
         return '<div class="jr-dim" style="padding:12px">No orders in this period yet.</div>'
-    head = ("Date", "Time", "Side", "Strike", "Qty", "Spot", "Entry", "Exit", "P&L", "Open P&L", "Status", "Note")
+    head = ("Date", "Time", "Side", "Strike", "Qty", "Spot", "Entry", "Exit", "P&L", "Open P&L", "Status", "Source", "Why", "Note")
     body = []
     for r in rows:
         status = journal.status_of(r)
         note = html.escape(r["note"] or "")
+        ctx = journal.context_of(r)
+        source = html.escape(str(ctx.get("source", "")))
+        why = html.escape(str(ctx.get("reason", ""))[:70])
         body.append(
             f'<tr class="jr-row" onclick="emitEvent(\'journal_click\', {{id: {r["id"]}}})">'
             f'<td>{r["date"]}</td><td>{r["time"]}</td><td class="jr-side-{html.escape(str(r["side"]))}">{html.escape(str(r["side"]))}</td>'
@@ -66,6 +69,7 @@ def table_html(rows):
             f'<td class="num">{price(r["spot"])}</td><td class="num">{price(r["entry_price"])}</td>'
             f'<td class="num">{price(r["exit_price"])}</td><td class="num">{money(r["pnl"])}</td>'
             f'<td class="num">{money(r["open_pnl"])}</td><td>{html.escape(status)} ({html.escape(str(r["mode"]))})</td>'
+            f'<td>{source}</td><td title="{html.escape(str(ctx.get("reason", "")), quote=True)}">{why}</td>'
             f'<td>{note[:40]}</td></tr>')
     return ('<div class="jr-scroll"><table class="jr-table"><tr>' + "".join(f"<th>{h}</th>" for h in head) + "</tr>"
             + "".join(body) + "</table></div>")
@@ -75,9 +79,10 @@ def csv_text(rows):
     out = io.StringIO()
     names = [c for c in journal.COLUMNS if c != "context"]
     writer = csv.writer(out)
-    writer.writerow(names)
+    writer.writerow(names + ["source", "reason", "decided_at"])
     for r in rows:
-        writer.writerow([r[n] for n in names])
+        ctx = journal.context_of(r)
+        writer.writerow([r[n] for n in names] + [ctx.get("source", ""), ctx.get("reason", ""), ctx.get("decided_at", "")])
     return out.getvalue()
 
 
@@ -97,6 +102,9 @@ def context_html(row):
         return '<div class="jr-dim">No rule checks were saved for this order.</div>'
     if "error" in ctx:
         return f'<div class="jr-dim">Rule checks not saved: {html.escape(ctx["error"])}</div>'
+    head = (f'<div style="margin-bottom:6px"><b>{html.escape(str(ctx.get("source", "manual")).title())} entry</b>'
+            f' · decided {html.escape(str(ctx.get("decided_at", "")))}</div>'
+            f'<div style="margin-bottom:8px">{html.escape(str(ctx.get("reason", "")))}</div>')
     lines = "".join(f'<tr><td class="{"jr-pos" if c["ok"] else "jr-neg"}">{"✓" if c["ok"] else "✗"}</td>'
                     f'<td>{html.escape(c["name"])}</td><td>{html.escape(c["detail"])}</td></tr>' for c in ctx.get("checks", []))
     extra = []
@@ -106,7 +114,15 @@ def context_html(row):
         extra.append(f'top-5 impact {float(ctx["net_impact"]):+.3f}')
     if ctx.get("gainers") is not None:
         extra.append(f'{ctx["gainers"]} stocks up')
-    return f'<table class="jr-table">{lines}</table><div style="margin-top:6px">{" · ".join(extra)}</div>'
+    top5 = ", ".join(f'{t["sym"]} {float(t["pct"]):+.2f}%' for t in (ctx.get("top5") or []))
+    if top5:
+        extra.append(f"TOP 5 NOW: {top5}")
+    cfg = ctx.get("settings") or {}
+    keep = ("lots", "lot_size", "itm_points", "max_orders", "top_stocks", "breadth_up_min", "add_step_points",
+            "auto_gap_seconds", "use_median", "use_impact", "use_breadth", "use_top_stocks")
+    rules_line = " · ".join(f"{k} {cfg[k]}" for k in keep if k in cfg)
+    return (head + f'<table class="jr-table">{lines}</table><div style="margin-top:6px">{" · ".join(extra)}</div>'
+            + (f'<div class="jr-dim" style="margin-top:6px">Rules in force: {html.escape(rules_line)}</div>' if rules_line else ""))
 
 
 def build_journal(directory=None):

@@ -174,6 +174,14 @@ def apply_positions(directory, positions, now=None):
     return updated
 
 
+def context_of(row):
+    """The saved context of a journal row as a dict ({} when none)."""
+    try:
+        return json.loads(row.get("context") or "{}") or {}
+    except ValueError:
+        return {}
+
+
 def status_of(row):
     """open / partly closed / closed / not filled, for the tab."""
     if row["result"] != "sent":

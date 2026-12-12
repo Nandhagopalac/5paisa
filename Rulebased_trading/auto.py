@@ -151,7 +151,13 @@ def run(args):
                 send, why = False, f"could not read dashboard data ({problem})"
             if send:
                 print(f"\n   AUTO: every rule passed at {moment:%H:%M:%S} ({state.side}) · synthetic future {synthetic:,.2f}")
-                sent = app.press(moment)
+                trader.ENTRY_NOTES.clear()
+                trader.ENTRY_NOTES.update(source="automatic", synthetic=synthetic, last_entry=memory.last(state.side),
+                                          step=cfg.add_step_points, order_number=used + 1, max_orders=cfg.max_orders)
+                try:
+                    sent = app.press(moment)
+                finally:
+                    trader.ENTRY_NOTES.clear()
                 if sent:    # remembered (and saved) for the next entry's rule, also when the broker answer was unclear
                     memory.record(state.side, synthetic, f"{moment:%H:%M:%S}")
                 # the gap starts now even if the send turned out unclear; a press that sent nothing only waits a few seconds
