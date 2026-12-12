@@ -247,3 +247,16 @@ class StockTimeTests(unittest.TestCase):
         engine._tick = lambda code: None
         engine._stock_rows()
         self.assertEqual(engine.stocks_time, "")
+
+
+class ClosedMarketPricesTests(unittest.TestCase):
+    def test_closed_market_uses_the_candle_closes_not_the_quote(self):
+        engine = demo_engine()
+        code, _symbol = engine.stocks[0]
+        engine.feed = "websocket"
+        engine._closes = {"saved_at": "close 11-Dec", "quotes": {code: {"LastRate": 867.65, "PClose": 854.0}}}
+        engine._rest_stocks = {code: {"LastRate": 851.45, "PClose": 854.0}}
+        with mock.patch.object(eng.ci, "in_market_hours", return_value=False):
+            tick = engine._tick(code)
+        self.assertEqual(tick["LastRate"], 867.65)
+        self.assertEqual(engine.stocks_asof, "close 11-Dec")

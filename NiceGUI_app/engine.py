@@ -28,7 +28,7 @@ from Option_chain import quiet_py5paisa
 from Option_chain import synthetic_future as sf
 from Option_chain import synthetic_future_panel as sp
 from Option_chain import synthetic_future_cum_intrinsic as ci
-from NiceGUI_app import legacy, panel_extra, views
+from NiceGUI_app import closes, legacy, panel_extra, views
 from Rulebased_trading import config as rules_config
 from Rulebased_trading import rules
 
@@ -118,6 +118,8 @@ class Engine:
         self._moves_day = None
         self._candidate = None
         self._rest_stocks_at = 0.0
+        self._closes = None          # last close of every stock from the daily candles (market closed)
+        self._closes_started = False
         self._shared_at = 0.0
         self._saved_stocks = self._load_saved_stocks() if feed != "demo" else None
         self._stocks_saved_at = 0.0
@@ -369,6 +371,15 @@ class Engine:
         if found:
             return found
         open_now = ci.in_market_hours(datetime.now(sf.INDIA_TIME).replace(tzinfo=None))
+        if not open_now and self._closes:   # closed: the daily candles are the real close, not a quote from some earlier moment
+            self.stocks_asof = self._closes["saved_at"]
+            found = self._closes["quotes"].get(code)
+            if found:
+                return found
+        elif not open_now and self.feed != "demo":
+            self._start_closes()
+        if open_now:
+            self._closes, self._closes_started = None, False   # tomorrow's close is fetched again after the next session
         every = STOCK_REST_SECONDS if open_now else 30.0
         if time.monotonic() - self._rest_stocks_at > every:
             self._rest_stocks_at = time.monotonic()
@@ -385,6 +396,20 @@ class Engine:
             if found:
                 self.stocks_asof = self._saved_stocks["saved_at"]
         return found
+
+    def _start_closes(self):
+        """Once per run while the market is closed: fetch the last close of every stock from the daily candles (in the background)."""
+        if self._closes_started or not self.stocks:
+            return
+        self._closes_started = True
+
+        def work():
+            today = datetime.now(sf.INDIA_TIME).date()
+            quotes, newest = closes.fetch_closes(self.client, [code for code, _ in self.stocks], today, stop=self._stop)
+            if len(quotes) >= len(self.stocks) // 2 and newest:
+                self._closes = {"saved_at": f"close {datetime.strptime(newest, '%Y-%m-%d'):%d-%b}", "quotes": quotes}
+
+        threading.Thread(target=work, daemon=True).start()
 
     def _stocks_cache_path(self):
         return ci.STATE_DIR / "nifty_stocks_last.json"
