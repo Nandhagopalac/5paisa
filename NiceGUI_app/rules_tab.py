@@ -2,13 +2,16 @@
 flow and the same file handling (it uses Rulebased_trading/rules_tab.py for everything that is not drawing:
 descriptions, validation, backup, atomic save, the edit lock). Saved changes apply at once, as there."""
 import re
+import time
 from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
 
 from nicegui import ui
 
-from Rulebased_trading import config
+from NiceGUI_app import live_tab
+
+from Rulebased_trading import config, hotkey, rules_log, trader
 from Rulebased_trading import rules_tab as core
 
 CSS = "".join(rule + "}" for rule in core.STYLE.replace("<style>", "").replace("</style>", "").split("}")
@@ -29,6 +32,20 @@ CSS = "".join(rule + "}" for rule in core.STYLE.replace("<style>", "").replace("
 .rules-name{font-size:14px;color:#1e293b;line-height:1.2}
 .rules-pair{display:block}
 .rules-box{width:100%;box-sizing:border-box}
+.rules-sentence{background:#eef2ff;border-left:4px solid #4338ca;color:#1e1b4b;border-radius:6px;padding:7px 12px;font-size:14px;line-height:1.45}
+.rules-sentence small{color:#4b5563}
+.rules-warns{background:#fffbeb;border-left:4px solid #d97706;color:#78350f;border-radius:6px;padding:6px 12px;font-size:13px}
+.rules-live{background:#fff;border-radius:10px;box-shadow:0 1px 4px rgba(20,33,61,.08);padding:8px 12px;font-size:13px}
+.rules-live .gates{margin-top:6px;color:#334155}
+.rules-live .g-ok{color:#0f766e;font-weight:700}.rules-live .g-no{color:#b91c1c;font-weight:700}
+.rules-sticky{position:fixed;left:50%;transform:translateX(-50%);bottom:0;width:min(900px,96vw);z-index:2000;background:#fff;
+  border-top:3px solid #4338ca;box-shadow:0 -4px 14px rgba(20,33,61,.25);padding:8px 14px;max-height:45vh;overflow:auto;
+  border-radius:10px 10px 0 0}
+.rules-box .q-expansion-item__content{padding:0}
+.rules-box .q-expansion-item .q-item{padding:0 !important}
+.rules-presets{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:13px;color:#475569}
+.rules-box .q-expansion-item__container>.q-item{min-height:30px;padding:0}
+.rules-log td{padding:2px 10px;font-size:12px;border-bottom:1px solid #eef2f7}
 .rules-review td,.rules-review th{border:1px solid #dde5f0;padding:3px 10px;font-size:13px}
 .rules-review th{background:#f1f5f9;text-align:left}
 """
@@ -97,11 +114,74 @@ def summary_chips(values):
     return '<div class="rules-strip">' + "".join(
         f'<div class="rules-chip {kind}">{title}<b>{value}</b></div>' for title, value, kind in chips) + "</div>"
 
+PRESETS = {"Watch only (automatic entry off)": {"auto_entry": False},
+           "Safe test (1 lot, 1 order)": {"lots": 1, "max_orders": 1}}
+COLLAPSED = {"checks", "entry", "signal"}   # cards that are rarely changed: closed until you open them
 
-def build_rules():
+
+def plain_summary(values):
+    """One sentence that says what the traders will do with these values, including the most they can buy in a day."""
+    if not (values["allow_ce"] or values["allow_pe"]):
+        return "No orders: both CE and PE entries are switched off."
+    sides = " / ".join(n for n, key in (("CE", "allow_ce"), ("PE", "allow_pe")) if values[key])
+    strike = ("ATM" if not values["use_itm"] else
+              f"{values['itm_points']} pts ITM" if values["itm_points"] else f"{values['itm_steps']} strike(s) ITM")
+    per_order = values["lots"] * values["lot_size"]
+    window = f"{values['start_at']} to {values['last_entry']}" if values["market_hours_only"] else \
+        f"any time from {values['start_at']} (market-hours limit OFF)"
+    who = "The automatic trader BUYS" if values["auto_entry"] else "Nothing is sent by itself; the key-press traders BUY"
+    again = (f"; the next entry of a side needs a {values['add_step_points']} pt move" if values["auto_entry"] else "")
+    return (f"{who} {sides} {strike}, {values['lots']} lot{'s' if values['lots'] != 1 else ''} = {per_order} qty per order, "
+            f"up to {values['max_orders']} order{'s' if values['max_orders'] != 1 else ''} "
+            f"(<b>at most {per_order * values['max_orders']} qty a day</b>), {window}{again}.")
+
+
+def warnings(values):
+    """Things that are probably a mistake, from the values on screen (saved or not)."""
+    out = []
+    if not (values["allow_ce"] or values["allow_pe"]):
+        out.append("Both CE and PE entries are off: no order will ever be sent.")
+    if values["start_at"] >= values["last_entry"] and values["market_hours_only"]:
+        out.append(f"Start at ({values['start_at']}) is not before Stop at ({values['last_entry']}): no order can be sent.")
+    if values["auto_entry"] and not values["market_hours_only"]:
+        out.append("Automatic entry is ON and the market-hours limit is OFF: real orders can be sent at any time of day "
+                   "(only Start at limits them).")
+    if not (values["use_top_stocks"] or values["use_impact"] or values["use_breadth"]):
+        out.append("All market checks (top stocks, impact, breadth) are OFF: nothing decides the direction.")
+    if values["auto_entry"] and values["add_step_points"] == 0 and values["max_orders"] > 1:
+        out.append("Automatic entry with no minimum move: the next order of a side can follow after any small favourable move.")
+    if values["auto_entry"] and values["confirm_order"]:
+        out.append("Y-key confirm is ON, but the automatic trader never asks for a key.")
+    return out
+
+
+def live_status_html(decision, values, now, used):
+    """'Right now': what each rule says this second and the gates the traders apply (time window, orders used)."""
+    if not decision:
+        verdict = '<span class="flat">waiting for data...</span>'
+    else:
+        verdict = live_tab.decision_html(decision)
+    allowed, why = trader.entry_allowed_now(now, values["last_entry"], values["market_hours_only"], values["start_at"])
+    gates = [("Time window", allowed, f"{values['start_at']} to {values['last_entry']}" if allowed else why),
+             ("Orders today", used < values["max_orders"], f"{used} of {values['max_orders']} used"),
+             ("Automatic entry", bool(values["auto_entry"]), "ON" if values["auto_entry"] else "OFF (nothing is sent by itself)")]
+    gate_html = " · ".join(f'<span class="{"g-ok" if ok else "g-no"}">{"✔" if ok else "✘"} {name}</span> ({detail})'
+                           for name, ok, detail in gates)
+    return f'<b>Right now</b> (saved rules)<div>{verdict}</div><div class="gates">Gates: {gate_html}</div>'
+
+
+def changes_html(rows):
+    if not rows:
+        return '<div class="rules-sub">No rule changes saved from this page yet.</div>'
+    body = "".join(f"<tr><td>{r['time']}</td><td>{core.LABELS.get(r['rule'], r['rule'])}</td><td>{r['old']}</td>"
+                   f"<td><b>{r['new']}</b></td></tr>" for r in rows)
+    return f'<table class="rules-log" style="border-collapse:collapse"><tr><th>When (IST)</th><th>Rule</th><th>Was</th><th>Now</th></tr>{body}</table>'
+
+
+def build_rules(engine=None):
     ui.add_css(CSS)
     holder = ui.column().classes("w-full gap-2")
-    state = {"text": None}
+    state = {"text": None, "open": set()}
 
     def rebuild(message=None):
         holder.clear()
@@ -134,14 +214,42 @@ def build_rules():
         help_texts = {**core.HELP, **core.descriptions(text)}
         new = dict(current)
         widgets = {}
-        review_box = ui.column().classes("w-full gap-1")
+        refs = {}
+        sentence = ui.html("").classes("rules-sentence w-full")
+        warns = ui.html("").classes("w-full")
+        if engine is not None:
+            live = ui.html("").classes("rules-live w-full")
+            cache = {"t": float("-inf"), "used": 0, "html": None}
+
+            def update_live():
+                moment = datetime.now(trader.core.INDIA_TIME)
+                if time.monotonic() - cache["t"] > 5:
+                    cache["t"] = time.monotonic()
+                    try:
+                        cache["used"] = hotkey.attempts_today(moment.date().isoformat())
+                    except OSError:
+                        pass
+                html = live_status_html(engine.snapshot().get("decision"), current, moment, cache["used"])
+                if html != cache["html"]:
+                    cache["html"] = html
+                    live.set_content(html)
+
+            update_live()
+            ui.timer(1.0, update_live)
 
         def refresh_state():
             for name, widget in widgets.items():
                 widget.set_enabled(allowed and not core.unused(name, new))
             changes = core.changed_values(current, new)
-            review_box.clear()
-            with review_box:
+            changed = "<br><small>This is what the values on screen would do once saved.</small>" if changes else ""
+            sentence.set_content(plain_summary(new) + changed)
+            found = warnings(new)
+            warns.set_content('<div class="rules-warns"><b>Check:</b><ul style="margin:2px 0 0 18px">'
+                              + "".join(f"<li>{w}</li>" for w in found) + "</ul></div>" if found else "")
+            box = refs["review"]
+            box.clear()
+            box.classes(add="rules-sticky" if (changes and allowed) else "", remove="" if (changes and allowed) else "rules-sticky")
+            with box:
                 review(changes)
 
         def make(name):
@@ -173,7 +281,7 @@ def build_rules():
             if not changes:
                 ui.label("No unsaved changes.").classes("text-xs text-slate-500")
                 return
-            ui.html('<b>Review changes (not saved yet)</b>')
+            ui.html(f'<b>● {len(changes)} unsaved change{"s" if len(changes) != 1 else ""}</b> (review, then save)')
             rows = "".join(f"<tr><td>{core.LABELS[n]}</td><td>{core.show(o)}</td><td><b>{core.show(v)}</b></td></tr>"
                            for n, (o, v) in changes.items())
             ui.html(f'<table class="rules-review" style="border-collapse:collapse"><tr><th>Rule</th><th>Now</th><th>New</th></tr>{rows}</table>')
@@ -181,7 +289,7 @@ def build_rules():
             with ui.row():
                 save_button = ui.button("💾 Save", on_click=lambda: save(changes)).props("color=primary").classes("normal-case")
                 save_button.bind_enabled_from(confirm, "value")
-                ui.button("Discard", on_click=lambda: rebuild()).props("flat").classes("normal-case")
+                ui.button("Undo all", on_click=lambda: rebuild()).props("flat").classes("normal-case")
 
         def save(changes):
             try:
@@ -189,17 +297,26 @@ def build_rules():
             except (ValueError, OSError) as error:
                 ui.notify(f"Not saved: {error}", type="negative")
             else:
-                rebuild(f"Saved {len(changes)} change(s) at {datetime.now():%H:%M:%S}.")
+                rules_log.log(changes)
+                rebuild(f"Saved {len(changes)} change(s) at {datetime.now(trader.core.INDIA_TIME):%H:%M:%S} IST.")
+
+        if allowed:
+            with ui.element("div").classes("rules-presets"):
+                ui.label("Quick fill (you still review and save):")
+                for label, values in PRESETS.items():
+                    def apply(values=values):
+                        for name, value in values.items():
+                            if name in widgets:
+                                widgets[name].set_value(value)
+                    ui.button(label, on_click=apply).props("dense no-caps outline")
 
         with ui.element("div").classes("rules-masonry"):
             for key in ORDER:
                 title, rows, subtitle = CARDS[key]
                 if set(rows) <= HIDDEN_ROWS:   # settings this page no longer uses (the Streamlit page still shows them)
                     continue
-                with ui.element("div").classes("rules-box"):
-                    ui.html(f'<div class="rules-card">{title}</div>')
-                    if subtitle:
-                        ui.html(f'<div class="rules-sub">{subtitle}</div>')
+
+                def card_rows(rows=rows):
                     for row in rows:
                         if isinstance(row, tuple):
                             with ui.element("div").classes("rules-pair"):
@@ -207,6 +324,26 @@ def build_rules():
                                     make(name)
                         else:
                             make(row)
+
+                with ui.element("div").classes("rules-box"):
+                    if key in COLLAPSED:
+                        def remember(event, key=key):
+                            (state["open"].add if event.value else state["open"].discard)(key)
+
+                        with ui.expansion(title.split(" ", 1)[-1], icon=None, value=key in state["open"],
+                                          on_value_change=remember).props("dense header-class=rules-card").classes("w-full"):
+                            if subtitle:
+                                ui.html(f'<div class="rules-sub">{subtitle}</div>')
+                            card_rows()
+                    else:
+                        ui.html(f'<div class="rules-card">{title}</div>')
+                        if subtitle:
+                            ui.html(f'<div class="rules-sub">{subtitle}</div>')
+                        card_rows()
+        with ui.expansion("🕘 Recent rule changes saved from this page").props("dense").classes("w-full rules-box"):
+            ui.html(changes_html(rules_log.recent(30)))
+        refs["review"] = ui.column().classes("w-full gap-1")
+        ui.element("div").style("height:70px")   # room under the fixed save bar
         refresh_state()
 
     rebuild()

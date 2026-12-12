@@ -34,7 +34,7 @@ def build_page():
         with ui.tab_panel(live):
             live_tab.build_live(engine, lambda: tabs.value == "live")
         with ui.tab_panel(rules):
-            rules_tab.build_rules()
+            rules_tab.build_rules(engine)
         with ui.tab_panel(hist):
             history_tab.build_history(engine, lambda: tabs.value == "history")
         with ui.tab_panel(journ):

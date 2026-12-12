@@ -86,3 +86,69 @@ class FileTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PageHelpersTests(unittest.TestCase):
+    def setUp(self):
+        try:
+            from NiceGUI_app import rules_tab as page
+        except ImportError:
+            self.skipTest("nicegui not installed")
+        self.page = page
+        self.values = dict(asdict(config.Settings()), auto_entry=True, lots=2, max_orders=5, itm_points=200,
+                           start_at="10:00", last_entry="15:30", add_step_points=10, confirm_order=False)
+
+    def test_summary_sentence_says_the_most_it_can_buy(self):
+        text = self.page.plain_summary(self.values)
+        self.assertIn("2 lots = 130 qty per order", text)
+        self.assertIn("up to 5 orders", text)
+        self.assertIn("at most 650 qty a day", text)
+        self.assertIn("10:00 to 15:30", text)
+        self.assertIn("200 pts ITM", text)
+        self.assertIn("automatic trader BUYS", text)
+        self.assertIn("10 pt move", text)
+        off = self.page.plain_summary(dict(self.values, auto_entry=False, allow_ce=False, allow_pe=False))
+        self.assertTrue(off.startswith("No orders"))
+
+    def test_warnings(self):
+        self.assertEqual(self.page.warnings(self.values), [])
+        bad = dict(self.values, start_at="15:30", auto_entry=True, confirm_order=True, market_hours_only=True,
+                   use_top_stocks=False, use_impact=False, use_breadth=False, add_step_points=0)
+        text = " ".join(self.page.warnings(bad))
+        for part in ("not before Stop at", "All market checks", "no minimum move", "never asks for a key"):
+            self.assertIn(part, text)
+        self.assertIn("market-hours limit is OFF", " ".join(self.page.warnings(dict(self.values, market_hours_only=False))))
+        self.assertIn("Both CE and PE", " ".join(self.page.warnings(dict(self.values, allow_ce=False, allow_pe=False))))
+
+    def test_live_status_shows_rules_and_gates(self):
+        from datetime import datetime
+        from Rulebased_trading import trader
+        decision = {"side": "CE", "checks": {"CE": [("Top 3 positive", True, "x"), ("Breadth", False, "12 up")], "PE": []},
+                    "market_open": True, "top": [], "top_stocks": 3}
+        monday = datetime(2026, 12, 14, 9, 40, tzinfo=trader.core.INDIA_TIME)
+        html = self.page.live_status_html(decision, self.values, monday, 2)
+        self.assertIn("Breadth", html)
+        self.assertIn("orders start at 10:00", html)       # before Start at
+        self.assertIn("2 of 5 used", html)
+        later = datetime(2026, 12, 14, 11, 0, tzinfo=trader.core.INDIA_TIME)
+        self.assertIn("10:00 to 15:30", self.page.live_status_html(decision, self.values, later, 5))
+        self.assertIn("5 of 5 used", self.page.live_status_html(decision, self.values, later, 5))
+        self.assertIn("waiting for data", self.page.live_status_html(None, self.values, later, 0))
+
+    def test_presets_only_touch_known_rules(self):
+        for values in self.page.PRESETS.values():
+            self.assertTrue(set(values) <= set(self.values))
+
+
+class RulesLogTests(unittest.TestCase):
+    def test_changes_are_logged_in_india_time_and_listed_newest_first(self):
+        from datetime import datetime
+        from Rulebased_trading import rules_log
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(rules_log.recent(5, d), [])
+            rules_log.log({"lots": (1, 2), "start_at": ("00:00", "10:00")}, d, datetime(2026, 12, 12, 21, 30, 5))
+            rules_log.log({"max_orders": (3, 5)}, d, datetime(2026, 12, 12, 22, 0, 0))
+            rows = rules_log.recent(5, d)
+            self.assertEqual([r["rule"] for r in rows], ["max_orders", "start_at", "lots"])
+            self.assertEqual((rows[0]["time"], rows[0]["old"], rows[0]["new"]), ("2026-12-12 22:00:00", "3", "5"))
+            self.assertEqual(rules_log.log({"x": (1, 2)}, "/proc/nope/x"), 0)   # cannot write: no error, nothing blocked
