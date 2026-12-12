@@ -19,6 +19,7 @@ from Option_chain import derivatives_history as dhist
 from Option_chain import derivatives_history_view as dview
 from Option_chain import nifty_history_view as nh
 from Option_chain import nifty_monthly_returns as nm
+from NiceGUI_app import long_history
 from Option_chain import signal_cache
 from Option_chain import synthetic_future as sf
 from Option_chain import synthetic_future_cum_intrinsic as ci
@@ -92,7 +93,7 @@ def keep_options(select, options, default=None):
 
 
 # ============ 1. NIFTY daily history, checks, monthly returns, records ============
-def monthly_html(daily, fetched_on, now, point):
+def monthly_html(daily, fetched_on, now, point, older=None):
     """The monthly returns table and its notes (what nifty_monthly_returns.render draws)."""
     out = ['<div style="%s">NIFTY 50 · monthly returns</div>' % HEAD]
     try:
@@ -108,8 +109,16 @@ def monthly_html(daily, fetched_on, now, point):
         except OSError as error:
             out.append(warn(f"Month-end closes could not be saved: {error}"))
     current = (point[0], point[1]) if point else None
-    cells, annual, live, mismatches = nm.build(nm.load_reference(), saved | fresh, now.date(), current)
-    out.append(nm.table_html(cells, annual, live, now.date()))
+    cells, annual, live, mismatches = nm.build(nm.load_reference(), (older.closes if older else {}) | saved | fresh, now.date(), current)
+    first = now.year - long_history.YEARS_SHOWN + 1          # the last 20 years (this one included); the year before is only a base
+    cells = {key: value for key, value in cells.items() if key[0] >= first}
+    annual = {year: value for year, value in annual.items() if year >= first}
+    # a fixed-height box that scrolls (newest year on top, header stays): twenty years do not make the page longer
+    out.append('<div class="m-scroll" style="max-height:400px;overflow:auto;border:1px solid #edf0f5;border-radius:6px">'
+               + nm.table_html(cells, annual, live, now.date()).replace('<div style="overflow-x:auto">', "<div>", 1) + "</div>")
+    if older is not None and (older.running or older.note):
+        out.append(note("Older years: " + ("loading from 5paisa in the background, the table fills in by itself... " if older.running else "")
+                        + (older.note + "." if older.note and not older.running else "")))
     running = (now.year, now.month)
     month = nm.MONTHS[now.month - 1]
     if running in live:
@@ -145,6 +154,7 @@ def nifty_section(engine):
         download_button("Download NIFTY daily history (CSV)", lambda: state["records"].to_csv(index=False), "nifty_daily_history.csv")
     ui.html(note("Source: 5paisa daily candles. Compare the latest rows with NSE's official data. In the table, each day's "
                  "close is checked against levels from earlier days. Past levels, not advice."))
+    older = long_history.Backfill()
     state = {"tried": float("-inf"), "daily": None, "error": "", "day": None, "fetched": None, "monthly_csv": "",
              "records": pd.DataFrame(), "shown": {}}
 
@@ -162,6 +172,7 @@ def nifty_section(engine):
         daily = state["daily"]
         if daily is None:
             return out
+        older.start(engine.client, now.date())
         point = nh.reference_point(daily, engine._last_spot, now)
         if point is None:
             out["checks"] = info("Waiting for the live NIFTY price...")
@@ -172,7 +183,7 @@ def nifty_section(engine):
                 extra = warn(f"Daily history ends on {daily['date'].iloc[-1]:%d %b %Y}: 'yesterday' may be out of date.")
             out["checks"] = extra + nh.checks_html(current, nh.levels(daily, day), label)
         try:
-            out["monthly"], state["monthly_csv"] = monthly_html(daily, state["fetched"] or now.date(), now, point)
+            out["monthly"], state["monthly_csv"] = monthly_html(daily, state["fetched"] or now.date(), now, point, older)
         except Exception as error:   # the rest of the history must still show
             out["monthly"] = warn(f"Monthly returns could not be shown: {error}")
         table = nh.records(daily)

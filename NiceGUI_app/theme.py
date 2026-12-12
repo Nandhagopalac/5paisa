@@ -3,6 +3,7 @@
 FONT_LINK = ('<link rel="preconnect" href="https://fonts.googleapis.com">'
              '<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700;800&display=swap" rel="stylesheet">')
 EXTRA_CSS = """
+.m-scroll tr:first-child th{position:sticky;top:0;z-index:2}
 /* the font of the Streamlit dashboard (Source Sans), so letters look the same */
 body,.q-field,.q-menu,.q-item,.q-table,.q-btn{font-family:"Source Sans 3","Source Sans Pro",-apple-system,"Segoe UI",Arial,sans-serif !important}
 body{background:#eef2f8;margin:0;font-size:14px}
