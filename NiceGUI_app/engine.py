@@ -11,6 +11,7 @@ feed = "demo":      made-up prices, to look at the screen outside market hours.
 import collections
 import csv
 import json
+import re
 import configparser
 import queue
 import threading
@@ -25,6 +26,7 @@ from Option_chain import intrinsic_ranges
 from Option_chain import live_prices
 from Option_chain import quiet_py5paisa
 from Option_chain import synthetic_future as sf
+from Option_chain import synthetic_future_panel as sp
 from Option_chain import synthetic_future_cum_intrinsic as ci
 from NiceGUI_app import legacy, panel_extra, views
 from Rulebased_trading import config as rules_config
@@ -87,6 +89,11 @@ def other_recorder_running(day=None, now=None, window=5.0):
 LIMIT_RETRY_SECONDS = 30.0   # wait this long after 'Scrip Limit Exceeded' before connecting again
 
 
+def _tick_ms(tick):
+    found = re.search(r"(\d{10,})", str((tick or {}).get("TickDt") or ""))
+    return int(found.group(1)) if found else 0
+
+
 class Engine:
     def __init__(self, feed="websocket", record=None, client=None):
         self.feed = feed
@@ -115,6 +122,7 @@ class Engine:
         self._saved_stocks = self._load_saved_stocks() if feed != "demo" else None
         self._stocks_saved_at = 0.0
         self.stocks_asof = ""
+        self.stocks_time = ""
         self._events = queue.Queue()
         self._stop = threading.Event()
         self.ws_status = "off"
@@ -281,7 +289,7 @@ class Engine:
             old = self._snap
             self._snap = {"rows": rows, "stocks": stocks, "spot": spot, "updated": time.time(),
                           "cycle_ms": old.get("cycle_ms"), "version": old["version"] + 1,
-                          "signals": signals, "decision": decision, "html": self._html, "ws": self.ws_status, "feed": self.feed, "stocks_asof": self.stocks_asof,
+                          "signals": signals, "decision": decision, "html": self._html, "ws": self.ws_status, "feed": self.feed, "stocks_asof": self.stocks_asof, "stocks_time": self.stocks_time,
                           "expiry": str(self.expiry), "record": self.record, "error": None,
                           "ws_counts": live_prices.stats() if hasattr(live_prices, "stats") else {}}
 
@@ -338,16 +346,20 @@ class Engine:
     def _stock_rows(self):
         tick_of = self._tick
         out = []
+        newest = None
         for code, symbol in self.stocks:
             tick = tick_of(code)
             if not tick:
                 continue
+            if newest is None or _tick_ms(tick) > _tick_ms(newest):
+                newest = tick
             ltp, prev = float(tick.get("LastRate") or 0), float(tick.get("PClose") or 0)
             pct = (ltp - prev) / prev * 100 if prev else 0.0
             weight = self.weights.get(symbol[:12])
             out.append({"sym": symbol[:12], "wt": weight, "ltp": ltp, "pct": pct,
                         "imp": weight * pct / 100 if weight is not None else None})
         out.sort(key=lambda r: (r["wt"] is None, -(r["wt"] or 0), r["sym"]))
+        self.stocks_time = sp.trade_time(newest) if newest else ""   # when the newest of these prices was traded
         return out
 
     def _tick(self, code):

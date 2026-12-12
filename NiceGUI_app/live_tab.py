@@ -88,6 +88,7 @@ def build_live(engine, active):
         state["info"] = (f"Option expiry {expiry} · feed {snap.get('feed', '-')} · ws {snap.get('ws', '-')} · "
                          f"{'recording' if snap.get('record') else 'not recording'}"
                          f"{' · stock prices are the last saved ones (' + snap['stocks_asof'] + ')' if snap.get('stocks_asof') else ''}"
+                         f"{' · stock prices traded ' + snap['stocks_time'] if snap.get('stocks_time') and not snap.get('stocks_asof') else ''}"
                          f"{' · ' + snap['error'] if snap.get('error') else ''} · ")
         blocks = snap.get("html") or {}
         put("decision", decision, decision_html(snap.get("decision")))

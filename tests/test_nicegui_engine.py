@@ -234,3 +234,16 @@ class ShareWithTraderTests(unittest.TestCase):
         self.assertIsNone(self.share(feed="demo"))
         self.assertIsNone(self.share(asof="10-Dec 15:30"))
         self.assertIsNone(self.share(open_now=False))
+
+
+class StockTimeTests(unittest.TestCase):
+    def test_the_time_the_newest_stock_price_was_traded_is_reported(self):
+        engine = demo_engine()
+        ticks = {code: {"LastRate": 10.0, "PClose": 9.0, "TickDt": f"/Date({1765000000000 + i * 60000})/"}
+                 for i, (code, _s) in enumerate(engine.stocks)}
+        engine._tick = ticks.get
+        engine._stock_rows()
+        self.assertRegex(engine.stocks_time, r"^\d\d-[A-Z][a-z]{2} \d\d:\d\d$")
+        engine._tick = lambda code: None
+        engine._stock_rows()
+        self.assertEqual(engine.stocks_time, "")
