@@ -18,6 +18,8 @@ class Settings:
     use_impact: bool = True
     use_breadth: bool = True
     use_itm: bool = True
+    use_oi: bool = False               # OI rule (seller view): CE entry needs PE OI above CE OI, PE entry needs CE OI above PE OI
+    oi_min_diff_lakh: int = 0          # ... by more than this many lakh (cumulative OI of ATM +- 3 strikes)
     use_median: bool = False           # BUY only while the leg's intrinsic is above today's median (MIN + MAX) / 2
     intraday: bool = False
     market_hours_only: bool = True
@@ -42,12 +44,12 @@ class Settings:
     near_max_pct: int = 80             # range table label only: "near maximum" from this % of MIN to MAX
 
 
-_BOOLS = {"allow_ce", "allow_pe", "use_top_stocks", "use_impact", "use_breadth", "use_itm", "use_median", "intraday", "market_hours_only", "confirm_order",
+_BOOLS = {"allow_ce", "allow_pe", "use_top_stocks", "use_impact", "use_breadth", "use_itm", "use_median", "use_oi", "intraday", "market_hours_only", "confirm_order",
           "signal_buy_only", "signal_show_no_buy", "auto_entry",
           "signal_strike_trend"}
 _INTS = {"top_stocks": 1, "breadth_up_min": 0, "itm_steps": 1, "itm_points": 0, "lots": 1, "lot_size": 1,
          "max_orders": 1, "signal_lookback": 1, "near_max_pct": 1, "near_min_points": 0, "auto_gap_seconds": 1,
-         "add_step_points": 0}
+         "add_step_points": 0, "oi_min_diff_lakh": 0}
 _RETIRED = {"buy_streak"}   # BUY-in-a-row rule was removed; an old line in entry_rules.csv is ignored
 _YES = {"yes", "y", "true", "1", "on"}
 _NO = {"no", "n", "false", "0", "off"}

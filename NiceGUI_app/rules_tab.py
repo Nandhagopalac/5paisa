@@ -73,6 +73,15 @@ core.HELP.setdefault("add_step_points", "Automatic trader, second and later entr
                                         "Every other rule must pass again too.")
 core.HELP.setdefault("auto_gap_seconds", "Automatic trader only: the least wait between two orders (1 = as soon as the rules pass again; Max orders still caps the day).")
 core.SHORT_LABELS.setdefault("add_step_points", "Min move before next entry (pts)")
+core.LABELS.setdefault("use_oi", "OI must agree (seller view)")
+core.LABELS.setdefault("oi_min_diff_lakh", "Least OI gap (lakh)")
+core.HELP.setdefault("use_oi", "Option sellers' view of the cumulative OI of ATM +- 3 strikes (the OPEN INTEREST box on the Live tab). More PUT OI than "
+                               "CALL OI = put writers dominate = support = only CE entries. More CALL OI than PUT OI = call writers dominate = "
+                               "resistance = only PE entries. It does not choose the side; it must agree with it. Needs the NiceGUI app running "
+                               "(the Streamlit dashboard does not share OI).")
+core.HELP.setdefault("oi_min_diff_lakh", "OI rule only: the gap between PE OI and CE OI must be larger than this many lakh (0 = any gap).")
+core.SHORT_LABELS.setdefault("use_oi", "OI must agree (seller view)")
+core.SHORT_LABELS.setdefault("oi_min_diff_lakh", "Least OI gap (lakh)")
 core.LABELS.setdefault("start_at", "No orders before (HH:MM)")
 core.SHORT_LABELS.setdefault("start_at", "Start at (HH:MM)")
 core.HELP.setdefault("start_at", "Safety: no real order starts before this time, whatever the rules say (checked on every order, also when market hours "
@@ -87,7 +96,10 @@ for _column in core.LAYOUT:
                             ("order", "Order"), ("signal", "BUY signal")):
             if _word in _title:
                 CARDS[_key] = (_title, _rows, "")
-CARDS["checks"] = (*CARDS["checks"][:2], "Every enabled check must pass for an entry")
+_checks = list(CARDS["checks"][1])
+_checks.insert(_checks.index("breadth_up_min") + 1 if "breadth_up_min" in _checks else len(_checks), "use_oi")
+_checks.insert(_checks.index("use_oi") + 1, "oi_min_diff_lakh")
+CARDS["checks"] = (CARDS["checks"][0], _checks, "Every enabled check must pass for an entry")
 CARDS["signal"] = (*CARDS["signal"][:2], "Drives the BUY / NO BUY badges on the Live tab only, not the orders")
 _safety = [row for item in CARDS["safety"][1] for row in (item if isinstance(item, tuple) else (item,))]
 _safety.insert(_safety.index("last_entry"), "start_at")

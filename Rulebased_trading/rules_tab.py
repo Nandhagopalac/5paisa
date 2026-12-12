@@ -199,7 +199,8 @@ def unused(name, values):
     return ((name == "top_stocks" and not values["use_top_stocks"])
             or (name == "breadth_up_min" and not values["use_breadth"])
             or (name in ("itm_points", "itm_steps") and not values["use_itm"])
-            or (name == "itm_steps" and values.get("itm_points", 0) > 0))
+            or (name == "itm_steps" and values.get("itm_points", 0) > 0)
+            or (name == "oi_min_diff_lakh" and not values.get("use_oi")))
 
 
 def _widget(name, label, value, help_text, disabled, key):

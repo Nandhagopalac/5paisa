@@ -457,9 +457,21 @@ class Engine:
                             "gainers": sum(1 for r in weighted if r["pct"] > 0),
                             "losers": sum(1 for r in weighted if r["pct"] < 0),
                             "unchanged": sum(1 for r in weighted if r["pct"] == 0),
-                            "top5": [{"sym": r["sym"], "pct": r["pct"], "imp": r["imp"]} for r in weighted[:5]]})
+                            "top5": [{"sym": r["sym"], "pct": r["pct"], "imp": r["imp"]} for r in weighted[:5]],
+                            "oi": self._oi_for_rules()})
         except Exception:   # the dashboard must go on if the file cannot be written
             pass
+
+    def _oi_for_rules(self):
+        """Cumulative OI of ATM +- 3 strikes (CE, PE) from the strike table, or None when it is missing or older than 10 s."""
+        panel = self._panel
+        try:
+            oi = (panel.get("data") or {}).get("oi")
+            if oi and oi.get("available") and time.time() - panel.get("at", 0) <= 10:
+                return {"ce": float(oi["ce"]), "pe": float(oi["pe"]), "strikes": [oi["strikes"][0], oi["strikes"][-1]]}
+        except (KeyError, TypeError, ValueError, IndexError):
+            pass
+        return None
 
     # ---- the entry decision (the same rule engine as the arrow-key trader) ----
     def _rule_settings(self):
@@ -569,7 +581,8 @@ class Engine:
             snapshot = {"net_impact": sum(r["imp"] or 0 for r in weighted[:5]),
                         "gainers": sum(1 for r in weighted if r["pct"] > 0),
                         "losers": sum(1 for r in weighted if r["pct"] < 0),
-                        "top5": [{"sym": r["sym"], "pct": r["pct"], "imp": r["imp"]} for r in weighted[:5]]}
+                        "top5": [{"sym": r["sym"], "pct": r["pct"], "imp": r["imp"]} for r in weighted[:5]],
+                        "oi": self._oi_for_rules()}
         side = rules.market_side(snapshot, cfg.breadth_up_min, cfg.top_stocks if cfg.use_top_stocks else 0)
         day = now.date().isoformat()
         last = signals.get("latest") or []
@@ -719,7 +732,8 @@ class Engine:
                                      f'<div style="font-size:11px;color:#64748b">NIFTY spot. Open / High / Low from {source}.</div>')
                 except Exception as error:
                     ohlc_html = f'<div class="card">NIFTY OHLC table not available: {error}</div>'
-                self._panel = {"panel": panel_extra.add_high_columns(panel.panel_html(data), data["chain"], data["atm"]), "ohlc": ohlc_html, "error": None, "data": data}
+                self._panel = {"panel": panel_extra.add_high_columns(panel.panel_html(data), data["chain"], data["atm"]), "ohlc": ohlc_html, "error": None, "data": data,
+                               "at": time.time()}
             except Exception as error:   # network / API hiccups must not break the page
                 self._panel = {**self._panel, "error": str(error)}
             self._stop.wait(1.0)

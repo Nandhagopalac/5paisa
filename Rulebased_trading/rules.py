@@ -83,7 +83,7 @@ def evaluate(side, rows, snapshot, now_seconds, settings=None, ranges=None):
         # CE only: a PE entry is not judged by the median
         checks.append(median_check(side, rows, ranges) if side == "CE"
                       else Check("Median rule", True, "CE only (not used for PE)"))
-    needs_data = cfg.use_top_stocks or cfg.use_impact or cfg.use_breadth
+    needs_data = cfg.use_top_stocks or cfg.use_impact or cfg.use_breadth or cfg.use_oi
     if snapshot is None and needs_data:
         checks.append(Check("Live dashboard data (< 5 s old)", False, "no fresh data - is the dashboard running?"))
         return checks
@@ -108,7 +108,24 @@ def evaluate(side, rows, snapshot, now_seconds, settings=None, ranges=None):
                             f"{up} up / {int(snapshot.get('losers', 0))} down"))
     else:
         checks.append(Check("Market breadth", True, "skipped (unticked)"))
+    if cfg.use_oi:
+        checks.append(oi_check(side, snapshot.get("oi"), cfg.oi_min_diff_lakh))
     return checks
+
+
+def oi_check(side, oi, min_diff_lakh=0):
+    """Option sellers' view of the cumulative OI (ATM +- 3 strikes): more PUT OI than CALL OI means put writers
+    (support) dominate -> CE entry; more CALL OI than PUT OI means call writers (resistance) dominate -> PE entry.
+    The gap must be larger than min_diff_lakh lakh (0 = any gap)."""
+    name = ("OI: PE OI above CE OI (put writers dominate)" if side == "CE"
+            else "OI: CE OI above PE OI (call writers dominate)")
+    try:
+        ce, pe = float(oi["ce"]), float(oi["pe"])
+    except (KeyError, TypeError, ValueError):
+        return Check(name, False, "no OI data from the dashboard (is the NiceGUI app running and is OI in the feed?)")
+    gap = (pe - ce) if side == "CE" else (ce - pe)
+    shown = f"CE {ce / 1e5:.2f} L · PE {pe / 1e5:.2f} L · gap {gap / 1e5:+.2f} L"
+    return Check(name, gap > max(0, min_diff_lakh) * 1e5, shown + (f" (needs more than {min_diff_lakh} L)" if min_diff_lakh else ""))
 
 
 def market_side(snapshot, breadth_up_min=BREADTH_UP_MIN, top_stocks=0):

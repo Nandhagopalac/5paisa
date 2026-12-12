@@ -190,7 +190,9 @@ def describe_lines(cfg, expiry):
             f"Limit: max {cfg.max_orders} orders/day",
             "Confirmation: asks Y before each order" if cfg.confirm_order else "Confirmation: none (confirm_order = no)",
             f"Time limit: last entry {cfg.last_entry}" if cfg.market_hours_only else "Time limit: none (market_hours_only = no)"
-            ] + ([f"Start: no order before {cfg.start_at}"] if cfg.start_at != "00:00" else [])
+            ] + ([f"Start: no order before {cfg.start_at}"] if cfg.start_at != "00:00" else []) \
+            + ([f"OI rule ON: CE needs PE OI above CE OI, PE needs CE OI above PE OI"
+                + (f" by more than {cfg.oi_min_diff_lakh} L" if cfg.oi_min_diff_lakh else "")] if cfg.use_oi else [])
 
 
 def run(args):
@@ -326,7 +328,7 @@ def journal_context(side, rows, day, cfg):
                 "settings": dataclasses.asdict(cfg),
                 "checks": [{"name": c.name, "ok": bool(c.ok), "detail": c.detail} for c in checks],
                 "synthetic": synthetic, "signal_row": last, "gainers": (snapshot or {}).get("gainers"),
-                "net_impact": (snapshot or {}).get("net_impact"),
+                "net_impact": (snapshot or {}).get("net_impact"), "oi": (snapshot or {}).get("oi"),
                 "top5": (snapshot or {}).get("top5")}
     except Exception as error:  # noqa: BLE001
         return {"error": str(error)}
