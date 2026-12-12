@@ -27,16 +27,16 @@ def build_page():
     ui.add_css(legacy.page_css() + theme.EXTRA_CSS)
     with ui.tabs(value="live").props("dense no-caps") as tabs:
         live = ui.tab("live", label="📊 Live")
-        hist = ui.tab("history", label="🕘 History details")
         rules = ui.tab("rules", label="⚙️ Trading Rules")
+        hist = ui.tab("history", label="🕘 History details")
         journ = ui.tab("journal", label="📒 Journal")
     with ui.tab_panels(tabs, value="live").classes("w-full"):
         with ui.tab_panel(live):
             live_tab.build_live(engine, lambda: tabs.value == "live")
-        with ui.tab_panel(hist):
-            history_tab.build_history(engine, lambda: tabs.value == "history")
         with ui.tab_panel(rules):
             rules_tab.build_rules()
+        with ui.tab_panel(hist):
+            history_tab.build_history(engine, lambda: tabs.value == "history")
         with ui.tab_panel(journ):
             journal_tab.build_journal()
 
