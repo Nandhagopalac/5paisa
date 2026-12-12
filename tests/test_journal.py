@@ -1,4 +1,5 @@
 import json
+from datetime import datetime
 import tempfile
 import unittest
 from pathlib import Path
@@ -142,6 +143,38 @@ class BrokerAnswerTests(unittest.TestCase):
         conn.commit()
         conn.close()
         self.assertEqual(journal.trades(self.dir), [])
+
+
+class TimeAndSizeTests(unittest.TestCase):
+    def test_order_time_handles_true_utc_and_india_clock_written_as_utc(self):
+        now = datetime(2026, 12, 12, 15, 53)
+        true_utc = {"Time": "/Date(1797069989918+0530)/"}       # 10:06:29 UTC = 15:36:29 India
+        shifted = {"ExchOrderTime": "/Date(1797089789000)/"}    # 15:36:29 written as if it were UTC
+        self.assertEqual(journal._order_time(true_utc, now), datetime(2026, 12, 12, 15, 36, 29))
+        self.assertEqual(journal._order_time(shifted, now), datetime(2026, 12, 12, 15, 36, 29))
+        self.assertEqual(journal._order_time({"Time": "2026-12-12 15:36:29"}, now), datetime(2026, 12, 12, 15, 36, 29))
+        self.assertEqual(journal._order_time({}, now), now)
+
+    def test_earlier_wrongly_timed_import_is_corrected_on_the_next_sync(self):
+        with tempfile.TemporaryDirectory() as d:
+            book = [{"BrokerOrderId": 5, "OrderStatus": "Rejected", "BuySell": "B", "ExchType": "D", "Qty": 65,
+                     "ScripName": "NIFTY 15 DEC 2026 PE 26700.00", "Time": "/Date(1797069989918+0530)/"}]
+            journal.apply_order_book(d, book, datetime(2026, 12, 12, 15, 53))
+            conn = journal.connect(d)
+            conn.execute("UPDATE trades SET time='21:06:29'")
+            conn.commit()
+            conn.close()
+            journal.apply_order_book(d, book, datetime(2026, 12, 12, 16, 0))
+            self.assertEqual(journal.trades(d)[0]["time"], "15:36:29")
+
+    def test_file_info_and_daily_backup(self):
+        with tempfile.TemporaryDirectory() as d:
+            journal.add(rec(), d)
+            size, count, first = journal.file_info(d)
+            self.assertTrue(size > 0 and count == 1 and first == "2026-12-11")
+            target = journal.backup_today(d)
+            self.assertTrue(target.exists())
+            self.assertEqual(journal.backup_today(d), target)
 
 
 class WhyTests(unittest.TestCase):

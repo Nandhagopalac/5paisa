@@ -110,6 +110,39 @@ def trades(directory, day_from=None, day_to=None, include=("sent", "failed", "pa
     return [r for r in rows if str(r["result"]).split(":")[0] in include]
 
 
+def file_info(directory):
+    """(file size in bytes, number of rows, oldest date) for the tab."""
+    path = db_path(directory)
+    if not path.exists():
+        return 0, 0, ""
+    conn = connect(directory)
+    try:
+        count, first = conn.execute("SELECT COUNT(*), MIN(date) FROM trades").fetchone()
+    finally:
+        conn.close()
+    return path.stat().st_size, count, first or ""
+
+
+def backup_today(directory, keep=60):
+    """Copy the journal once a day to journal_backups/journal_YYYY-MM-DD.sqlite and keep the newest `keep` copies."""
+    path = db_path(directory)
+    if not path.exists():
+        return None
+    folder = Path(directory) / "journal_backups"
+    folder.mkdir(exist_ok=True)
+    target = folder / f"journal_{datetime.now():%Y-%m-%d}.sqlite"
+    if not target.exists():
+        src, dst = sqlite3.connect(path), sqlite3.connect(target)
+        try:
+            src.backup(dst)
+        finally:
+            dst.close()
+            src.close()
+        for old in sorted(folder.glob("journal_*.sqlite"))[:-keep]:
+            old.unlink()
+    return target
+
+
 def set_note(directory, trade_id, note):
     conn = connect(directory)
     try:
@@ -270,14 +303,25 @@ def _reason(order):
 
 
 def _order_time(order, now):
+    """When 5paisa says the order was made, as India clock time. 5paisa's /Date(ms)/ is sometimes a true UTC time and
+    sometimes the India clock time written as if it were UTC, so both are tried and the one that is not in the
+    future (and closest to now) wins. Plain 'YYYY-MM-DD HH:MM:SS' text is taken as India time."""
     import re
     for key in ("ExchOrderTime", "OrderDateTime", "ReqTime", "Time", "BrokerOrderTime"):
-        found = re.search(r"/Date\((\d+)", str(order.get(key) or ""))
+        text = str(order.get(key) or "")
+        found = re.search(r"/Date\((\d+)", text)
         if found:
             try:
-                return datetime.fromtimestamp(int(found.group(1)) / 1000, tz=INDIA).replace(tzinfo=None)
+                ms = int(found.group(1)) // 1000
+                true_utc = datetime.fromtimestamp(ms, tz=INDIA).replace(tzinfo=None)
+                wall = datetime.fromtimestamp(ms, tz=timezone.utc).replace(tzinfo=None)
             except (OverflowError, ValueError, OSError):
-                pass
+                continue
+            ok = [c for c in (true_utc, wall) if c <= now + timedelta(minutes=2)]
+            return min(ok, key=lambda c: abs((now - c).total_seconds())) if ok else wall
+        plain = re.match(r"(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})", text)
+        if plain:
+            return datetime.strptime(" ".join(plain.groups()), "%Y-%m-%d %H:%M:%S")
     return now
 
 
@@ -295,6 +339,11 @@ def apply_order_book(directory, orders, now=None):
                 order = book.get(row["broker_order_id"])
                 if order is None:
                     continue
+                fixed = conn.execute("SELECT context FROM trades WHERE id=?", (row["id"],)).fetchone()["context"] or ""
+                if '"5paisa order book"' in fixed:   # imported from the book: take the time from the book again
+                    moment = _order_time(order, now)
+                    conn.execute("UPDATE trades SET date=?, time=? WHERE id=?",
+                                 (f"{moment:%Y-%m-%d}", f"{moment:%H:%M:%S}", row["id"]))
                 status = str(order.get("OrderStatus") or "")
                 price = _first(order, "AvgRate", "AveragePrice", "AvgPrice")
                 side, strike = parse_contract(order.get("ScripName"))

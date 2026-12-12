@@ -164,11 +164,13 @@ def build_journal(directory=None):
              "all": False, "rows": []}
     try:
         journal.import_csv(directory)   # orders logged before the journal existed
+        journal.backup_today(directory)
     except Exception:  # noqa: BLE001
         pass
     with ui.row().classes("items-center gap-2"):
         ui.html('<div style="font-size:20px;font-weight:700;color:#14213d">Trading journal</div>')
         status = ui.label("").classes("text-xs text-grey-7")
+    info = ui.label("").classes("text-xs text-grey-7")
     summary = ui.html("", sanitize=False)
     with ui.row().classes("items-center gap-2"):
         start = ui.input("From", value=state["from"]).props("dense outlined type=date").classes("w-36")
@@ -192,6 +194,12 @@ def build_journal(directory=None):
         except Exception as error:  # noqa: BLE001
             state["rows"] = []
             status.set_text(f"journal unreadable: {error}")
+        try:
+            size, count, first = journal.file_info(directory)
+            info.set_text(f"Journal file: {size / 1024:,.0f} KB · {count} orders saved since {first or '-'} · "
+                          f"kept forever, a copy is made every day in data/history/journal_backups")
+        except Exception:  # noqa: BLE001
+            pass
         summary.set_content(chips_html(state["rows"]))
         table.set_content(table_html(state["rows"]))
 
