@@ -116,7 +116,8 @@ class StrikeHistoryTests(unittest.TestCase):
         self.assertIn("25,900 ▼ left", html)
         self.assertIn("25,950 ▼ left", html)
         self.assertIn("12:10:40 → 12:19:06", html)
-        self.assertEqual(html.count("<line "), 2)      # newest -> 25,900 and 25,900 -> 25,950
+        self.assertEqual(html.count("▲</div>"), 2)      # newest -> 25,900 and 25,900 -> 25,950 (an arrow into each newer strike)
+        self.assertEqual(html.count(" → in "), 2)      # each jump says: left <value> → in <value>
         self.assertEqual(html.count(">in<"), 3)        # three bars, each with an entry ring (the PE leg never had a value: no PE history)
 
     def test_every_bar_shows_its_own_low_median_high_and_no_empty_pe_rows(self):
@@ -133,4 +134,4 @@ class StrikeHistoryTests(unittest.TestCase):
     def test_no_history_means_no_extra_bars(self):
         calc = {"strike": 25850.0, "ce_intrinsic": 35.0, "pe_intrinsic": 0.0}
         html = views.range_strip(calc, self.ranges[25850.0], {}, self.view)
-        self.assertNotIn("<line ", html)
+        self.assertNotIn("▲</div>", html)

@@ -226,17 +226,26 @@ def _stint_row(title, sub, at_in, at_out, live=False, labels=None):
                    f'<span style="position:absolute;right:0">high {high:,.2f}</span></div>')
     return ('<div style="display:grid;grid-template-columns:130px 1fr;gap:10px;align-items:start;padding:3px 0">'
             f'<div><div style="font-weight:700;font-size:12px">{title}</div><div style="font-size:10px;color:#64748b">{sub}</div></div>'
-            f'<div style="padding:4px 12px 0 0"><div style="{track}">{mid}{line}{ring}{end}</div>{caption}</div></div>')
+            f'<div style="padding:4px 12px 0 12px"><div style="{track}">{mid}{line}{ring}{end}</div>{caption}</div></div>')
 
 
-def _link(x_from, x_to):
-    """A line from where the newer strike was entered (top) down to where the older strike was left (bottom)."""
+def _link(x_from, x_to, label=""):
+    """The jump between two strikes as a right-angle connector: up from where the older strike was LEFT (bottom, x_to) across to where
+    the newer strike was ENTERED (top, x_from), with an arrow into the new strike and the two values written on the line."""
     if x_from is None or x_to is None:
         return '<div style="height:16px"></div>'
+    line = "#0ea5e9"
+    left, right = min(x_from, x_to), max(x_from, x_to)
+    mid = (x_from + x_to) / 2
+    parts = [f'<div style="position:absolute;left:{x_to:.1f}%;top:15px;bottom:0;border-left:2px solid {line}"></div>',      # up from the old strike
+             f'<div style="position:absolute;left:{left:.1f}%;width:{right - left:.1f}%;top:14px;border-top:2px solid {line}"></div>',
+             f'<div style="position:absolute;left:{x_from:.1f}%;top:0;height:16px;border-left:2px solid {line}"></div>',    # into the new one
+             f'<div style="position:absolute;left:{x_from:.1f}%;top:-3px;margin-left:-5px;color:{line};font-size:11px;line-height:11px">▲</div>']
+    if label:
+        parts.append(f'<div style="position:absolute;left:{mid:.1f}%;top:-1px;transform:translateX(-50%);padding:0 6px;background:#f8fafc;'
+                     f'color:#0369a1;font-size:11px;font-weight:700;white-space:nowrap;border-radius:8px">{label}</div>')
     return ('<div style="display:grid;grid-template-columns:130px 1fr;gap:10px"><div></div>'
-            '<div style="padding-right:12px"><svg viewBox="0 0 100 22" preserveAspectRatio="none" style="width:100%;height:22px;display:block">'
-            f'<line x1="{x_from:.1f}" y1="0" x2="{x_to:.1f}" y2="22" stroke="#0ea5e9" stroke-width="2" '
-            'vector-effect="non-scaling-stroke" stroke-dasharray="4 3"/></svg></div></div>')
+            f'<div style="padding:0 12px"><div style="position:relative;height:30px">{"".join(parts)}</div></div></div>')
 
 
 def _period(stay, leg, now_value=None):
@@ -270,18 +279,21 @@ def history_html(leg, current, stints, ranges=None):
     out = ['<div style="margin:6px 0 2px;padding:4px 6px;background:#f8fafc;border-radius:6px">']
     out.append(_stint_row(f'{current["strike"]:,.0f} · now', f'since {current["t_in"]}', top_in,
                           _where(now_value, top_period), live=True, labels=labels(top_period)))
-    above_in = top_in
+    above_in, above_value = top_in, current.get(f"{leg}_in")
     for stint in list(stints)[:HISTORY_SHOWN]:
         period = _period(stint, leg)
         s_in, s_out = _where(stint.get(f"{leg}_in"), period), _where(stint.get(f"{leg}_out"), period)
-        out.append(_link(above_in, s_out))
+        jump = ""
+        if above_value and stint.get(f"{leg}_out"):
+            jump = f'left {stint[f"{leg}_out"]:,.1f} → in {above_value:,.1f} ({above_value - stint[f"{leg}_out"]:+,.1f})'
+        out.append(_link(above_in, s_out, jump))
         arrow = "▲" if stint["to"] > stint["strike"] else "▼"
         values = False
         if stint.get(f"{leg}_in") and stint.get(f"{leg}_out"):
             values = True
         out.append(_stint_row(f'{stint["strike"]:,.0f} {arrow} left', f'{stint["t_in"]} → {stint["t_out"]}' + (f'<br>in {stint[f"{leg}_in"]:,.1f} · left {stint[f"{leg}_out"]:,.1f}' if values else ''), s_in, s_out,
                               labels=labels(period)))
-        above_in = s_in
+        above_in, above_value = s_in, stint.get(f"{leg}_in")
     out.append("</div>")
     return "".join(out)
 
@@ -317,7 +329,7 @@ def _legs_html(calc, entry, view, hist=None):
             left = (high - now) / (high - median) * 100 if high > median else 0     # still to go to today's high
         ring_html = ""
         out.append(row +
-                   '<div style="padding-top:26px"><div style="position:relative;height:14px;border-radius:7px;'
+                   '<div style="padding:26px 24px 0 12px"><div style="position:relative;height:14px;border-radius:7px;'   # side room: the bubble at 0% / 100% must not be cut off
                    'background:linear-gradient(90deg,#fecaca 0 50%,#bbf7d0 50% 100%)">'
                    '<div style="position:absolute;left:50%;top:-3px;bottom:-3px;width:2px;background:#64748b"></div>'
                    + ring_html +
