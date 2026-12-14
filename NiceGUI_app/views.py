@@ -346,6 +346,36 @@ def _legs_html(calc, entry, view, hist=None):
     return "".join(out)
 
 
+def _verdict(score):
+    return ("near today's LOW", "#dc2626") if score < 20 else ("below median", "#dc2626") if score < 45 else \
+           ("around median", "#d97706") if score <= 55 else ("above median", "#16a34a") if score <= 80 else ("near today's HIGH", "#16a34a")
+
+
+def summary_table(calc, entry):
+    """One compact table: where each leg stands in today's range, so the decision needs no reading of bars."""
+    rows = []
+    for leg, name, color in (("ce", "CE", "#16a34a"), ("pe", "PE", "#dc2626")):
+        now = calc[f"{leg}_intrinsic"]
+        point = (entry or {}).get(leg)
+        if not now:
+            rows.append(f'<tr><td style="color:{color};font-weight:700">{name}</td><td colspan="5" style="color:#64748b">no intrinsic now (out of the money)</td></tr>')
+            continue
+        low = min(([point["min"][0]] if point else [now]) + [now])
+        high = max(([point["max"][0]] if point else [now]) + [now])
+        if high - low < MIN_RANGE_POINTS:
+            rows.append(f'<tr><td style="color:{color};font-weight:700">{name}</td><td>{now:,.2f}</td><td colspan="4" style="color:#64748b">range too small yet</td></tr>')
+            continue
+        median, score = (low + high) / 2, (now - low) / (high - low) * 100
+        text, tone = _verdict(score)
+        rows.append(f'<tr><td style="color:{color};font-weight:700">{name}</td><td style="font-weight:700">{now:,.2f}</td><td>{low:,.2f}</td>'
+                    f'<td>{median:,.2f}</td><td>{high:,.2f}</td><td><b style="color:{tone}">{score:.0f}</b> · <span style="color:{tone}">{text}</span></td></tr>')
+    head = "".join(f'<th style="font-weight:600;color:#64748b">{h}</th>'
+                   for h in ("", "Now", "Low", "Median", "High", "Score (0 low - 100 high)"))
+    return ('<style>.sm td,.sm th{padding:2px 18px 2px 0;text-align:left}</style>'
+            f'<table class="sm" style="border-collapse:collapse;font-size:12px;margin:4px 0 2px"><tr>{head}</tr>'
+            + "".join(rows) + '</table>')
+
+
 def range_strip(calc, entry, speeds, view, live=True, stale="", history=None, ranges=None):
     """Where the CE / PE intrinsic value is inside today's range at the current strike, as a bar with a % bubble.
     Score 0 = today's low, 50 = the median (middle of low and high), 100 = today's high. The live value counts as part of the range.
@@ -361,9 +391,16 @@ def range_strip(calc, entry, speeds, view, live=True, stale="", history=None, ra
         def used(leg):     # a leg that never had intrinsic value in these strikes has nothing to show
             return any(x.get(f"{leg}_max") for x in history["stints"]) or current.get(f"{leg}_max") or current.get(f"{leg}_now")
         hist = {leg: history_html(leg, current, history["stints"], ranges or {}) if used(leg) else "" for leg in ("ce", "pe")}
+    body = _legs_html(calc, entry, view, hist)
+    if hist:   # the old strikes are one click away instead of filling the screen
+        shown = sum(1 for h in hist.values() if h)
+        body = (f'<details style="margin-top:4px"><summary style="cursor:pointer;font-size:12px;font-weight:600;color:#0369a1">'
+                f'Bars and earlier strikes ({shown} leg{"s" if shown != 1 else ""} with history) - click to open</summary>{body}</details>')
+    else:
+        body = f'<details open style="margin-top:4px"><summary style="cursor:pointer;font-size:12px;font-weight:600;color:#0369a1">Bars</summary>{body}</details>'
     return (f'<div style="font-size:11px;font-weight:700;color:#14213d;margin:8px 0 2px">Intrinsic position today · strike '
             f'{calc["strike"]:,.0f}<span style="font-weight:400;color:#64748b">{basis_note}</span></div>'
-            + _legs_html(calc, entry, view, hist))
+            + summary_table(calc, entry) + body)
 
 
 RANGE_START = '<div style="font-size:11px;font-weight:700;color:#14213d;margin:8px 0 3px">Intrinsic range today'
