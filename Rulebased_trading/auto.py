@@ -111,7 +111,14 @@ def checklist(cfg, state, moment, used, since_last, snapshot=None):
     else:
         top = [f"{float(item['pct']):+.2f}%" for item in ((snapshot or {}).get("top5") or [])[:max(cfg.top_stocks, 1)]]
         rows.append((False, "Direction", "NO - " + (state.blocked or "unclear") + (f" ({' '.join(top)})" if top else "")))
-        rows.append((False, "Other rule checks", "not checked until the direction is clear"))
+        # direction unclear: still check every other rule for BOTH sides so the list shows what is ready and what is not
+        try:
+            ranges = trader.day_ranges(moment.date().isoformat()) if cfg.use_median else None
+            for side in ("CE", "PE"):
+                for check in rules.evaluate(side, state.rows, snapshot, rules.now_seconds(moment), cfg, ranges):
+                    rows.append((check.ok, f"{side}: {check.name}", ("yes - " if check.ok else "NO - ") + str(check.detail)))
+        except Exception as problem:  # noqa: BLE001
+            rows.append((False, "Other rule checks", f"could not be read ({problem})"))
     return rows
 
 
