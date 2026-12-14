@@ -96,6 +96,32 @@ def decide(cfg, state, used, since_last, synthetic=None, last_entry=None):
     return True, ""
 
 
+def checklist(cfg, state, moment, used, since_last, snapshot=None):
+    """Every condition as (ok, name, detail) so the console shows what passed and what did not."""
+    rows = []
+    rows.append((bool(cfg.auto_entry), "Automatic entry switched on", "yes" if cfg.auto_entry else "NO - off in Trading Rules"))
+    allowed, why = trader.entry_allowed_now(moment, cfg.last_entry, cfg.market_hours_only, cfg.start_at)
+    rows.append((allowed, f"Time window ({cfg.start_at} to {cfg.last_entry})", "yes" if allowed else f"NO - {why}"))
+    rows.append((used < cfg.max_orders, f"Orders today (max {cfg.max_orders})", f"{used} sent" + ("" if used < cfg.max_orders else " - limit reached")))
+    rows.append((since_last >= cfg.auto_gap_seconds, f"Gap since last order ({cfg.auto_gap_seconds} s)",
+                 "yes" if since_last >= cfg.auto_gap_seconds else f"NO - {cfg.auto_gap_seconds - since_last:.0f} s to go"))
+    if state.side:
+        rows.append((True, "Direction", f"{state.side} (buy {state.side})"))
+        rows.extend((check.ok, check.name, ("yes - " if check.ok else "NO - ") + str(check.detail)) for check in state.checks)
+    else:
+        top = [f"{float(item['pct']):+.2f}%" for item in ((snapshot or {}).get("top5") or [])[:max(cfg.top_stocks, 1)]]
+        rows.append((False, "Direction", "NO - " + (state.blocked or "unclear") + (f" ({' '.join(top)})" if top else "")))
+        rows.append((False, "Other rule checks", "not checked until the direction is clear"))
+    return rows
+
+
+def checklist_text(rows):
+    passed = sum(1 for ok, _, _ in rows if ok)
+    lines = [f"   Conditions: {passed} of {len(rows)} met"]
+    lines += [f"   {'✔' if ok else '✘'} {name:<40} {detail}" for ok, name, detail in rows]
+    return "\n".join(lines)
+
+
 def show_settings(cfg, expiry, title="Settings"):
     print(f"\n{title}")
     for line in trader.describe_lines(cfg, expiry):
@@ -132,6 +158,7 @@ def run(args):
     app = hotkey.HotkeyTrader(args, contracts, expiry, orderer)
     last_order = float("-inf")
     memory = None
+    listed = None
     while True:
         cfg, error = trader.load_current_settings(error)
         if cfg:
@@ -163,6 +190,14 @@ def run(args):
                 # the gap starts now even if the send turned out unclear; a press that sent nothing only waits a few seconds
                 last_order = time.monotonic() if sent else time.monotonic() - max(0, cfg.auto_gap_seconds - 5)
             else:
+                try:   # when the pass/fail picture changes, list every condition once (not every half second)
+                    rows = checklist(cfg, state, moment, used, time.monotonic() - last_order, trader.read_snapshot()[0])
+                    picture = tuple((ok, name) for ok, name, _ in rows)
+                    if picture != listed:
+                        print(f"\n{moment:%H:%M:%S}  Conditions now\n{checklist_text(rows)}")
+                        listed = picture
+                except Exception:  # noqa: BLE001 - the list is only information
+                    pass
                 trader.status(f"{moment:%H:%M:%S}  AUTO {'ON ' if cfg.auto_entry else 'OFF'}  WAIT  {why}")
         time.sleep(LOOP_SECONDS)
 

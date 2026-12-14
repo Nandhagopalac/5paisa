@@ -149,3 +149,21 @@ class StartAtTests(unittest.TestCase):
         from Rulebased_trading import hotkey
         import inspect
         self.assertIn("cfg.start_at", inspect.getsource(hotkey.assess))
+
+
+class ChecklistTests(unittest.TestCase):
+    def test_lists_what_passed_and_what_not(self):
+        from datetime import datetime
+        from Rulebased_trading import auto, hotkey, rules
+        cfg = config.Settings(auto_entry=True, max_orders=1, start_at="11:00", last_entry="15:30")
+        moment = datetime(2026, 12, 14, 13, 0)
+        state = hotkey.State(side="CE", checks=[rules.Check("OI rule", False, "PE 5 < CE 9")])
+        rows = auto.checklist(cfg, state, moment, 0, 99)
+        text = auto.checklist_text(rows)
+        self.assertIn("✘ OI rule", text)
+        self.assertIn("✔ Direction", text)
+        self.assertTrue(rows[0][0])
+        mixed = auto.checklist(cfg, hotkey.State(blocked="top 3 mixed"), moment, 1, 0,
+                               {"top5": [{"pct": 1.0}, {"pct": -1.0}, {"pct": 0.5}]})
+        self.assertFalse(dict((n, ok) for ok, n, _ in mixed)["Direction"])
+        self.assertIn("+1.00%", auto.checklist_text(mixed))
