@@ -11,6 +11,7 @@ and auto_gap_seconds is the least wait between two orders, so one signal cannot 
 import argparse
 import dataclasses
 import json
+import re
 import threading
 import time
 from datetime import datetime
@@ -96,36 +97,83 @@ def decide(cfg, state, used, since_last, synthetic=None, last_entry=None):
     return True, ""
 
 
+LABELS = (("switched on", "Entries switched on"), ("ntrinsic", "Median (CE only)"), ("Median", "Median (CE only)"),
+          ("TOP 5 NOW", "Top stocks agree"), ("impact", "Top-5 impact"), ("breadth", "Market breadth"), ("OI", "OI (seller view)"))
+
+
+def _label(name):
+    return next((label for key, label in LABELS if key in name), name)
+
+
+def _short(detail):
+    text = str(detail)
+    for prefix in ("yes - ", "NO - "):
+        if text.startswith(prefix):
+            text = text[len(prefix):]
+    if text.startswith(("CE ", "PE ")) and " · " in text:
+        return text.split(" · ")[-1]
+    found = re.search(r"now ([\d.]+), median ([\d.]+)", text)
+    if found:
+        return f"{found.group(1)} vs median {found.group(2)}"
+    moves = [float(m) for m in re.findall(r"[+-]\d+\.\d+(?=%)", text)]
+    if moves and "," in text:
+        return f"{sum(m > 0 for m in moves)} up, {sum(m < 0 for m in moves)} down of {len(moves)}"
+    return text.replace("(not used for PE)", "").replace("CE only", "not used").strip()
+
+
 def checklist(cfg, state, moment, used, since_last, snapshot=None):
-    """Every condition as (ok, name, detail) so the console shows what passed and what did not."""
-    rows = []
-    rows.append((bool(cfg.auto_entry), "Automatic entry switched on", "yes" if cfg.auto_entry else "NO - off in Trading Rules"))
+    """Every condition: (general rows, {side: rows}); a row is (ok, name, detail). When the direction is unclear both
+    sides are checked, so the list shows what is ready and what is not."""
+    general = [(bool(cfg.auto_entry), "Automatic entry switched on", "yes" if cfg.auto_entry else "off in Trading Rules")]
     allowed, why = trader.entry_allowed_now(moment, cfg.last_entry, cfg.market_hours_only, cfg.start_at)
-    rows.append((allowed, f"Time window ({cfg.start_at} to {cfg.last_entry})", "yes" if allowed else f"NO - {why}"))
-    rows.append((used < cfg.max_orders, f"Orders today (max {cfg.max_orders})", f"{used} sent" + ("" if used < cfg.max_orders else " - limit reached")))
-    rows.append((since_last >= cfg.auto_gap_seconds, f"Gap since last order ({cfg.auto_gap_seconds} s)",
-                 "yes" if since_last >= cfg.auto_gap_seconds else f"NO - {cfg.auto_gap_seconds - since_last:.0f} s to go"))
+    general.append((allowed, f"Time window {cfg.start_at} - {cfg.last_entry}", "inside" if allowed else why))
+    general.append((used < cfg.max_orders, f"Orders today (max {cfg.max_orders})",
+                    f"{used} sent" + ("" if used < cfg.max_orders else " - limit reached")))
+    general.append((since_last >= cfg.auto_gap_seconds, f"Gap since last order ({cfg.auto_gap_seconds} s)",
+                    "passed" if since_last >= cfg.auto_gap_seconds else f"{cfg.auto_gap_seconds - since_last:.0f} s to go"))
+    sides = {}
     if state.side:
-        rows.append((True, "Direction", f"{state.side} (buy {state.side})"))
-        rows.extend((check.ok, check.name, ("yes - " if check.ok else "NO - ") + str(check.detail)) for check in state.checks)
+        general.append((True, "Direction", f"{state.side} (buy {state.side})"))
+        sides[state.side] = [(c.ok, _label(c.name), _short(c.detail)) for c in state.checks]
     else:
         top = [f"{float(item['pct']):+.2f}%" for item in ((snapshot or {}).get("top5") or [])[:max(cfg.top_stocks, 1)]]
-        rows.append((False, "Direction", "NO - " + (state.blocked or "unclear") + (f" ({' '.join(top)})" if top else "")))
-        # direction unclear: still check every other rule for BOTH sides so the list shows what is ready and what is not
+        general.append((False, "Direction", "unclear" + (f" - top {len(top)}: {' '.join(top)}" if top else "")))
         try:
             ranges = trader.day_ranges(moment.date().isoformat()) if cfg.use_median else None
             for side in ("CE", "PE"):
-                for check in rules.evaluate(side, state.rows, snapshot, rules.now_seconds(moment), cfg, ranges):
-                    rows.append((check.ok, f"{side}: {check.name}", ("yes - " if check.ok else "NO - ") + str(check.detail)))
+                sides[side] = [(c.ok, _label(c.name), _short(c.detail))
+                               for c in rules.evaluate(side, state.rows, snapshot, rules.now_seconds(moment), cfg, ranges)]
         except Exception as problem:  # noqa: BLE001
-            rows.append((False, "Other rule checks", f"could not be read ({problem})"))
-    return rows
+            general.append((False, "Rule checks", f"could not be read ({problem})"))
+    return general, sides
 
 
-def checklist_text(rows):
-    passed = sum(1 for ok, _, _ in rows if ok)
-    lines = [f"   Conditions: {passed} of {len(rows)} met"]
-    lines += [f"   {'✔' if ok else '✘'} {name:<40} {detail}" for ok, name, detail in rows]
+def checklist_text(result):
+    """The conditions as a small table: general rows, then one column per side."""
+    general, sides = result
+    mark = lambda ok: "✔ " if ok else "✘ "   # noqa: E731
+    met = sum(ok for ok, _, _ in general) + sum(ok for rows in sides.values() for ok, _, _ in rows)
+    total = len(general) + sum(len(rows) for rows in sides.values())
+    first = max([len(name) for _, name, _ in general] + [22]) + 3
+    lines = [f"   Conditions met: {met} of {total}", "   " + "─" * 72]
+    lines += [f"   {mark(ok)} {name:<{first}}{detail}" for ok, name, detail in general]
+    if sides:
+        names = list(sides)
+        width = 28
+        lines.append("   " + "─" * 72)
+        lines.append("   " + " " * 3 + f"{'Rule':<{first}}" + "".join(f"{side:<{width}}" for side in names))
+        for index in range(max(len(rows) for rows in sides.values())):
+            label, cells = "", []
+            for side in names:
+                if index < len(sides[side]):
+                    ok, name, detail = sides[side][index]
+                    label = label or name
+                    cell = f"{mark(ok)}{detail}"
+                    cells.append((cell if len(cell) < width else cell[:width - 2] + "…").ljust(width))
+                else:
+                    cells.append(" " * width)
+            lines.append("   " + " " * 3 + f"{label:<{first}}" + "".join(cells))
+        lines.append("   " + "─" * 72)
     return "\n".join(lines)
 
 
@@ -199,7 +247,7 @@ def run(args):
             else:
                 try:   # when the pass/fail picture changes, list every condition once (not every half second)
                     rows = checklist(cfg, state, moment, used, time.monotonic() - last_order, trader.read_snapshot()[0])
-                    picture = tuple((ok, name) for ok, name, _ in rows)
+                    picture = (tuple(ok for ok, _, _ in rows[0]), tuple((side, tuple(ok for ok, _, _ in part)) for side, part in rows[1].items()))
                     if picture != listed:
                         print(f"\n{moment:%H:%M:%S}  Conditions now\n{checklist_text(rows)}")
                         listed = picture
