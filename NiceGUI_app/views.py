@@ -371,8 +371,8 @@ def summary_table(calc, entry):
                     f'<td>{median:,.2f}</td><td>{high:,.2f}</td><td><b style="color:{tone}">{score:.0f}</b> · <span style="color:{tone}">{text}</span></td></tr>')
     head = "".join(f'<th style="font-weight:600;color:#64748b">{h}</th>'
                    for h in ("", "Now", "Low", "Median", "High", "Score (0 low - 100 high)"))
-    return ('<style>.sm td,.sm th{padding:2px 18px 2px 0;text-align:left}</style>'
-            f'<table class="sm" style="border-collapse:collapse;font-size:12px;margin:4px 0 2px"><tr>{head}</tr>'
+    return ('<style>.intr td,.intr th{padding:2px 18px 2px 0;text-align:left}</style>'
+            f'<table class="intr" style="border-collapse:collapse;font-size:12px;margin:4px 0 2px"><tr>{head}</tr>'
             + "".join(rows) + '</table>')
 
 
