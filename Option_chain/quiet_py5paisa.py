@@ -22,3 +22,36 @@ def quiet():
         return True
     except Exception:  # noqa: BLE001 - noisy console is better than a dashboard that will not start
         return False
+
+
+STREAMLIT_LOGGERS = ("streamlit.runtime.caching.cache_data_api", "streamlit.runtime.caching.cache_resource_api",
+                     "streamlit.runtime.scriptrunner_utils.script_run_context",
+                     "streamlit.runtime.state.session_state_proxy")
+STREAMLIT_NOISE = ("No runtime found", "missing ScriptRunContext", "to view a Streamlit app on a browser")
+
+
+class _DropStreamlitNoise:
+    """A log filter: drops the notices Streamlit prints when its helper code is imported outside a Streamlit page."""
+
+    def filter(self, record):
+        return not any(text in record.getMessage() for text in STREAMLIT_NOISE)
+
+
+def quiet_streamlit():
+    """The NiceGUI app reuses code that was written for the Streamlit dashboard and imports streamlit for its cache.
+    Streamlit then prints 'No runtime found, using MemoryCacheStorageManager' although no Streamlit page is running.
+    This hides only those notices (a filter, because Streamlit resets the level of its own loggers when they are made)."""
+    import logging
+    for name in STREAMLIT_LOGGERS:
+        logger = logging.getLogger(name)
+        if not any(isinstance(f, _DropStreamlitNoise) for f in logger.filters):
+            logger.addFilter(_DropStreamlitNoise())
+
+
+def ignore_connection_reset(loop, context):
+    """asyncio exception handler: a browser tab or feed that closes abruptly makes Windows raise 'WinError 10054 An
+    existing connection was forcibly closed' inside asyncio, which prints a long traceback that means nothing here.
+    Everything else goes to asyncio's normal handler."""
+    if isinstance(context.get("exception"), ConnectionResetError):
+        return
+    loop.default_exception_handler(context)

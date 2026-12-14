@@ -10,13 +10,17 @@ The page opens at http://localhost:8081 and looks like the Streamlit Live tab (i
 The Streamlit dashboard (port 8501) is not touched and can run too, but only one of the two should record (write
 the history files): by default this app does not record if it sees the Streamlit dashboard writing."""
 import argparse
+import asyncio
 import logging
+
+from Option_chain import quiet_py5paisa
+
+quiet_py5paisa.quiet_streamlit()   # before the modules below import streamlit's cache helpers
 
 from nicegui import Client, app, background_tasks, ui
 
 from NiceGUI_app import autoreload, history_tab, journal_tab, legacy, live_tab, rules_tab, theme
 from NiceGUI_app.engine import Engine
-from Option_chain import quiet_py5paisa
 
 PORT = 8081
 engine = None
@@ -66,6 +70,10 @@ def main():
     quiet_py5paisa.quiet()   # no 'Success' line for every request
     logging.getLogger("streamlit").setLevel(logging.ERROR)   # the 'No runtime found' notice is harmless
     engine = Engine(feed=args.feed, record=False if (args.no_record or args.feed == "demo") else None)
+    async def quiet_resets():
+        asyncio.get_running_loop().set_exception_handler(quiet_py5paisa.ignore_connection_reset)
+
+    app.on_startup(quiet_resets)
     app.on_startup(engine.start)
     app.on_shutdown(engine.stop)
     if args.auto_restart:
