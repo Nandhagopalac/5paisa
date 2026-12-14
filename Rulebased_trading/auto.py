@@ -105,7 +105,7 @@ def _label(name):
     return next((label for key, label in LABELS if key in name), name)
 
 
-def _short(detail):
+def _short(detail, name=""):
     text = str(detail)
     for prefix in ("yes - ", "NO - "):
         if text.startswith(prefix):
@@ -117,7 +117,14 @@ def _short(detail):
         return f"{found.group(1)} vs median {found.group(2)}"
     moves = [float(m) for m in re.findall(r"[+-]\d+\.\d+(?=%)", text)]
     if moves and "," in text:
-        return f"{sum(m > 0 for m in moves)} up, {sum(m < 0 for m in moves)} down of {len(moves)}"
+        up, down = sum(m > 0 for m in moves), sum(m < 0 for m in moves)
+        if "negative" in name:
+            return f"{down} of {len(moves)} down (need all)"
+        if "positive" in name:
+            return f"{up} of {len(moves)} up (need all)"
+        return f"{up} up, {down} down of {len(moves)}"
+    if text.startswith("no OI data"):
+        return "no OI data"
     return text.replace("(not used for PE)", "").replace("CE only", "not used").strip()
 
 
@@ -134,14 +141,14 @@ def checklist(cfg, state, moment, used, since_last, snapshot=None):
     sides = {}
     if state.side:
         general.append((True, "Direction", f"{state.side} (buy {state.side})"))
-        sides[state.side] = [(c.ok, _label(c.name), _short(c.detail)) for c in state.checks]
+        sides[state.side] = [(c.ok, _label(c.name), _short(c.detail, c.name)) for c in state.checks]
     else:
         top = [f"{float(item['pct']):+.2f}%" for item in ((snapshot or {}).get("top5") or [])[:max(cfg.top_stocks, 1)]]
         general.append((False, "Direction", "unclear" + (f" - top {len(top)}: {' '.join(top)}" if top else "")))
         try:
             ranges = trader.day_ranges(moment.date().isoformat()) if cfg.use_median else None
             for side in ("CE", "PE"):
-                sides[side] = [(c.ok, _label(c.name), _short(c.detail))
+                sides[side] = [(c.ok, _label(c.name), _short(c.detail, c.name))
                                for c in rules.evaluate(side, state.rows, snapshot, rules.now_seconds(moment), cfg, ranges)]
         except Exception as problem:  # noqa: BLE001
             general.append((False, "Rule checks", f"could not be read ({problem})"))
@@ -151,7 +158,7 @@ def checklist(cfg, state, moment, used, since_last, snapshot=None):
 def checklist_text(result):
     """The conditions as a small table: general rows, then one column per side."""
     general, sides = result
-    mark = lambda ok: "✔ " if ok else "✘ "   # noqa: E731
+    mark = lambda ok: "✔  " if ok else "✘  "   # noqa: E731
     met = sum(ok for ok, _, _ in general) + sum(ok for rows in sides.values() for ok, _, _ in rows)
     total = len(general) + sum(len(rows) for rows in sides.values())
     first = max([len(name) for _, name, _ in general] + [22]) + 3
@@ -159,7 +166,7 @@ def checklist_text(result):
     lines += [f"   {mark(ok)} {name:<{first}}{detail}" for ok, name, detail in general]
     if sides:
         names = list(sides)
-        width = 28
+        width = 30
         lines.append("   " + "─" * 72)
         lines.append("   " + " " * 3 + f"{'Rule':<{first}}" + "".join(f"{side:<{width}}" for side in names))
         for index in range(max(len(rows) for rows in sides.values())):

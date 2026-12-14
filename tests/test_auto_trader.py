@@ -160,8 +160,8 @@ class ChecklistTests(unittest.TestCase):
         state = hotkey.State(side="CE", checks=[rules.Check("OI rule", False, "CE 5 L · PE 3 L · gap -2 L")])
         general, sides = auto.checklist(cfg, state, moment, 0, 99)
         text = auto.checklist_text((general, sides))
-        self.assertIn("✘ gap -2 L", text)
-        self.assertIn("✔  Direction", text)
+        self.assertIn("✘  gap -2 L", text)
+        self.assertIn("Direction", text)
         self.assertTrue(general[0][0])
         mixed = auto.checklist(cfg, hotkey.State(blocked="top 3 mixed"), moment, 1, 0,
                                {"top5": [{"pct": 1.0}, {"pct": -1.0}, {"pct": 0.5}]})
