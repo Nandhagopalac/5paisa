@@ -394,10 +394,10 @@ def range_strip(calc, entry, speeds, view, live=True, stale="", history=None, ra
     body = _legs_html(calc, entry, view, hist)
     if hist:   # the old strikes are one click away instead of filling the screen
         shown = sum(1 for h in hist.values() if h)
-        body = (f'<details style="margin-top:4px"><summary style="cursor:pointer;font-size:12px;font-weight:600;color:#0369a1">'
+        body = (f'<details data-keep="intr" style="margin-top:4px"><summary style="cursor:pointer;font-size:12px;font-weight:600;color:#0369a1">'
                 f'Bars and earlier strikes ({shown} leg{"s" if shown != 1 else ""} with history) - click to open</summary>{body}</details>')
     else:
-        body = f'<details open style="margin-top:4px"><summary style="cursor:pointer;font-size:12px;font-weight:600;color:#0369a1">Bars</summary>{body}</details>'
+        body = f'<details data-keep="intr" open style="margin-top:4px"><summary style="cursor:pointer;font-size:12px;font-weight:600;color:#0369a1">Bars</summary>{body}</details>'
     return (f'<div style="font-size:11px;font-weight:700;color:#14213d;margin:8px 0 2px">Intrinsic position today · strike '
             f'{calc["strike"]:,.0f}<span style="font-weight:400;color:#64748b">{basis_note}</span></div>'
             + summary_table(calc, entry) + body)

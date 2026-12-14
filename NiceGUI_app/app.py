@@ -28,6 +28,7 @@ engine = None
 
 def build_page():
     ui.add_head_html(theme.FONT_LINK)
+    ui.add_head_html(theme.KEEP_OPEN_SCRIPT)
     ui.add_css(legacy.page_css() + theme.EXTRA_CSS)
     with ui.tabs(value="live").props("dense no-caps") as tabs:
         live = ui.tab("live", label="📊 Live")

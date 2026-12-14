@@ -36,3 +36,13 @@ body{background:#eef2f8;margin:0;font-size:14px}
 }
 @media (max-width:560px){.tables{grid-template-columns:1fr !important}}
 """
+
+
+# The Live cards are rebuilt several times a second, which would shut a <details> the moment it is opened.
+# This remembers what the viewer chose (per data-keep name) and puts it back after every rebuild.
+KEEP_OPEN_SCRIPT = """<script>
+(function(){var keep={};
+document.addEventListener('toggle',function(e){var d=e.target;if(d&&d.dataset&&d.dataset.keep){keep[d.dataset.keep]=d.open;}},true);
+function restore(){document.querySelectorAll('details[data-keep]').forEach(function(d){var v=keep[d.dataset.keep];if(v!==undefined&&d.open!==v){d.open=v;}});}
+new MutationObserver(restore).observe(document.documentElement,{childList:true,subtree:true});})();
+</script>"""
