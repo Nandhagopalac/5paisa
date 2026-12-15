@@ -298,6 +298,14 @@ def history_html(leg, current, stints, ranges=None):
     return "".join(out)
 
 
+def _history_box(leg, html):
+    """The earlier strikes of one leg, closed until clicked (the open/closed choice survives the live refresh)."""
+    if not html:
+        return ""
+    return (f'<details data-keep="intr-{leg}" style="margin:2px 0 4px 44px"><summary style="cursor:pointer;font-size:12px;font-weight:600;'
+            f'color:#0369a1">{leg.upper()} earlier strikes - click to open</summary>{html}</details>')
+
+
 def _legs_html(calc, entry, view, hist=None):
     """The CE and PE bar of one strike. ring = {"ce": score, "pe": score}: where each leg stood when the ATM left this strike."""
     out = []
@@ -309,7 +317,7 @@ def _legs_html(calc, entry, view, hist=None):
         if not now:
             out.append(row + '<div style="font-size:13px;color:#64748b">no intrinsic now (out of the money)</div></div>')
             if hist:
-                out.append(hist.get(leg, ""))
+                out.append(_history_box(leg, hist.get(leg, "")))
             continue
         low = min([point["min"][0]] if point else [now])
         high = max([point["max"][0]] if point else [now])
@@ -318,7 +326,7 @@ def _legs_html(calc, entry, view, hist=None):
         if width < MIN_RANGE_POINTS:
             out.append(row + f'<div style="font-size:13px;color:#64748b">range too small yet ({width:.1f} pts) · now {now:,.2f}</div></div>')
             if hist:
-                out.append(hist.get(leg, ""))
+                out.append(_history_box(leg, hist.get(leg, "")))
             continue
         score = (now - low) / width * 100
         median = (low + high) / 2
@@ -342,13 +350,31 @@ def _legs_html(calc, entry, view, hist=None):
                    f'<div style="display:flex;justify-content:space-between;font-size:10px;color:#64748b;margin-top:2px">'
                    f'<span>low {low:,.2f}</span><span>median {median:,.2f}</span><span>high {high:,.2f}</span></div></div></div>')
         if hist:
-            out.append(hist.get(leg, ""))
+            out.append(_history_box(leg, hist.get(leg, "")))
     return "".join(out)
 
 
 def _verdict(score):
     return ("near today's LOW", "#dc2626") if score < 20 else ("below median", "#dc2626") if score < 45 else \
            ("around median", "#d97706") if score <= 55 else ("above median", "#16a34a") if score <= 80 else ("near today's HIGH", "#16a34a")
+
+
+def leaning_line(calc, entry):
+    """The one-line answer: which leg has intrinsic value right now and where it stands in today's range."""
+    ce, pe = calc["ce_intrinsic"], calc["pe_intrinsic"]
+    if not ce and not pe:
+        return '<div style="font-size:15px;font-weight:700;margin:4px 0;color:#64748b">Neither leg has intrinsic value now - no side is leading</div>'
+    leg, name, color, value = ("ce", "CE", "#16a34a", ce) if ce >= pe else ("pe", "PE", "#dc2626", pe)
+    point = (entry or {}).get(leg)
+    low = min(([point["min"][0]] if point else [value]) + [value])
+    high = max(([point["max"][0]] if point else [value]) + [value])
+    where = ""
+    if high - low >= MIN_RANGE_POINTS:
+        score = (value - low) / (high - low) * 100
+        text, tone = _verdict(score)
+        where = f' · <span style="color:{tone}">{score:.0f}/100 · {text}</span>'
+    return (f'<div style="font-size:15px;font-weight:800;margin:4px 0"><span style="color:{color}">{name} leads</span>'
+            f'<span style="font-weight:600;color:#334155"> · intrinsic {value:,.2f}{where}</span></div>')
 
 
 def summary_table(calc, entry):
@@ -392,15 +418,9 @@ def range_strip(calc, entry, speeds, view, live=True, stale="", history=None, ra
             return any(x.get(f"{leg}_max") for x in history["stints"]) or current.get(f"{leg}_max") or current.get(f"{leg}_now")
         hist = {leg: history_html(leg, current, history["stints"], ranges or {}) if used(leg) else "" for leg in ("ce", "pe")}
     body = _legs_html(calc, entry, view, hist)
-    if hist:   # the old strikes are one click away instead of filling the screen
-        shown = sum(1 for h in hist.values() if h)
-        body = (f'<details data-keep="intr" style="margin-top:4px"><summary style="cursor:pointer;font-size:12px;font-weight:600;color:#0369a1">'
-                f'Bars and earlier strikes ({shown} leg{"s" if shown != 1 else ""} with history) - click to open</summary>{body}</details>')
-    else:
-        body = f'<details data-keep="intr" open style="margin-top:4px"><summary style="cursor:pointer;font-size:12px;font-weight:600;color:#0369a1">Bars</summary>{body}</details>'
     return (f'<div style="font-size:11px;font-weight:700;color:#14213d;margin:8px 0 2px">Intrinsic position today · strike '
             f'{calc["strike"]:,.0f}<span style="font-weight:400;color:#64748b">{basis_note}</span></div>'
-            + summary_table(calc, entry) + body)
+            + leaning_line(calc, entry) + summary_table(calc, entry) + body)
 
 
 RANGE_START = '<div style="font-size:11px;font-weight:700;color:#14213d;margin:8px 0 3px">Intrinsic range today'
