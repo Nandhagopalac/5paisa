@@ -12,6 +12,7 @@ import argparse
 import dataclasses
 import json
 import re
+import sys
 import threading
 import time
 from datetime import datetime
@@ -125,6 +126,8 @@ def _short(detail, name=""):
         return f"{up} up, {down} down of {len(moves)}"
     if text.startswith("no OI data"):
         return "no OI data"
+    if "intrinsic is 0" in text:
+        return "no CE intrinsic (OTM)"
     return text.replace("(not used for PE)", "").replace("CE only", "not used").strip()
 
 
@@ -155,32 +158,50 @@ def checklist(cfg, state, moment, used, since_last, snapshot=None):
     return general, sides
 
 
-def checklist_text(result):
-    """The conditions as a small table: general rows, then one column per side."""
+GREEN, RED, BOLD, DIM, RESET = "\033[92m", "\033[91m", "\033[1m", "\033[2m", "\033[0m"
+
+
+def checklist_text(result, color=False):
+    """The conditions as one compact table (plain ASCII words so the columns always line up; colours are optional)."""
     general, sides = result
-    mark = lambda ok: "✔  " if ok else "✘  "   # noqa: E731
+    paint = (lambda text, code: f"{code}{text}{RESET}") if color else (lambda text, code: text)
+    word = lambda ok: paint("YES" if ok else " NO", GREEN if ok else RED)   # noqa: E731
     met = sum(ok for ok, _, _ in general) + sum(ok for rows in sides.values() for ok, _, _ in rows)
     total = len(general) + sum(len(rows) for rows in sides.values())
-    first = max([len(name) for _, name, _ in general] + [22]) + 3
-    lines = [f"   Conditions met: {met} of {total}", "   " + "─" * 72]
-    lines += [f"   {mark(ok)} {name:<{first}}{detail}" for ok, name, detail in general]
+    gates = [row for row in general if row[1] != "Direction"]
+    direction = next((row for row in general if row[1] == "Direction"), None)
+
+    def gate(row):
+        ok, name, detail = row
+        name = (name.replace("Automatic entry switched on", "Auto entry").replace("Time window ", "Time ").replace(" - ", "-")
+                .replace("Orders today (max ", "Orders max ").replace("Gap since last order (", "Gap ").replace(")", ""))
+        return f"{word(ok)} {name}" + ("" if ok else f" ({detail})")
+
+    lines = [paint(f"  {met} of {total} conditions met", BOLD),
+             "  Gates      " + "   ".join(gate(row) for row in gates)]
+    if direction:
+        lines.append(f"  Direction  {word(direction[0])} {direction[2]}")
     if sides:
         names = list(sides)
-        width = 30
-        lines.append("   " + "─" * 72)
-        lines.append("   " + " " * 3 + f"{'Rule':<{first}}" + "".join(f"{side:<{width}}" for side in names))
+        label_width = max(len(name) for rows in sides.values() for _, name, _ in rows)
+        cell_width = max([len(detail) for rows in sides.values() for _, _, detail in rows] + [12]) + 5
+        label_width = max(label_width, 4)
+        line = lambda left, mid, right: "  " + left + "─" * (label_width + 2) + "".join(mid + "─" * (cell_width + 2) for _ in names) + right   # noqa: E731
+        lines.append(line("┌", "┬", "┐"))
+        lines.append("  │ " + paint("Rule".ljust(label_width), BOLD) + " │" + "│".join(" " + paint(side.ljust(cell_width), BOLD) + " " for side in names) + "│")
+        lines.append(line("├", "┼", "┤"))
         for index in range(max(len(rows) for rows in sides.values())):
-            label, cells = "", []
+            label = next(rows[index][1] for rows in sides.values() if index < len(rows))
+            cells = []
             for side in names:
-                if index < len(sides[side]):
-                    ok, name, detail = sides[side][index]
-                    label = label or name
-                    cell = f"{mark(ok)}{detail}"
-                    cells.append((cell if len(cell) < width else cell[:width - 2] + "…").ljust(width))
+                rows = sides[side]
+                if index < len(rows):
+                    ok, _, detail = rows[index]
+                    cells.append(" " + word(ok) + " " + (detail if ok else paint(detail, RED)).ljust(cell_width - 4 + (0 if ok or not color else len(RED) + len(RESET))) + " ")
                 else:
-                    cells.append(" " * width)
-            lines.append("   " + " " * 3 + f"{label:<{first}}" + "".join(cells))
-        lines.append("   " + "─" * 72)
+                    cells.append(" " * (cell_width + 2))
+            lines.append("  │ " + label.ljust(label_width) + " │" + "│".join(cells) + "│")
+        lines.append(line("└", "┴", "┘"))
     return "\n".join(lines)
 
 
@@ -192,7 +213,21 @@ def show_settings(cfg, expiry, title="Settings"):
     print(f"  • Automatic entry: {'ON' if cfg.auto_entry else 'OFF'} · least {cfg.auto_gap_seconds} s between orders")
 
 
+def _colors_ok():
+    import os
+    if os.environ.get("NO_COLOR") or not sys.stdout.isatty():
+        return False
+    if os.name == "nt":
+        os.system("")   # switches the Windows console to understand colour codes
+    return True
+
+
+USE_COLOR = False
+
+
 def run(args):
+    global USE_COLOR
+    USE_COLOR = _colors_ok()
     contracts = core.load_contracts()
     expiries = core.upcoming_expiries(contracts)
     expiry = args.expiry or (expiries[0] if expiries else None)
@@ -256,7 +291,7 @@ def run(args):
                     rows = checklist(cfg, state, moment, used, time.monotonic() - last_order, trader.read_snapshot()[0])
                     picture = (tuple(ok for ok, _, _ in rows[0]), tuple((side, tuple(ok for ok, _, _ in part)) for side, part in rows[1].items()))
                     if picture != listed:
-                        print(f"\n{moment:%H:%M:%S}  Conditions now\n{checklist_text(rows)}")
+                        print(f"\n{moment:%H:%M:%S}  CONDITIONS CHANGED\n{checklist_text(rows, color=USE_COLOR)}")
                         listed = picture
                 except Exception:  # noqa: BLE001 - the list is only information
                     pass
