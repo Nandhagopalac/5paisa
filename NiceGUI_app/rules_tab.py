@@ -21,6 +21,9 @@ CSS = "".join(rule + "}" for rule in core.STYLE.replace("<style>", "").replace("
 .rules-sub{font-size:12px;color:#64748b;margin:-2px 0 4px}
 .rules-chip.auto-on{background:#b91c1c;color:#fff}.rules-chip.auto-off{background:#e2e8f0;color:#334155}
 .rules-chip.plain{background:#475569;color:#fff}
+.rules-master{display:flex;align-items:center;gap:16px;border-radius:10px;padding:10px 16px;margin:4px 0}
+.rules-master.on{background:#b91c1c;color:#fff}.rules-master.off{background:#e2e8f0;color:#1e293b}
+.rules-master .big{font-size:22px;font-weight:800;letter-spacing:.5px}.rules-master .small{font-size:13px;opacity:.95}
 .rules-warn{border-left:4px solid #b91c1c;background:#fef2f2;color:#7f1d1d;border-radius:6px;padding:7px 12px;font-size:14px}
 .rules-box{background:#fff;border-radius:10px;box-shadow:0 1px 4px rgba(20,33,61,.08);padding:10px 12px;display:flex;flex-direction:column;gap:2px}
 .rules-box .q-field__control{min-height:34px !important;height:34px !important;background:#fff}
@@ -126,8 +129,16 @@ def summary_chips(values):
     return '<div class="rules-strip">' + "".join(
         f'<div class="rules-chip {kind}">{title}<b>{value}</b></div>' for title, value, kind in chips) + "</div>"
 
-PRESETS = {"Watch only (automatic entry off)": {"auto_entry": False},
-           "Safe test (1 lot, 1 order)": {"lots": 1, "max_orders": 1}}
+def master_html(on):
+    """The big bar that says whether the whole system may place orders."""
+    if on:
+        return ('<div class="rules-master on"><span class="big">TRADING ON</span><span class="small">The automatic trader sends real BUY orders '
+                'by itself when every rule below passes.</span></div>')
+    return ('<div class="rules-master off"><span class="big">TRADING OFF</span><span class="small">Nothing is sent by itself. '
+            'The live window only watches and lists the conditions.</span></div>')
+
+
+PRESETS = {"Safe test (1 lot, 1 order)": {"lots": 1, "max_orders": 1}}
 COLLAPSED = {"checks", "entry", "signal"}   # cards that are rarely changed: closed until you open them
 
 
@@ -213,18 +224,61 @@ def build_rules(engine=None):
             ui.label(message).classes("text-green-700 font-bold")
         headers = request_headers()
         allowed, reason = core.editing_allowed(headers) if headers is not None else (False, "could not tell where this page was opened from")
-        ui.html(summary_chips(current))
-        if allowed and current.get("auto_entry"):
-            ui.html('<div class="rules-warn"><b>Automatic entry is ON.</b> The automatic trader (start_live_auto.cmd) sends real BUY orders by '
-                    'itself when every rule passes. Saved changes apply at once.</div>')
-        elif allowed:
-            ui.html('<div class="rules-note"><b>Saved changes apply at once.</b> Stop the live trader before changing rules.</div>')
-        elif current.get("auto_entry"):
-            ui.html('<div class="rules-warn"><b>Automatic entry is ON.</b> The automatic trader sends real BUY orders by itself when every rule passes.</div>')
-        if not allowed:
-            ui.label(f"View only: {reason}.").classes("text-sm text-slate-600")
-        help_texts = {**core.HELP, **core.descriptions(text)}
         new = dict(current)
+        master_row = ui.row().classes("items-center gap-4 w-full no-wrap")
+        with master_row:
+            ui.html(master_html(current["auto_entry"])).classes("grow")
+        if allowed:
+            def switch_trading(event):
+                if bool(event.value) == bool(current["auto_entry"]) or master["busy"]:
+                    return
+
+                def revert():
+                    master["busy"] = True
+                    master_switch.set_value(bool(current["auto_entry"]))
+                    master["busy"] = False
+
+                pending = {n: pair for n, pair in core.changed_values(current, new).items() if n != "auto_entry"}
+                if pending:
+                    ui.notify("Save or undo your other unsaved changes first, then switch trading.", type="warning")
+                    revert()
+                    return
+
+                def commit():
+                    change = {"auto_entry": (current["auto_entry"], bool(event.value))}
+                    try:
+                        core.save({"auto_entry": bool(event.value)}, state["text"])
+                    except (ValueError, OSError) as error:
+                        ui.notify(f"Not changed: {error}", type="negative")
+                        revert()
+                        return
+                    rules_log.log(change)
+                    rebuild(f"Trading switched {'ON' if event.value else 'OFF'} at {datetime.now(trader.core.INDIA_TIME):%H:%M:%S} IST.")
+
+                if not event.value:
+                    commit()
+                    return
+                decided = {"yes": False}
+                with ui.dialog() as dialog, ui.card():
+                    ui.label("Switch TRADING ON?").classes("text-lg font-bold")
+                    ui.label("The automatic trader will send REAL BUY orders by itself whenever every rule passes "
+                             "(inside the time window, up to the max orders).")
+                    with ui.row():
+                        ui.button("Cancel", on_click=dialog.close).props("flat")
+                        ui.button("Yes, trading ON", on_click=lambda: (decided.update(yes=True), dialog.close(), commit())).props("color=negative")
+                dialog.on("hide", lambda: None if decided["yes"] else revert())
+                dialog.open()
+
+            master = {"busy": False}
+            with master_row:
+                with ui.column().classes("items-center gap-0"):
+                    master_switch = ui.switch(value=bool(current["auto_entry"]), on_change=switch_trading).props("size=xl color=red")
+                    ui.label("saved at once").classes("text-xs text-slate-500")
+            ui.html('<div class="rules-note"><b>Saved changes apply at once.</b> Stop the live trader before changing other rules.</div>')
+        else:
+            ui.label(f"View only: {reason}.").classes("text-sm text-slate-600")
+        ui.html(summary_chips(current))
+        help_texts = {**core.HELP, **core.descriptions(text)}
         widgets = {}
         refs = {}
         sentence = ui.html("").classes("rules-sentence w-full")
@@ -330,6 +384,8 @@ def build_rules(engine=None):
 
                 def card_rows(rows=rows):
                     for row in rows:
+                        if row == "auto_entry":   # the big Trading switch at the top does this
+                            continue
                         if isinstance(row, tuple):
                             with ui.element("div").classes("rules-pair"):
                                 for name in row:
