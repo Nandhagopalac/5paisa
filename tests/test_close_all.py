@@ -60,6 +60,7 @@ class FakeBroker:
 
 def run(broker, **kw):
     lines = []
+    kw.setdefault("recent", {})   # each test starts with nothing sent a moment ago
     count = close_all.close_all(broker, say=lines.append, **kw)
     return count, "\n".join(lines)
 
@@ -161,3 +162,44 @@ class CloseAllTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RepeatedKeyTests(unittest.TestCase):
+    def sent_book(self, status, remote):
+        return [{"ScripCode": 1, "RemoteOrderID": remote, "OrderStatus": status, "ExchType": "D", "PendingQty": 0}]
+
+    def test_second_press_does_not_sell_twice_while_the_first_closing_order_is_alive(self):
+        recent = {}
+        broker = FakeBroker([position(1, 65)])
+        self.assertEqual(run(broker, recent=recent)[0], 1)
+        remote = broker.sent[0]["RemoteOrderID"]
+        broker.book = self.sent_book("Fully Executed", remote)   # positions list still shows the old position
+        count, text = run(broker, recent=recent)
+        self.assertEqual(count, 0)
+        self.assertIn("NOT sent again", text)
+        self.assertEqual(len(broker.sent), 1)
+
+    def test_second_press_resends_at_once_when_the_first_order_was_rejected(self):
+        recent = {}
+        broker = FakeBroker([position(1, 65)])
+        run(broker, recent=recent)
+        broker.book = self.sent_book("Rejected by RMS", broker.sent[0]["RemoteOrderID"])
+        self.assertEqual(run(broker, recent=recent)[0], 1)
+        self.assertEqual(len(broker.sent), 2)
+
+    def test_other_contracts_are_still_closed_on_every_press(self):
+        recent = {}
+        broker = FakeBroker([position(1, 65)])
+        run(broker, recent=recent)
+        broker.book = self.sent_book("Pending", broker.sent[0]["RemoteOrderID"])
+        broker.now = [position(1, 65), position(2, -65)]
+        count, _ = run(broker, recent=recent)
+        self.assertEqual(count, 1)
+        self.assertEqual(broker.sent[-1]["ScripCode"], "2")
+
+    def test_unknown_order_status_is_not_sold_again_and_old_orders_expire(self):
+        recent = {"1": {"at": 0.0, "quantity": 65, "remote": "x"}}
+        self.assertIn("not in the order book", close_all.closing_state(1, 65, [], recent, now=5.0))
+        self.assertIn("cannot be read", close_all.closing_state(1, 65, None, recent, now=5.0))
+        self.assertEqual(close_all.closing_state(1, 65, [], recent, now=50.0), "")
+        self.assertEqual(close_all.closing_state(1, 130, [], recent, now=5.0), "")

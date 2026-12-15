@@ -10,7 +10,8 @@ On a key press:
   3. if anything was pending, reads positions and orders again (an order may just have filled)
   4. sends all closing market orders at the same time
   5. keeps watching, so you can see what is really still open
-Only contracts with a non-zero net quantity are closed. Nothing is retried automatically.
+Only contracts with a non-zero net quantity are closed. Every key press acts at once; a contract whose closing order was
+just sent (and did not fail) is not sold a second time while the positions list catches up.
 """
 import argparse
 import sys
@@ -30,7 +31,9 @@ POLL_SECONDS = 0.5         # how often positions are read
 BOOK_SECONDS = 2.0         # how often the order book is read for the screen
 KEY_POLL_SECONDS = 0.002   # how often the keyboard is checked
 STALE_SECONDS = 3.0        # screen warns when the last good read is older than this
-COOLDOWN_SECONDS = 10.0    # no second close right after sending: positions may not be updated yet
+COOLDOWN_SECONDS = 10.0    # a contract just closed is not sold again unless its closing order failed: positions may lag
+FAILED_WORDS = ("reject", "cancel", "expire")
+RECENT = {}                # scrip code -> {"at": time, "quantity": net quantity that was closed, "remote": our order id}
 READ_TIMEOUT, SEND_TIMEOUT = 4, 10
 DONE_WORDS = ("cancel", "reject", "fully executed", "complete", "expire")
 
@@ -145,7 +148,26 @@ def read_retry(broker, tries=3):
             time.sleep(0.2)
 
 
-def close_all(broker, practice=False, say=print):
+def closing_state(scrip, quantity, book, recent, now=None):
+    """"" when this contract may be closed now. Otherwise why not: a closing order for the same quantity was sent a moment
+    ago and the positions list may not show it yet. Only a closing order that is rejected / cancelled / expired in the order
+    book is sent again at once, so every key press acts but one position is never sold twice."""
+    now = time.monotonic() if now is None else now
+    last = recent.get(str(scrip))
+    if not last or last["quantity"] != quantity or now - last["at"] > COOLDOWN_SECONDS:
+        return ""
+    if book is None:
+        return "the order book cannot be read, so it is not known whether the closing order failed"
+    mine = [o for o in book if str(o.get("RemoteOrderID") or "") == last["remote"]]
+    if not mine:
+        return "the closing order is not in the order book yet"
+    status = str(mine[0].get("OrderStatus") or "").lower()
+    if any(word in status for word in FAILED_WORDS):
+        return ""
+    return f"the closing order was sent and is '{mine[0].get('OrderStatus') or 'in progress'}' - the positions list has not caught up"
+
+
+def close_all(broker, practice=False, say=print, recent=None):
     """Close every open position. Returns the number of closing orders sent."""
     started = time.perf_counter()
     try:
@@ -211,12 +233,20 @@ def close_all(broker, practice=False, say=print):
                 say(f"!! {warning}")
             return 0
 
+    recent = RECENT if recent is None else recent
     stamp = int(time.time() * 1000)
     jobs = []
     for index, (position, quantity) in enumerate(positions):
+        wait = closing_state(position["ScripCode"], quantity, book, recent)
+        if wait:
+            say(f"{base.describe(position, quantity)}\n    -> NOT sent again: {wait}.")
+            continue
         order = base.close_order_body(position, quantity)
         order["RemoteOrderID"] = f"ca{stamp}{index}"
+        recent[str(position["ScripCode"])] = {"at": time.monotonic(), "quantity": quantity, "remote": order["RemoteOrderID"]}
         jobs.append((base.describe(position, quantity), order))
+    if not jobs:
+        return 0
     handed_over = (time.perf_counter() - started) * 1000
 
     def send(job):
@@ -304,20 +334,15 @@ def read_key(console):
 def run(broker, console, practice):
     watcher = Watcher(broker)
     watcher.start()
-    shown, ignore_until = None, 0.0
+    shown = None
     read_key(console)  # forget keys typed during start-up
     while True:
         if read_key(console):
-            if time.monotonic() < ignore_until:
-                print("Key ignored: just sent. Check what is open, then press again if needed.")
-            else:
-                print(f"\n--- key pressed {datetime.now():%H:%M:%S} ---")
-                if close_all(broker, practice):
-                    ignore_until = time.monotonic() + COOLDOWN_SECONDS
-                read_key(console)  # presses made while closing are thrown away
-                shown = None
-                time.sleep(1.0)    # a held key must not fire again straight away
-                read_key(console)
+            print(f"\n--- key pressed {datetime.now():%H:%M:%S} ---")
+            close_all(broker, practice)
+            read_key(console)  # presses made while closing are thrown away
+            shown = None
+            time.sleep(0.2)    # a held key repeats at most a few times a second, and each press re-reads everything
         age = time.monotonic() - watcher.read_at
         text = screen_text(watcher.positions, watcher.error, age, watcher.book, watcher.book_error)
         if text != shown:
