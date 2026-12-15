@@ -112,22 +112,20 @@ def _short(detail, name=""):
         if text.startswith(prefix):
             text = text[len(prefix):]
     if text.startswith(("CE ", "PE ")) and " · " in text:
-        return text.split(" · ")[-1]
+        return text.rsplit(" · ", 1)[0]   # the two OI figures; the marks already say who passes
     found = re.search(r"now ([\d.]+), median ([\d.]+)", text)
     if found:
         return f"{found.group(1)} vs median {found.group(2)}"
     moves = [float(m) for m in re.findall(r"[+-]\d+\.\d+(?=%)", text)]
     if moves and "," in text:
         up, down = sum(m > 0 for m in moves), sum(m < 0 for m in moves)
-        if "negative" in name:
-            return f"{down} of {len(moves)} down (need all)"
-        if "positive" in name:
-            return f"{up} of {len(moves)} up (need all)"
         return f"{up} up, {down} down of {len(moves)}"
     if text.startswith("no OI data"):
         return "no OI data"
     if "intrinsic is 0" in text:
-        return "no CE intrinsic (OTM)"
+        return "CE intrinsic 0 (OTM)"
+    if "no fresh data" in text:
+        return "no fresh data - dashboard?"
     return text.replace("(not used for PE)", "").replace("CE only", "not used").strip()
 
 
@@ -144,14 +142,14 @@ def checklist(cfg, state, moment, used, since_last, snapshot=None):
     sides = {}
     if state.side:
         general.append((True, "Direction", f"{state.side} (buy {state.side})"))
-        sides[state.side] = [(c.ok, _label(c.name), _short(c.detail, c.name)) for c in state.checks]
+        sides[state.side] = [(c.ok, _label(c.name), _short(c.detail)) for c in state.checks]
     else:
         top = [f"{float(item['pct']):+.2f}%" for item in ((snapshot or {}).get("top5") or [])[:max(cfg.top_stocks, 1)]]
         general.append((False, "Direction", "unclear" + (f" - top {len(top)}: {' '.join(top)}" if top else "")))
         try:
             ranges = trader.day_ranges(moment.date().isoformat()) if cfg.use_median else None
             for side in ("CE", "PE"):
-                sides[side] = [(c.ok, _label(c.name), _short(c.detail, c.name))
+                sides[side] = [(c.ok, _label(c.name), _short(c.detail))
                                for c in rules.evaluate(side, state.rows, snapshot, rules.now_seconds(moment), cfg, ranges)]
         except Exception as problem:  # noqa: BLE001
             general.append((False, "Rule checks", f"could not be read ({problem})"))
@@ -162,7 +160,8 @@ GREEN, RED, BOLD, DIM, RESET = "\033[92m", "\033[91m", "\033[1m", "\033[2m", "\0
 
 
 def checklist_text(result, color=False):
-    """The conditions as one compact table (plain ASCII words so the columns always line up; colours are optional)."""
+    """The conditions in a small block that stays under 70 columns, so it never wraps: one gates line, one direction line,
+    then a table of rule / CE / PE / figures. Plain words (YES / NO), optional colour."""
     general, sides = result
     paint = (lambda text, code: f"{code}{text}{RESET}") if color else (lambda text, code: text)
     word = lambda ok: paint("YES" if ok else " NO", GREEN if ok else RED)   # noqa: E731
@@ -170,38 +169,25 @@ def checklist_text(result, color=False):
     total = len(general) + sum(len(rows) for rows in sides.values())
     gates = [row for row in general if row[1] != "Direction"]
     direction = next((row for row in general if row[1] == "Direction"), None)
+    short = {"Automatic entry switched on": "Auto", "Time window": "Time", "Orders today": "Orders", "Gap since last order": "Gap"}
 
     def gate(row):
         ok, name, detail = row
-        name = (name.replace("Automatic entry switched on", "Auto entry").replace("Time window ", "Time ").replace(" - ", "-")
-                .replace("Orders today (max ", "Orders max ").replace("Gap since last order (", "Gap ").replace(")", ""))
-        return f"{word(ok)} {name}" + ("" if ok else f" ({detail})")
+        name = next((v for k, v in short.items() if name.startswith(k)), name)
+        return f"{word(ok)} {name}" + ("" if ok else paint(f" ({detail})" if len(detail) < 16 else "", DIM))
 
-    lines = [paint(f"  {met} of {total} conditions met", BOLD),
-             "  Gates      " + "   ".join(gate(row) for row in gates)]
+    lines = [paint(f"  {met}/{total} conditions met", BOLD), "  " + "  ".join(gate(row) for row in gates)]
     if direction:
-        lines.append(f"  Direction  {word(direction[0])} {direction[2]}")
+        lines.append(f"  {word(direction[0])} Direction: {direction[2][:48]}")
     if sides:
         names = list(sides)
         label_width = max(len(name) for rows in sides.values() for _, name, _ in rows)
-        cell_width = max([len(detail) for rows in sides.values() for _, _, detail in rows] + [12]) + 5
-        label_width = max(label_width, 4)
-        line = lambda left, mid, right: "  " + left + "─" * (label_width + 2) + "".join(mid + "─" * (cell_width + 2) for _ in names) + right   # noqa: E731
-        lines.append(line("┌", "┬", "┐"))
-        lines.append("  │ " + paint("Rule".ljust(label_width), BOLD) + " │" + "│".join(" " + paint(side.ljust(cell_width), BOLD) + " " for side in names) + "│")
-        lines.append(line("├", "┼", "┤"))
+        lines.append("  " + paint("Rule".ljust(label_width), BOLD) + " " + " ".join(paint(f"{side:>3}", BOLD) for side in names) + "  " + paint("Figures", BOLD))
         for index in range(max(len(rows) for rows in sides.values())):
             label = next(rows[index][1] for rows in sides.values() if index < len(rows))
-            cells = []
-            for side in names:
-                rows = sides[side]
-                if index < len(rows):
-                    ok, _, detail = rows[index]
-                    cells.append(" " + word(ok) + " " + (detail if ok else paint(detail, RED)).ljust(cell_width - 4 + (0 if ok or not color else len(RED) + len(RESET))) + " ")
-                else:
-                    cells.append(" " * (cell_width + 2))
-            lines.append("  │ " + label.ljust(label_width) + " │" + "│".join(cells) + "│")
-        lines.append(line("└", "┴", "┘"))
+            marks = " ".join(word(sides[side][index][0]) if index < len(sides[side]) else "   " for side in names)
+            figures = next((rows[index][2] for rows in sides.values() if index < len(rows)), "")
+            lines.append("  " + label.ljust(label_width) + " " + marks + "  " + paint(figures[:34], DIM))
     return "\n".join(lines)
 
 
