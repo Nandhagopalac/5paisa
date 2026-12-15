@@ -182,12 +182,19 @@ def checklist_text(result, color=False):
     if sides:
         names = list(sides)
         label_width = max(len(name) for rows in sides.values() for _, name, _ in rows)
-        lines.append("  " + paint("Rule".ljust(label_width), BOLD) + " " + " ".join(paint(f"{side:>3}", BOLD) for side in names) + "  " + paint("Figures", BOLD))
+        figure_width = 26
+        rule = "  +" + "-" * (label_width + 2) + "".join("+-----" for _ in names) + "+" + "-" * (figure_width + 2) + "+"
+        lines.append(rule)
+        lines.append("  | " + paint("Rule".ljust(label_width), BOLD) + " |" + "|".join(paint(f"{side:^5}", BOLD) for side in names) + "| " + paint("Figures".ljust(figure_width), BOLD) + " |")
+        lines.append(rule)
         for index in range(max(len(rows) for rows in sides.values())):
             label = next(rows[index][1] for rows in sides.values() if index < len(rows))
-            marks = " ".join(word(sides[side][index][0]) if index < len(sides[side]) else "   " for side in names)
+            marks = "|".join(" " + word(sides[side][index][0]) + " " if index < len(sides[side]) else "     " for side in names)
             figures = next((rows[index][2] for rows in sides.values() if index < len(rows)), "")
-            lines.append("  " + label.ljust(label_width) + " " + marks + "  " + paint(figures[:34], DIM))
+            if len(figures) > figure_width:
+                figures = figures[:figure_width - 1] + "~"
+            lines.append("  | " + label.ljust(label_width) + " |" + marks + "| " + figures.ljust(figure_width) + " |")
+        lines.append(rule)
     return "\n".join(lines)
 
 
