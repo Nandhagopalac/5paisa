@@ -50,3 +50,17 @@ class RulesHiddenRowsTests(unittest.TestCase):
         from Rulebased_trading import rules_tab as core
         self.assertEqual(rules_tab.HIDDEN_ROWS, {"near_min_points", "near_max_pct"})
         self.assertTrue(any("near_min_points" in rows for column in core.LAYOUT for _t, rows in column))
+
+
+class BrowserTabTests(unittest.TestCase):
+    def test_no_new_tab_when_an_old_one_reconnects_but_one_is_opened_when_nobody_comes(self):
+        import asyncio
+        try:
+            from NiceGUI_app import app as dashboard
+        except ImportError:
+            self.skipTest("nicegui not installed")
+        opened = []
+        back = asyncio.run(dashboard.open_browser_if_needed("http://x", lambda: True, opened.append, wait=1))
+        self.assertEqual((back, opened), (False, []))
+        nobody = asyncio.run(dashboard.open_browser_if_needed("http://x", lambda: False, opened.append, wait=0.6))
+        self.assertEqual((nobody, opened), (True, ["http://x"]))

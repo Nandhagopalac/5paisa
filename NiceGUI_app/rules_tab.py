@@ -16,8 +16,8 @@ from Rulebased_trading import rules_tab as core
 
 CSS = "".join(rule + "}" for rule in core.STYLE.replace("<style>", "").replace("</style>", "").split("}")
               if re.match(r"\s*\.rules-", rule)) + """
-.rules-masonry{column-width:330px;column-gap:10px;width:100%}
-.rules-masonry .rules-box{break-inside:avoid;margin-bottom:10px}
+.rules-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:10px;width:100%;align-items:start}
+.rules-section{font-size:15px;font-weight:800;color:#14213d;margin:14px 0 6px;padding-bottom:3px;border-bottom:2px solid #cbd5e1;width:100%}
 .rules-sub{font-size:12px;color:#64748b;margin:-2px 0 4px}
 .rules-chip.auto-on{background:#b91c1c;color:#fff}.rules-chip.auto-off{background:#e2e8f0;color:#334155}
 .rules-chip.plain{background:#475569;color:#fff}
@@ -121,7 +121,11 @@ _safety.insert(_safety.index("last_entry"), "start_at")
 CARDS["safety"] = (CARDS["safety"][0], _safety, "Limits that apply to every real order")
 CARDS["stoploss"] = ("🛑 Stop loss", ["sl_enabled", "sl_points", "sl_gap"],
                      "Entry 260 with 20 / 2 gives trigger 240 and limit price 238")
-ORDER = ["auto", "stoploss", "safety", "checks", "entry", "order", "signal"]
+# The cards, grouped the way a trader thinks: when to buy, what to buy, and the limits and protection around it.
+SECTIONS = [("1 · When to buy", ["checks", "signal"]),
+            ("2 · What to buy", ["entry", "order"]),
+            ("3 · Limits and protection", ["safety", "auto", "stoploss"])]
+ORDER = [key for _, keys in SECTIONS for key in keys]
 
 
 def summary_chips(values):
@@ -153,7 +157,7 @@ def master_html(on):
 
 
 PRESETS = {"Safe test (1 lot, 1 order)": {"lots": 1, "max_orders": 1}}
-COLLAPSED = {"checks", "entry", "signal"}   # cards that are rarely changed: closed until you open them
+COLLAPSED = {"signal"}   # only the display-only card starts closed; everything that decides an order is in view
 
 
 def plain_summary(values):
@@ -390,38 +394,40 @@ def build_rules(engine=None):
                                 widgets[name].set_value(value)
                     ui.button(label, on_click=apply).props("dense no-caps outline")
 
-        with ui.element("div").classes("rules-masonry"):
-            for key in ORDER:
-                title, rows, subtitle = CARDS[key]
-                if set(rows) <= HIDDEN_ROWS:   # settings this page no longer uses (the Streamlit page still shows them)
-                    continue
+        for section, keys in SECTIONS:
+            ui.html(f'<div class="rules-section">{section}</div>')
+            with ui.element("div").classes("rules-grid"):
+                for key in keys:
+                    title, rows, subtitle = CARDS[key]
+                    if set(rows) <= HIDDEN_ROWS:   # settings this page no longer uses (the Streamlit page still shows them)
+                        continue
 
-                def card_rows(rows=rows):
-                    for row in rows:
-                        if row == "auto_entry":   # the big Trading switch at the top does this
-                            continue
-                        if isinstance(row, tuple):
-                            with ui.element("div").classes("rules-pair"):
-                                for name in row:
-                                    make(name)
+                    def card_rows(rows=rows):
+                        for row in rows:
+                            if row == "auto_entry":   # the big Trading switch at the top does this
+                                continue
+                            if isinstance(row, tuple):
+                                with ui.element("div").classes("rules-pair"):
+                                    for name in row:
+                                        make(name)
+                            else:
+                                make(row)
+
+                    with ui.element("div").classes("rules-box"):
+                        if key in COLLAPSED:
+                            def remember(event, key=key):
+                                (state["open"].add if event.value else state["open"].discard)(key)
+
+                            with ui.expansion(title.split(" ", 1)[-1], icon=None, value=key in state["open"],
+                                              on_value_change=remember).props("dense header-class=rules-card").classes("w-full"):
+                                if subtitle:
+                                    ui.html(f'<div class="rules-sub">{subtitle}</div>')
+                                card_rows()
                         else:
-                            make(row)
-
-                with ui.element("div").classes("rules-box"):
-                    if key in COLLAPSED:
-                        def remember(event, key=key):
-                            (state["open"].add if event.value else state["open"].discard)(key)
-
-                        with ui.expansion(title.split(" ", 1)[-1], icon=None, value=key in state["open"],
-                                          on_value_change=remember).props("dense header-class=rules-card").classes("w-full"):
+                            ui.html(f'<div class="rules-card">{title}</div>')
                             if subtitle:
                                 ui.html(f'<div class="rules-sub">{subtitle}</div>')
                             card_rows()
-                    else:
-                        ui.html(f'<div class="rules-card">{title}</div>')
-                        if subtitle:
-                            ui.html(f'<div class="rules-sub">{subtitle}</div>')
-                        card_rows()
         with ui.expansion("🕘 Recent rule changes saved from this page").props("dense").classes("w-full rules-box"):
             ui.html(changes_html(rules_log.recent(30)))
         refs["review"] = ui.column().classes("w-full gap-1")

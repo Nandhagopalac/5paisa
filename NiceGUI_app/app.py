@@ -12,6 +12,7 @@ the history files): by default this app does not record if it sees the Streamlit
 import argparse
 import asyncio
 import logging
+import time
 
 from Option_chain import quiet_py5paisa
 
@@ -29,6 +30,7 @@ engine = None
 def build_page():
     ui.add_head_html(theme.FONT_LINK)
     ui.add_head_html(theme.KEEP_OPEN_SCRIPT)
+    ui.add_head_html(RELOAD_SCRIPT)
     ui.add_css(legacy.page_css() + theme.EXTRA_CSS)
     with ui.tabs(value="live").props("dense no-caps") as tabs:
         live = ui.tab("live", label="📊 Live")
@@ -58,6 +60,31 @@ def refresh_pages():
             client.run_javascript("location.reload()")
 
 
+START_ID = str(time.time())   # changes on every start of the program
+WAIT_FOR_OLD_TAB_SECONDS = 6.0
+
+# Pages reload themselves when the program restarts (checked every 2 s), so a tab that is already open just comes back to life.
+RELOAD_SCRIPT = """<script>
+(function(){var id=null,down=false;
+setInterval(function(){fetch('/_alive',{cache:'no-store'}).then(function(r){return r.json();}).then(function(d){
+ if(id===null){id=d.id;}else if(d.id!==id||down){location.reload();}down=false;}).catch(function(){down=true;});},2000);})();
+</script>"""
+
+
+async def open_browser_if_needed(url, connected, opener=None, wait=WAIT_FOR_OLD_TAB_SECONDS):
+    """Open the dashboard in the browser only when no tab came back by itself. A tab that is already open reloads and
+    reconnects within a few seconds of a restart; then nothing more is opened, so tabs never pile up."""
+    import webbrowser
+    deadline = time.monotonic() + wait
+    while time.monotonic() < deadline:
+        if connected():
+            print("Dashboard tab already open - it was refreshed; no new tab opened.")
+            return False
+        await asyncio.sleep(0.5)
+    (opener or webbrowser.open)(url)
+    return True
+
+
 def main():
     global engine
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -74,12 +101,23 @@ def main():
     async def quiet_resets():
         asyncio.get_running_loop().set_exception_handler(quiet_py5paisa.ignore_connection_reset)
 
+    @app.get("/_alive")
+    def alive():
+        return {"id": START_ID}
+
+    def any_tab():
+        return any(client.has_socket_connection for client in Client.instances.values())
+
+    if not args.no_browser:
+        url = f"http://localhost:{args.port}"
+        app.on_startup(lambda: background_tasks.create(open_browser_if_needed(url, any_tab)))
+
     app.on_startup(quiet_resets)
     app.on_startup(engine.start)
     app.on_shutdown(engine.stop)
     if args.auto_restart:
         app.on_startup(lambda: background_tasks.create(autoreload.hot_reload_loop(engine.stop, refresh_pages)))
-    ui.run(port=args.port, title="NIFTY · NiceGUI", reload=False, show=not args.no_browser)
+    ui.run(port=args.port, title="NIFTY · NiceGUI", reload=False, show=False)
 
 
 if __name__ in {"__main__", "__mp_main__"}:
