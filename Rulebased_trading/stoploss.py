@@ -288,12 +288,26 @@ def make_broker():
     return close_all.Broker()
 
 
-def main(argv=None):
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--practice", action="store_true", help="print only; send and cancel nothing; ignores market hours")
-    args = parser.parse_args(argv)
-    print(f"Stop-loss watcher · {'PRACTICE - sends nothing' if args.practice else 'LIVE - REAL STOP ORDERS'}")
-    print("Reads entry_rules.csv every cycle: sl_enabled / sl_points / sl_gap. Ctrl+C to stop.\n")
+LOCK_PORT = 48123
+_LOCK = []
+
+
+def single_instance():
+    """True if this is the only stop-loss watcher on this PC (a local port is the lock; it frees itself on exit).
+    Two watchers could place two stops for one position."""
+    import socket
+    sock = socket.socket()
+    try:
+        sock.bind(("127.0.0.1", LOCK_PORT))
+    except OSError:
+        sock.close()
+        return False
+    _LOCK.append(sock)
+    return True
+
+
+def watch(practice=False, say=print, heartbeat=True):
+    """The watcher loop (runs until the program is stopped). say prints one line."""
     state, broker, shown, last_login_try = load_state(), None, "", 0.0
     last_status, last_beat = None, 0.0
     while True:
@@ -307,11 +321,11 @@ def main(argv=None):
             line = ""
         if cfg is not None and not cfg.sl_enabled:
             line = f"{moment:%H:%M:%S} stop-loss OFF (sl_enabled is no) - watching only"
-        elif cfg is not None and not args.practice and not in_hours(moment):
+        elif cfg is not None and not practice and not in_hours(moment):
             line = f"{moment:%H:%M:%S} market closed - waiting"
         if line:
             if line != shown:
-                print(line)
+                say(line)
                 shown = line
             time.sleep(1.0)
             continue
@@ -322,11 +336,11 @@ def main(argv=None):
             last_login_try = time.monotonic()
             try:
                 broker = make_broker()
-                print(f"{moment:%H:%M:%S} logged in with the saved token")
+                say(f"{moment:%H:%M:%S} logged in with the saved token")
             except Exception as error:  # noqa: BLE001
                 text = f"{moment:%H:%M:%S} !! cannot log in: {error}"
                 if text != shown:
-                    print(text)
+                    say(text)
                     shown = text
                 continue
         try:
@@ -335,23 +349,37 @@ def main(argv=None):
             if book is None:
                 raise RuntimeError(f"order book not readable ({problem})")
             actions = decide(book, positions, state, cfg)
-            run_actions(actions, broker, cfg, state, args.practice)
+            run_actions(actions, broker, cfg, state, practice, say=say)
             if actions:
                 save_state(state)
             shown = ""
             text = status_text(book, positions, cfg)
-            if text != last_status or time.monotonic() - last_beat > HEARTBEAT_SECONDS:
+            beat = heartbeat and time.monotonic() - last_beat > HEARTBEAT_SECONDS
+            if text != last_status or beat:
                 tag = "" if text != last_status else " (still watching)"
-                print(f"{moment:%H:%M:%S} WATCHING - {text}{tag}")
+                say(f"{moment:%H:%M:%S} WATCHING - {text}{tag}")
                 last_status, last_beat = text, time.monotonic()
         except Exception as error:  # noqa: BLE001
             text = f"{moment:%H:%M:%S} !! read failed: {error} (stops are NOT being checked right now)"
             if text != shown:
-                print(text)
+                say(text)
                 shown = text
             if "401" in str(error) or "nauthor" in str(error):
                 broker = None
         time.sleep(CYCLE_SECONDS)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--practice", action="store_true", help="print only; send and cancel nothing; ignores market hours")
+    args = parser.parse_args(argv)
+    if not single_instance():
+        print("Another stop-loss watcher is already running on this PC (the Auto trader window runs one too).\n"
+              "Close this window: two watchers could place two stops for one position.")
+        return 1
+    print(f"Stop-loss watcher · {'PRACTICE - sends nothing' if args.practice else 'LIVE - REAL STOP ORDERS'}")
+    print("Reads entry_rules.csv every cycle: sl_enabled / sl_points / sl_gap. Ctrl+C to stop.\n")
+    watch(args.practice)
 
 
 if __name__ == "__main__":

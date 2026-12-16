@@ -233,6 +233,14 @@ def run(args):
     threading.Thread(target=hotkey.keep_warm, args=(orderer,), daemon=True).start()
     cfg, error = trader.load_current_settings("")
     print("Automatic trader · LIVE - REAL ORDERS ARE SENT BY ITSELF")
+    if not getattr(args, "no_stoploss", False):
+        from Rulebased_trading import stoploss
+        if stoploss.single_instance():
+            threading.Thread(target=stoploss.watch, kwargs={"say": lambda text: print(f"\n[STOP-LOSS] {text}"), "heartbeat": False},
+                             daemon=True).start()
+            print("Stop-loss watcher: running inside this window (places stops only while sl_enabled is yes)")
+        else:
+            print("Stop-loss watcher: another one is already running on this PC - not started here")
     shown = None
     if cfg:
         show_settings(cfg, expiry)
@@ -295,6 +303,7 @@ def run(args):
 def main():
     parser = argparse.ArgumentParser(description="Automatic LIVE NIFTY option entry. Rules: entry_rules.csv")
     parser.add_argument("--expiry", type=lambda text: datetime.strptime(text, "%Y-%m-%d").date())
+    parser.add_argument("--no-stoploss", action="store_true", help="do not run the stop-loss watcher inside this window")
     args = parser.parse_args()
     args.live = True   # the order code asks for it: this program is always live
     try:

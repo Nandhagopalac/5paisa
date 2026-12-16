@@ -174,3 +174,14 @@ class StatusTests(unittest.TestCase):
         self.assertIn("OK", stoploss.status_text([sell("x")], [position()], CFG))
         self.assertIn("NOT FULLY COVERED", stoploss.status_text([], [position()], CFG))
         self.assertIn("40 of 65", stoploss.status_text([sell("x", qty=40)], [position()], CFG))
+
+
+class SingleInstanceTests(unittest.TestCase):
+    def test_a_second_watcher_is_refused_while_the_first_runs(self):
+        import socket
+        sock = socket.socket()
+        sock.bind(("127.0.0.1", stoploss.LOCK_PORT))
+        try:
+            self.assertFalse(stoploss.single_instance())
+        finally:
+            sock.close()
