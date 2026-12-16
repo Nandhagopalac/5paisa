@@ -16,8 +16,26 @@ from Rulebased_trading import rules_tab as core
 
 CSS = "".join(rule + "}" for rule in core.STYLE.replace("<style>", "").replace("</style>", "").split("}")
               if re.match(r"\s*\.rules-", rule)) + """
-.rules-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:10px;width:100%;align-items:start}
-.rules-section{font-size:15px;font-weight:800;color:#14213d;margin:14px 0 6px;padding-bottom:3px;border-bottom:2px solid #cbd5e1;width:100%}
+.rules-sections{display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:12px;width:100%;align-items:start}
+.rules-col{display:flex;flex-direction:column;gap:6px;min-width:0}
+.rules-stack{display:flex;flex-direction:column;gap:8px}
+.rules-section{font-size:14px;font-weight:800;color:#14213d;margin:2px 0 0;padding-bottom:2px;border-bottom:2px solid #cbd5e1;width:100%}
+/* compact: every setting fits on one screen */
+.rules-box{padding:6px 10px}
+.rules-line{min-height:28px;padding:0 2px}
+.rules-box .q-toggle{min-height:24px;height:24px;padding:0}
+.rules-name{font-size:13px}
+.rules-field{width:78px}
+.rules-box .q-field__control{min-height:28px !important;height:28px !important}
+.rules-box .q-field__native{font-size:14px !important}
+.rules-card{font-size:.9rem;padding-bottom:2px}
+.rules-sub{display:none}
+.rules-master{padding:3px 12px;margin:0}.rules-master .big{font-size:17px}.rules-master .small{font-size:12px}
+.rules-chip{padding:2px 8px;font-size:.68rem}.rules-chip b{font-size:.82rem}
+.rules-sentence{display:none}
+.rules-live{padding:3px 10px;font-size:12px;display:flex;flex-wrap:wrap;gap:0 18px;align-items:baseline}.rules-live .gates{margin-top:0}
+.rules-box .q-field{padding-bottom:0 !important}.rules-box .q-field__bottom{display:none}
+.rules-presets{margin:-2px 0}
 .rules-sub{font-size:12px;color:#64748b;margin:-2px 0 4px}
 .rules-chip.auto-on{background:#b91c1c;color:#fff}.rules-chip.auto-off{background:#e2e8f0;color:#334155}
 .rules-chip.plain{background:#475569;color:#fff}
@@ -124,7 +142,8 @@ CARDS["stoploss"] = ("🛑 Stop loss", ["sl_enabled", "sl_points", "sl_gap"],
 # The cards, grouped the way a trader thinks: when to buy, what to buy, and the limits and protection around it.
 SECTIONS = [("1 · When to buy", ["checks", "signal"]),
             ("2 · What to buy", ["entry", "order"]),
-            ("3 · Limits and protection", ["safety", "auto", "stoploss"])]
+            ("3 · Limits", ["safety", "auto"]),
+            ("4 · Protection", ["stoploss"])]
 ORDER = [key for _, keys in SECTIONS for key in keys]
 
 
@@ -139,6 +158,7 @@ def summary_chips(values):
              ("Quantity per order", f"{values['lots']} × {values['lot_size']} = {values['lots'] * values['lot_size']}", ""),
              ("Product", "Intraday" if values["intraday"] else "Delivery (NRML)", ""),
              ("Max orders", values["max_orders"], ""),
+             ("Most per day", f"{values['max_orders'] * values['lots'] * values['lot_size']} qty", ""),
              ("Next entry needs", f"{values['add_step_points']}+ pts move", ""),
              ("Market-hours limit", "ON" if values["market_hours_only"] else "OFF", "on" if values["market_hours_only"] else "off"),
              ("Start at", values["start_at"], ""),
@@ -230,7 +250,6 @@ def build_rules(engine=None):
             draw(message)
 
     def draw(message):
-        ui.html('<div class="rules-head">Trading rules</div>')
         try:
             text = Path(config.RULES_PATH).read_text(encoding="utf-8")
             current = asdict(config.parse(text))
@@ -290,9 +309,8 @@ def build_rules(engine=None):
             master = {"busy": False}
             with master_row:
                 with ui.column().classes("items-center gap-0"):
-                    master_switch = ui.switch(value=bool(current["auto_entry"]), on_change=switch_trading).props("size=xl color=red")
-                    ui.label("saved at once").classes("text-xs text-slate-500")
-            ui.html('<div class="rules-note"><b>Saved changes apply at once.</b> Stop the live trader before changing other rules.</div>')
+                    master_switch = ui.switch(value=bool(current["auto_entry"]), on_change=switch_trading).props("size=lg color=red dense")
+                    ui.label("saved at once").classes("text-xs text-slate-500").tooltip("Saved changes apply at once. Stop the live trader before changing other rules.")
         else:
             ui.label(f"View only: {reason}.").classes("text-sm text-slate-600")
         ui.html(summary_chips(current))
@@ -348,7 +366,7 @@ def build_rules(engine=None):
             with ui.element("div").classes("rules-line") as line:
                 ui.label(label).classes("rules-name")
                 if isinstance(value, bool):
-                    widget = ui.switch(value=value, on_change=changed)
+                    widget = ui.switch(value=value, on_change=changed).props("dense")
                 elif isinstance(value, int):
                     widget = ui.number(value=value, min=config._INTS[name],
                                        max=(max(core.MAXIMUMS[name], value) if name in core.MAXIMUMS else None),
@@ -384,6 +402,42 @@ def build_rules(engine=None):
                 rules_log.log(changes)
                 rebuild(f"Saved {len(changes)} change(s) at {datetime.now(trader.core.INDIA_TIME):%H:%M:%S} IST.")
 
+        sections_row = ui.element("div").classes("rules-sections")
+        for section, keys in SECTIONS:
+            with sections_row, ui.element("div").classes("rules-col"):
+                ui.html(f'<div class="rules-section">{section}</div>')
+                with ui.element("div").classes("rules-stack"):
+                    for key in keys:
+                        title, rows, subtitle = CARDS[key]
+                        if set(rows) <= HIDDEN_ROWS:   # settings this page no longer uses (the Streamlit page still shows them)
+                            continue
+
+                        def card_rows(rows=rows):
+                            for row in rows:
+                                if row == "auto_entry":   # the big Trading switch at the top does this
+                                    continue
+                                if isinstance(row, tuple):
+                                    with ui.element("div").classes("rules-pair"):
+                                        for name in row:
+                                            make(name)
+                                else:
+                                    make(row)
+
+                        with ui.element("div").classes("rules-box"):
+                            if key in COLLAPSED:
+                                def remember(event, key=key):
+                                    (state["open"].add if event.value else state["open"].discard)(key)
+
+                                with ui.expansion(title.split(" ", 1)[-1], icon=None, value=key in state["open"],
+                                                  on_value_change=remember).props("dense header-class=rules-card").classes("w-full"):
+                                    if subtitle:
+                                        ui.html(f'<div class="rules-sub">{subtitle}</div>')
+                                    card_rows()
+                            else:
+                                ui.html(f'<div class="rules-card">{title}</div>')
+                                if subtitle:
+                                    ui.html(f'<div class="rules-sub">{subtitle}</div>')
+                                card_rows()
         if allowed:
             with ui.element("div").classes("rules-presets"):
                 ui.label("Quick fill (you still review and save):")
@@ -393,41 +447,6 @@ def build_rules(engine=None):
                             if name in widgets:
                                 widgets[name].set_value(value)
                     ui.button(label, on_click=apply).props("dense no-caps outline")
-
-        for section, keys in SECTIONS:
-            ui.html(f'<div class="rules-section">{section}</div>')
-            with ui.element("div").classes("rules-grid"):
-                for key in keys:
-                    title, rows, subtitle = CARDS[key]
-                    if set(rows) <= HIDDEN_ROWS:   # settings this page no longer uses (the Streamlit page still shows them)
-                        continue
-
-                    def card_rows(rows=rows):
-                        for row in rows:
-                            if row == "auto_entry":   # the big Trading switch at the top does this
-                                continue
-                            if isinstance(row, tuple):
-                                with ui.element("div").classes("rules-pair"):
-                                    for name in row:
-                                        make(name)
-                            else:
-                                make(row)
-
-                    with ui.element("div").classes("rules-box"):
-                        if key in COLLAPSED:
-                            def remember(event, key=key):
-                                (state["open"].add if event.value else state["open"].discard)(key)
-
-                            with ui.expansion(title.split(" ", 1)[-1], icon=None, value=key in state["open"],
-                                              on_value_change=remember).props("dense header-class=rules-card").classes("w-full"):
-                                if subtitle:
-                                    ui.html(f'<div class="rules-sub">{subtitle}</div>')
-                                card_rows()
-                        else:
-                            ui.html(f'<div class="rules-card">{title}</div>')
-                            if subtitle:
-                                ui.html(f'<div class="rules-sub">{subtitle}</div>')
-                            card_rows()
         with ui.expansion("🕘 Recent rule changes saved from this page").props("dense").classes("w-full rules-box"):
             ui.html(changes_html(rules_log.recent(30)))
         refs["review"] = ui.column().classes("w-full gap-1")
