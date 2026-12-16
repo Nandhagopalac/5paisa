@@ -166,3 +166,11 @@ class ScaleInTests(unittest.TestCase):
         stoploss.decide([], [], state, CFG, now=0.0, stamp=1)
         book = [buy("1"), sell("hand", qty=65)]
         self.assertEqual(stoploss.decide(book, [position()], state, CFG, now=1.0, stamp=2), [])
+
+
+class StatusTests(unittest.TestCase):
+    def test_status_words(self):
+        self.assertIn("nothing to protect", stoploss.status_text([], [], CFG))
+        self.assertIn("OK", stoploss.status_text([sell("x")], [position()], CFG))
+        self.assertIn("NOT FULLY COVERED", stoploss.status_text([], [position()], CFG))
+        self.assertIn("40 of 65", stoploss.status_text([sell("x", qty=40)], [position()], CFG))

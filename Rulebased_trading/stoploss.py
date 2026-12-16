@@ -29,6 +29,7 @@ STATE_PATH = ROOT / "data" / "history" / "stoploss_state.json"
 CYCLE_SECONDS = 0.4
 RETRY_SECONDS = 5.0
 MAX_TRIES = 3
+HEARTBEAT_SECONDS = 30.0
 RECENT_SECONDS = 10.0          # a stop sent a moment ago counts as cover while the order book catches up
 PREFIX = "sl"                  # RemoteOrderID prefix of the stops this program places
 TICK = Decimal("0.05")
@@ -252,6 +253,22 @@ def run_actions(actions, broker, cfg, state, practice, say=print):
     return placed
 
 
+def status_text(book, positions, cfg):
+    """What the watcher sees right now, in a few plain words (printed when it changes and as a heartbeat)."""
+    longs = [(p, net) for p, net in positions if net > 0]
+    if not longs:
+        return "No open long position - nothing to protect"
+    parts = []
+    for position, net in longs:
+        covered = pending_sells(book, position["ScripCode"])
+        name = position.get("ScripName") or position["ScripCode"]
+        if covered >= net:
+            parts.append(f"{name} long {net}: stop-loss pending ({covered}) OK")
+        else:
+            parts.append(f"{name} long {net}: stop-loss {covered} of {net} - NOT FULLY COVERED")
+    return " | ".join(parts)
+
+
 def in_hours(moment):
     from Option_chain import synthetic_future as core
     return core.in_market_hours(moment)
@@ -278,6 +295,7 @@ def main(argv=None):
     print(f"Stop-loss watcher · {'PRACTICE - sends nothing' if args.practice else 'LIVE - REAL STOP ORDERS'}")
     print("Reads entry_rules.csv every cycle: sl_enabled / sl_points / sl_gap. Ctrl+C to stop.\n")
     state, broker, shown, last_login_try = load_state(), None, "", 0.0
+    last_status, last_beat = None, 0.0
     while True:
         moment = datetime.now()
         try:
@@ -321,6 +339,11 @@ def main(argv=None):
             if actions:
                 save_state(state)
             shown = ""
+            text = status_text(book, positions, cfg)
+            if text != last_status or time.monotonic() - last_beat > HEARTBEAT_SECONDS:
+                tag = "" if text != last_status else " (still watching)"
+                print(f"{moment:%H:%M:%S} WATCHING - {text}{tag}")
+                last_status, last_beat = text, time.monotonic()
         except Exception as error:  # noqa: BLE001
             text = f"{moment:%H:%M:%S} !! read failed: {error} (stops are NOT being checked right now)"
             if text != shown:
