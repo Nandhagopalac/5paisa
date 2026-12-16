@@ -62,7 +62,6 @@ def main():
     global engine
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--feed", choices=("websocket", "rest", "demo"), default="websocket")
-    parser.add_argument("--no-stoploss", action="store_true", help="do not run the stop-loss watcher inside this app")
     parser.add_argument("--no-record", action="store_true", help="do not write the history files")
     parser.add_argument("--no-browser", action="store_true", help="do not open the browser automatically")
     parser.add_argument("--port", type=int, default=PORT)
@@ -77,21 +76,6 @@ def main():
 
     app.on_startup(quiet_resets)
     app.on_startup(engine.start)
-
-    def start_stoploss():
-        """The stop-loss watcher lives in this always-on window (real feed only; the demo has no broker)."""
-        import threading
-        from Rulebased_trading import stoploss
-        if args.feed == "demo" or args.no_stoploss:
-            return
-        if not stoploss.single_instance():
-            print("[STOP-LOSS] another stop-loss watcher is already running on this PC - not started here")
-            return
-        threading.Thread(target=stoploss.watch, kwargs={"say": lambda text: print(f"[STOP-LOSS] {text}"), "heartbeat": False},
-                         daemon=True).start()
-        print("[STOP-LOSS] watcher running inside this window (places stops only while Stop-loss is switched on in Trading Rules)")
-
-    app.on_startup(start_stoploss)
     app.on_shutdown(engine.stop)
     if args.auto_restart:
         app.on_startup(lambda: background_tasks.create(autoreload.hot_reload_loop(engine.stop, refresh_pages)))
