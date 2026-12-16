@@ -85,6 +85,18 @@ core.HELP.setdefault("use_oi", "Option sellers' view of the cumulative OI of ATM
 core.HELP.setdefault("oi_min_diff_lakh", "OI rule only: the gap between PE OI and CE OI must be larger than this many lakh (0 = any gap).")
 core.SHORT_LABELS.setdefault("use_oi", "OI must agree (seller view)")
 core.SHORT_LABELS.setdefault("oi_min_diff_lakh", "Least OI gap (lakh)")
+core.LABELS.setdefault("sl_enabled", "Place a stop-loss for every buy")
+core.LABELS.setdefault("sl_points", "Stop trigger: points below entry")
+core.LABELS.setdefault("sl_gap", "Limit price: points below trigger")
+core.SHORT_LABELS.setdefault("sl_enabled", "Stop-loss on")
+core.SHORT_LABELS.setdefault("sl_points", "Trigger: pts below entry")
+core.SHORT_LABELS.setdefault("sl_gap", "Limit: pts below trigger")
+core.HELP.setdefault("sl_enabled", "Needs the stop-loss window running (start_stoploss.cmd, can run all day). For every long option position it places a "
+                                   "SELL stop-loss LIMIT order right after the buy fills, and checks every few tenths of a second that no open position "
+                                   "is without one. Off: it places nothing. Close All cancels these stops before it sells.")
+core.HELP.setdefault("sl_points", "Trigger = the entry (fill) price minus this many points. Example: bought at 260, 20 points: the stop triggers at 240.")
+core.HELP.setdefault("sl_gap", "The stop order is a LIMIT order: its price = trigger minus this. Example: trigger 240, 2 points: limit price 238. "
+                               "A bigger gap fills more surely in a fast fall; 0 = limit at the trigger.")
 core.LABELS.setdefault("start_at", "No orders before (HH:MM)")
 core.SHORT_LABELS.setdefault("start_at", "Start at (HH:MM)")
 core.HELP.setdefault("start_at", "Safety: no real order starts before this time, whatever the rules say (checked on every order, also when market hours "
@@ -107,7 +119,9 @@ CARDS["signal"] = (*CARDS["signal"][:2], "Drives the BUY / NO BUY badges on the 
 _safety = [row for item in CARDS["safety"][1] for row in (item if isinstance(item, tuple) else (item,))]
 _safety.insert(_safety.index("last_entry"), "start_at")
 CARDS["safety"] = (CARDS["safety"][0], _safety, "Limits that apply to every real order")
-ORDER = ["auto", "safety", "checks", "entry", "order", "signal"]
+CARDS["stoploss"] = ("🛑 Stop loss", ["sl_enabled", "sl_points", "sl_gap"],
+                     "Entry 260 with 20 / 2 gives trigger 240 and limit price 238")
+ORDER = ["auto", "stoploss", "safety", "checks", "entry", "order", "signal"]
 
 
 def summary_chips(values):
