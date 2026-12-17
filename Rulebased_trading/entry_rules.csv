@@ -7,7 +7,7 @@ use_impact,yes,yes = Top-5 impact must agree (CE above 0 / PE below 0)
 use_breadth,yes,yes = market breadth must agree (CE: up count above the number below / PE: at or below)
 breadth_up_min,18,advancing-stocks number used by the breadth rule
 use_itm,yes,yes = in-the-money strike / no = at-the-money strike
-itm_points,300,points in the money from the spot (CE = spot minus this / PE = spot plus this / nearest strike) - 0 = use itm_steps instead
+itm_points,400,points in the money from the spot (CE = spot minus this / PE = spot plus this / nearest strike) - 0 = use itm_steps instead
 itm_steps,1,used only when itm_points is 0: how many strikes in the money
 lots,1,number of lots
 lot_size,65,quantity in one lot
@@ -23,9 +23,9 @@ signal_strike_trend,yes,On: after the strike steps down (25900 to 25850) there i
 near_max_pct,80,Label in the strike range table only (not a BUY rule). Today's MIN is 0% and MAX is 100%. 80 shows near maximum in the top 20%; 90 only in the top 10%; 100 only at the MAX.
 near_min_points,5,"Red label in the strike range table only (it does not block any order). With 8 and MIN 0.50, values up to 8.50 show near min. It wins over near maximum. 0 turns near min off."
 use_median,yes,"Off by default. CE entries only (PE is not checked). On: a CE order also needs the CE intrinsic value (at the strike of the newest signal row) to be above the middle of today's lowest and highest value for that strike, (MIN + MAX) / 2. Needs a few minutes of data: right at the start, MIN = MAX and nothing is above."
-auto_entry,yes,"Only for the automatic trader (start_live_auto.cmd). On: it sends the real BUY order the moment every rule passes, with no key press. It still obeys Max orders, Stop at and market hours. Off: it sends nothing."
+auto_entry,no,"Only for the automatic trader (start_live_auto.cmd). On: it sends the real BUY order the moment every rule passes, with no key press. It still obeys Max orders, Stop at and market hours. Off: it sends nothing."
 auto_gap_seconds,1,"Automatic trader only: the least wait between two orders, so one signal cannot fire a burst."
 add_step_points,8,"Automatic trader, second and later entries of the same side. CE: the synthetic future (strike + CE - PE) must be above the last CE entry's value by at least this many points; PE: below the last PE entry's. 0 = any move in your favour. Every other rule must pass again too."
-start_at,10:25,"Safety: no real order starts before this time, whatever the rules say (checked on every order, also when market hours only is off). 00:00 = no start limit of its own. Stop at works the other way: no new orders from that time."
+start_at,09:25,"Safety: no real order starts before this time, whatever the rules say (checked on every order, also when market hours only is off). 00:00 = no start limit of its own. Stop at works the other way: no new orders from that time."
 use_oi,yes,Option sellers' view of the cumulative OI of ATM +- 3 strikes (the OPEN INTEREST box on the Live tab). More PUT OI than CALL OI = put writers dominate = support = only CE entries. More CALL OI than PUT OI = call writers dominate = resistance = only PE entries. It does not choose the side; it must agree with it. Needs the NiceGUI app running (the Streamlit dashboard does not share OI).
 sl_enabled,yes,"Needs the stop-loss window running (start_stoploss.cmd, can run all day). For every long option position it places a SELL stop-loss LIMIT order right after the buy fills, and checks every few tenths of a second that no open position is without one. Off: it places nothing. Close All cancels these stops before it sells."
