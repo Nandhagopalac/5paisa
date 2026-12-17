@@ -31,7 +31,7 @@ CSS = """
 .jr-kind-rule{background:#dbeafe;color:#1e3a8a;border-radius:4px;padding:1px 6px;font-weight:600}
 .jr-kind-manual{background:#ffedd5;color:#9a3412;border-radius:4px;padding:1px 6px;font-weight:700}
 .jr-kind-unknown{color:#64748b}
-.jr-scroll{max-height:560px;overflow:auto;border-radius:8px;box-shadow:0 1px 4px rgba(20,33,61,.08)}
+.jr-scroll{max-height:calc(100vh - 330px);min-height:260px;overflow-y:auto;overflow-x:auto;border-radius:8px;box-shadow:0 1px 4px rgba(20,33,61,.08)}
 """
 
 
@@ -75,10 +75,19 @@ def only_kind(rows, which):
     return [r for r in rows if journal.kind_of(r).startswith(which)]
 
 
+def when(row, key):
+    """A saved fill / exit moment: just the clock time when it is the trade's own day."""
+    text = str(row[key] or "") if key in row.keys() else ""
+    if not text:
+        return '<span class="jr-dim">-</span>'
+    day, _, clock = text.partition(" ")
+    return html.escape(clock or day) if (clock and day == row["date"]) else html.escape(text)
+
+
 def table_html(rows):
     if not rows:
         return '<div class="jr-dim" style="padding:12px">No orders in this period yet.</div>'
-    head = ("Date", "Time", "Side", "Strike", "Qty", "Spot", "Entry", "Exit", "P&L", "Open P&L", "Status", "Type", "What matched / why", "Note")
+    head = ("Date", "Time", "Side", "Strike", "Qty", "Spot", "Entry", "Filled at", "Exit", "Exit at", "P&L", "Open P&L", "Status", "Type", "What matched / why", "Note")
     body = []
     for r in rows:
         status = journal.status_of(r)
@@ -95,7 +104,8 @@ def table_html(rows):
             f'<td>{r["date"]}</td><td>{r["time"]}</td><td class="jr-side-{html.escape(str(r["side"]))}">{html.escape(str(r["side"]))}</td>'
             f'<td class="num">{f'{r["strike"]:,.0f}' if r["strike"] else "-"}</td><td class="num">{r["qty"] or ""}</td>'
             f'<td class="num">{price(r["spot"])}</td><td class="num">{price(r["entry_price"])}</td>'
-            f'<td class="num">{price(r["exit_price"])}</td><td class="num">{money(r["pnl"])}</td>'
+            f'<td>{when(r, "fill_time")}</td><td class="num">{price(r["exit_price"])}</td><td>{when(r, "exit_time")}</td>'
+            f'<td class="num">{money(r["pnl"])}</td>'
             f'<td class="num">{money(r["open_pnl"])}</td><td class="{"jr-neg" if status in ("rejected", "failed") else ""}">{html.escape(status)} ({html.escape(str(r["mode"]))})</td>'
             f'<td>{source}</td><td class="why" title="{html.escape(reason_text + chr(10) + str(ctx.get("reason", "")), quote=True)}">{why}</td>'
             f'<td>{note[:40]}</td></tr>')

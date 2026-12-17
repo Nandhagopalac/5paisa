@@ -248,3 +248,27 @@ class TabTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FillAndExitTimeTests(unittest.TestCase):
+    def test_fill_and_exit_time_from_order_book(self):
+        import tempfile
+        from Rulebased_trading import journal
+        with tempfile.TemporaryDirectory() as d:
+            journal.add({"date": "2026-12-14", "time": "13:21:00", "side": "PE", "strike": 26000, "scrip_code": "55",
+                         "qty": 65, "mode": "LIVE", "broker_order_id": "B1", "result": "sent"}, d, {})
+            def stamp(h, m):
+                import calendar, datetime
+                return "/Date(%d000)/" % calendar.timegm(datetime.datetime(2026, 12, 14, h, m, 5).timetuple())
+            book = [{"BrokerOrderId": "B1", "ScripCode": 55, "BuySell": "B", "OrderStatus": "Fully Executed",
+                     "ExchOrderTime": stamp(13, 21), "ScripName": "NIFTY PE 26000.00"},
+                    {"BrokerOrderId": "S1", "ScripCode": 55, "BuySell": "S", "OrderStatus": "Fully Executed",
+                     "ExchOrderTime": stamp(13, 40)}]
+            now = __import__("datetime").datetime(2026, 12, 14, 15, 0)
+            journal.apply_order_book(d, book, now)
+            row = journal.rows(d)[0] if hasattr(journal, "rows") else None
+            conn = journal.connect(d)
+            row = conn.execute("SELECT fill_time, exit_time FROM trades WHERE broker_order_id='B1'").fetchone()
+            conn.close()
+            self.assertEqual(row["fill_time"], "2026-12-14 13:21:05")
+            self.assertEqual(row["exit_time"], "2026-12-14 13:40:05")

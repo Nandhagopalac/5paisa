@@ -14,7 +14,7 @@ DB_NAME = "journal.sqlite"
 INDIA = timezone(timedelta(hours=5, minutes=30))
 COLUMNS = ["id", "date", "time", "side", "strike", "points_itm", "spot", "expiry", "scrip_code", "qty", "lots",
            "product", "mode", "broker_order_id", "result", "context", "entry_price", "exit_time", "exit_price",
-           "closed_qty", "pnl", "open_pnl", "note", "synced_at", "created_at", "broker_status", "broker_reason"]
+           "closed_qty", "pnl", "open_pnl", "note", "synced_at", "created_at", "broker_status", "broker_reason", "fill_time"]
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS trades (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -43,7 +43,7 @@ def connect(directory):
     conn.row_factory = sqlite3.Row
     conn.execute(SCHEMA)
     have = {r["name"] for r in conn.execute("PRAGMA table_info(trades)")}
-    for name in ("broker_status", "broker_reason"):   # added later: older journal files get them here
+    for name in ("broker_status", "broker_reason", "fill_time"):   # added later: older journal files get them here
         if name not in have:
             conn.execute(f"ALTER TABLE trades ADD COLUMN {name} TEXT")
     return conn
@@ -331,6 +331,36 @@ def _order_time(order, now):
     return now
 
 
+def _times_from_book(conn, row_id, order, orders, now):
+    """Write when the BUY was executed (fill_time) and when the latest executed SELL on the same contract happened
+    (exit_time), both as 'YYYY-MM-DD HH:MM:SS' India time. A time typed by hand is kept."""
+    status = str(order.get("OrderStatus") or "").lower()
+    if "reject" in status or "cancel" in status or not ("execut" in status or "complete" in status):
+        return
+    row = conn.execute("SELECT fill_time, exit_time, scrip_code FROM trades WHERE id=?", (row_id,)).fetchone()
+    filled = _order_time(order, now)
+    if not row["fill_time"]:
+        conn.execute("UPDATE trades SET fill_time=? WHERE id=?", (f"{filled:%Y-%m-%d %H:%M:%S}", row_id))
+    code = str(order.get("ScripCode") or row["scrip_code"] or "")
+    latest = None
+    for other in orders:
+        if not isinstance(other, dict) or str(other.get("ScripCode") or "") != code or not code:
+            continue
+        if str(other.get("BuySell") or "").upper() not in ("S", "SELL"):
+            continue
+        text = str(other.get("OrderStatus") or "").lower()
+        if "reject" in text or "cancel" in text or not ("execut" in text or "complete" in text):
+            continue
+        moment = _order_time(other, now)
+        if moment.date() == filled.date() and moment >= filled and (latest is None or moment > latest):
+            latest = moment
+    if latest is not None:
+        old = row["exit_time"] or ""
+        new = f"{latest:%Y-%m-%d %H:%M:%S}"
+        if not old or (len(old) == 19 and old < new):
+            conn.execute("UPDATE trades SET exit_time=? WHERE id=?", (new, row_id))
+
+
 def apply_order_book(directory, orders, now=None):
     """Write 5paisa's answer (executed / rejected / pending, and the reason) on every journal order, and add the BUY
     F&O orders that 5paisa has but the journal does not (placed by hand, by a script or from another app).
@@ -360,6 +390,7 @@ def apply_order_book(directory, orders, now=None):
                               price if (price and "reject" not in status.lower()) else None, side or None, strike,
                               row["id"]))
                 updated += 1
+                _times_from_book(conn, row["id"], order, orders, now)
             known = {r[0] for r in conn.execute("SELECT broker_order_id FROM trades WHERE broker_order_id != ''")}
     finally:
         conn.close()
