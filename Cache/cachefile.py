@@ -15,11 +15,11 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 SCRIP_MASTER_CACHE = PROJECT_ROOT / "scrip_master.csv"
 
 target_strike = 25800
-target_expiry = pd.to_datetime("2026-12-21")
+target_expiry = pd.to_datetime("2026-12-22")
 underlying = "NIFTY"
 option_types = ("CE", "PE")
 itm_strike_step = 100
-itm_strikes_per_side = 10
+itm_strikes_per_side = 7
 
 REQUIRED_COLUMNS = {
     "Exch",
