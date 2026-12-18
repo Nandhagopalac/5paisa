@@ -45,8 +45,8 @@ class TableTests(unittest.TestCase):
             samples.append(sample)
             profile.update_highs(highs, "2026-12-18", sample)
         html = profile.table_html(samples, highs, seconds=30)
-        self.assertIn(">Intrinsic<", html)
-        self.assertIn(">Chg 1m<", html)
+        self.assertIn(">CE Intr<", html)
+        self.assertIn(">PE Chg 1m<", html)
         self.assertIn("#f0a868", html)                 # the ATM row
         self.assertIn("+22.00", html)                  # strike 25500: 88 -> 110 over the last 30 s
         self.assertGreater(highs["ce"][25500.0], 100)

@@ -121,7 +121,7 @@ def table_html(samples, highs, seconds=60):
     last, old = items[-1], _before(samples, seconds)
     strikes = sorted(last["values"], reverse=True)
     atm = min(strikes, key=lambda k: abs(k - (last.get("spot") or k)))
-    cell = "padding:1px 6px;text-align:right;color:#fff;font-size:12px;line-height:16px;white-space:nowrap;"
+    cell = "padding:0 5px;text-align:right;color:#fff;font-size:11px;line-height:14px;white-space:nowrap;"
     grey, green, red, dim = "#546e7a", "#2e7d32", "#c62828", "#78909c"
 
     def box(text, color):
@@ -137,13 +137,11 @@ def table_html(samples, highs, seconds=60):
         return box(f"{d:+,.2f}", green if d > 0.004 else red if d < -0.004 else dim)
 
     def head(text, color, span=1):
-        return (f'<td colspan="{span}" style="padding:2px 6px;color:#fff;font-size:11px;font-weight:700;text-align:center;'
+        return (f'<td colspan="{span}" style="padding:1px 4px;color:#fff;font-size:10px;font-weight:700;text-align:center;'
                 f'background:{color}">{text}</td>')
 
-    titles = (("High", "#4b5563"), ("Chg 1m", "#4b5563"), ("Intrinsic", "#4b5563"), ("Strike", "#546e7a"),
-              ("Intrinsic", "#4b5563"), ("Chg 1m", "#4b5563"), ("High", "#4b5563"))
-    rows = ["<tr>" + head("CE", "#2e7d32", 3) + head("", "#546e7a") + head("PE", "#c62828", 3) + "</tr>",
-            "<tr>" + "".join(head(t, c) for t, c in titles) + "</tr>"]
+    titles = (("CE Chg 1m", "#2e7d32"), ("CE Intr", "#2e7d32"), ("Strike", "#546e7a"), ("PE Intr", "#c62828"), ("PE Chg 1m", "#c62828"))
+    rows = ["<tr>" + "".join(head(t, c) for t, c in titles) + "</tr>"]
     for strike in strikes:
         net = last["values"][strike]
         ce_now, pe_now = max(net, 0.0), max(-net, 0.0)
@@ -152,20 +150,18 @@ def table_html(samples, highs, seconds=60):
         pe_before = max(-before, 0.0) if before is not None else None
         if strike == atm:
             mark = lambda text: f'<td style="{cell}background:#f0a868;color:#111">{text}</td>'
-            ce_cells = (mark(f'{highs["ce"].get(strike, 0):,.2f}'), mark(f"{ce_now - ce_before:+,.2f}" if ce_before is not None else ""), mark(f"{ce_now:,.2f}" if ce_now else "-"))
-            pe_cells = (mark(f"{pe_now:,.2f}" if pe_now else "-"), mark(f"{pe_now - pe_before:+,.2f}" if pe_before is not None else ""), mark(f'{highs["pe"].get(strike, 0):,.2f}'))
+            ce_cells = (mark(f"{ce_now - ce_before:+,.2f}" if ce_before is not None else ""), mark(f"{ce_now:,.2f}" if ce_now else "-"))
+            pe_cells = (mark(f"{pe_now:,.2f}" if pe_now else "-"), mark(f"{pe_now - pe_before:+,.2f}" if pe_before is not None else ""))
             mid = f'<td style="{cell}background:#f0a868;color:#111;font-weight:700;text-align:center">{strike:,.0f}</td>'
             rows.append("<tr>" + "".join(ce_cells) + mid + "".join(pe_cells) + "</tr>")
             continue
         ce_high = highs["ce"].get(strike, 0.0)
         pe_high = highs["pe"].get(strike, 0.0)
         rows.append("<tr>"
-                    + box(f"{ce_high:,.2f}" if ce_high else "-", grey)
                     + (change(ce_now, ce_before) if ce_now else box("", dim))
                     + intrinsic(ce_now, "ce")
                     + f'<td style="{cell}background:#78909c;font-weight:700;text-align:center">{strike:,.0f}</td>'
                     + intrinsic(pe_now, "pe")
                     + (change(pe_now, pe_before) if pe_now else box("", dim))
-                    + box(f"{pe_high:,.2f}" if pe_high else "-", grey)
                     + "</tr>")
-    return ('<table style="border-collapse:collapse;width:100%;max-width:520px;table-layout:fixed;border:1px solid #fff">' + "".join(rows) + "</table>")
+    return ('<table style="border-collapse:collapse;width:100%;max-width:330px;table-layout:fixed;border:1px solid #fff">' + "".join(rows) + "</table>")
