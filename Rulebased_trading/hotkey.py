@@ -54,7 +54,7 @@ def attempts_today(day, directory=None):
         return 0
     with open(path, newline="", encoding="utf-8") as handle:
         return sum(1 for r in csv.DictReader(handle)
-                   if r.get("date") == day and r.get("mode") == "LIVE" and r.get("result") in ("sent", "failed"))
+                   if r.get("date") == day and r.get("mode") == "LIVE" and str(r.get("result")).split(":")[0] in ("sent", "failed"))
 
 
 @dataclasses.dataclass
