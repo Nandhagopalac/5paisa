@@ -42,7 +42,7 @@ class LegacyTests(unittest.TestCase):
         html = engine.snapshot()["html"]
         self.assertEqual(set(html), {"nifty", "nse", "card", "strip", "glance", "cum", "panel", "ohlc", "panel_error"})
         self.assertIn("Synthetic future (ATM)", html["card"])
-        self.assertTrue("Intrinsic position" in html["card"])
+        self.assertTrue("Intrinsic position" in html["strip"])
         self.assertIn("Cumulative CALL intrinsic", html["cum"])
 
 
