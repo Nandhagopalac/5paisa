@@ -192,7 +192,9 @@ def describe_lines(cfg, expiry):
             f"Time limit: last entry {cfg.last_entry}" if cfg.market_hours_only else "Time limit: none (market_hours_only = no)"
             ] + ([f"Start: no order before {cfg.start_at}"] if cfg.start_at != "00:00" else []) \
             + ([f"OI rule ON: CE needs PE OI above CE OI, PE needs CE OI above PE OI"
-                + (f" by more than {cfg.oi_min_diff_lakh} L" if cfg.oi_min_diff_lakh else "")] if cfg.use_oi else [])
+                + (f" by more than {cfg.oi_min_diff_lakh} L" if cfg.oi_min_diff_lakh else "")] if cfg.use_oi else []) \
+            + (["Top-20 rule ON: CE needs more CE than PE volume, PE needs more PE than CE"] if cfg.use_top20 else []) \
+            + (["Synthetic-future rule ON: CE needs SF above the day's open, PE needs SF below it"] if cfg.use_sf_open else [])
 
 
 def run(args):

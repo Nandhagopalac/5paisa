@@ -103,6 +103,14 @@ core.HELP.setdefault("use_oi", "Option sellers' view of the cumulative OI of ATM
 core.HELP.setdefault("oi_min_diff_lakh", "OI rule only: the gap between PE OI and CE OI must be larger than this many lakh (0 = any gap).")
 core.SHORT_LABELS.setdefault("use_oi", "OI must agree (seller view)")
 core.SHORT_LABELS.setdefault("oi_min_diff_lakh", "Least OI gap (lakh)")
+core.LABELS.setdefault("use_top20", "Top-20 contracts must agree")
+core.LABELS.setdefault("use_sf_open", "Synthetic future vs day's open")
+core.SHORT_LABELS.setdefault("use_top20", "Top-20 CE/PE must agree")
+core.SHORT_LABELS.setdefault("use_sf_open", "SF vs day open")
+core.HELP.setdefault("use_top20", "NSE Top-20 contracts volume (the TOP 20 CONTRACTS bars on the Live tab): a CE entry needs more CALL volume than "
+                                  "PUT volume, a PE entry needs more PUT volume than CALL volume. Needs the NiceGUI app running.")
+core.HELP.setdefault("use_sf_open", "The NIFTY synthetic future (ATM strike + CE - PE) against NIFTY's open of the day: a CE entry needs it ABOVE the open, "
+                                    "a PE entry needs it BELOW the open. Needs the NiceGUI app running.")
 core.LABELS.setdefault("sl_enabled", "Place a stop-loss for every buy")
 core.LABELS.setdefault("sl_points", "Stop trigger: points below entry")
 core.LABELS.setdefault("sl_gap", "Limit price: points below trigger")
@@ -132,6 +140,8 @@ for _column in core.LAYOUT:
 _checks = list(CARDS["checks"][1])
 _checks.insert(_checks.index("breadth_up_min") + 1 if "breadth_up_min" in _checks else len(_checks), "use_oi")
 _checks.insert(_checks.index("use_oi") + 1, "oi_min_diff_lakh")
+_checks.insert(_checks.index("oi_min_diff_lakh") + 1, "use_top20")
+_checks.insert(_checks.index("use_top20") + 1, "use_sf_open")
 CARDS["checks"] = (CARDS["checks"][0], _checks, "Every enabled check must pass for an entry")
 CARDS["signal"] = (*CARDS["signal"][:2], "Drives the BUY / NO BUY badges on the Live tab only, not the orders")
 _safety = [row for item in CARDS["safety"][1] for row in (item if isinstance(item, tuple) else (item,))]

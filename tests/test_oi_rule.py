@@ -85,3 +85,30 @@ class EngineOiTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Top20AndSyntheticOpenTests(unittest.TestCase):
+    def test_top20(self):
+        self.assertTrue(rules.top20_check("CE", {"ce": 10, "pe": 5}).ok)
+        self.assertFalse(rules.top20_check("PE", {"ce": 10, "pe": 5}).ok)
+        self.assertTrue(rules.top20_check("PE", {"ce": 5, "pe": 10}).ok)
+        self.assertFalse(rules.top20_check("CE", {"ce": 5, "pe": 5}).ok)
+        self.assertFalse(rules.top20_check("CE", None).ok)
+
+    def test_synthetic_future_against_open(self):
+        self.assertTrue(rules.sf_open_check("CE", 25707, 25600).ok)
+        self.assertFalse(rules.sf_open_check("PE", 25707, 25600).ok)
+        self.assertTrue(rules.sf_open_check("PE", 25500, 25600).ok)
+        self.assertFalse(rules.sf_open_check("CE", 25600, 25600).ok)
+        self.assertFalse(rules.sf_open_check("CE", 25700, None).ok)
+
+    def test_off_by_default_and_on_in_evaluate(self):
+        snap = {"top5": [{"sym": "A", "pct": 1}] * 5, "net_impact": 1, "gainers": 30, "losers": 20,
+                "top20": {"ce": 1, "pe": 2}, "sf": 25700.0, "day_open": 25600.0}
+        names = lambda cfg: [c.name for c in rules.evaluate("CE", [], snap, 0, cfg)]
+        self.assertFalse(any("Top-20" in n or "Synthetic" in n for n in names(config.Settings())))
+        cfg = config.Settings(use_top20=True, use_sf_open=True)
+        got = {c.name: c.ok for c in rules.evaluate("CE", [], snap, 0, cfg)}
+        self.assertFalse(got["Top-20 contracts: CE volume above PE"])
+        self.assertTrue(got["Synthetic future above day's open"])
+        self.assertEqual(config.parse("use_top20,yes\nuse_sf_open,yes").use_sf_open, True)

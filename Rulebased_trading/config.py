@@ -20,6 +20,8 @@ class Settings:
     use_itm: bool = True
     use_oi: bool = False               # OI rule (seller view): CE entry needs PE OI above CE OI, PE entry needs CE OI above PE OI
     oi_min_diff_lakh: int = 0          # ... by more than this many lakh (cumulative OI of ATM +- 3 strikes)
+    use_top20: bool = False            # Top-20 contracts rule: CE entry needs more CE than PE volume, PE entry the opposite
+    use_sf_open: bool = False          # synthetic future rule: CE entry needs it above the day's open, PE entry below it
     use_median: bool = False           # BUY only while the leg's intrinsic is above today's median (MIN + MAX) / 2
     intraday: bool = False
     market_hours_only: bool = True
@@ -47,7 +49,7 @@ class Settings:
     near_max_pct: int = 80             # range table label only: "near maximum" from this % of MIN to MAX
 
 
-_BOOLS = {"allow_ce", "allow_pe", "use_top_stocks", "use_impact", "use_breadth", "use_itm", "use_median", "use_oi", "intraday", "market_hours_only", "confirm_order",
+_BOOLS = {"allow_ce", "allow_pe", "use_top_stocks", "use_impact", "use_breadth", "use_itm", "use_median", "use_oi", "use_top20", "use_sf_open", "intraday", "market_hours_only", "confirm_order",
           "signal_buy_only", "signal_show_no_buy", "auto_entry", "sl_enabled",
           "signal_strike_trend"}
 _INTS = {"top_stocks": 1, "breadth_up_min": 0, "itm_steps": 1, "itm_points": 0, "lots": 1, "lot_size": 1,

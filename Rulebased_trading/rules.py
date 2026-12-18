@@ -83,7 +83,8 @@ def evaluate(side, rows, snapshot, now_seconds, settings=None, ranges=None):
         # CE only: a PE entry is not judged by the median
         checks.append(median_check(side, rows, ranges) if side == "CE"
                       else Check("Median rule", True, "CE only (not used for PE)"))
-    needs_data = cfg.use_top_stocks or cfg.use_impact or cfg.use_breadth or cfg.use_oi
+    needs_data = (cfg.use_top_stocks or cfg.use_impact or cfg.use_breadth or cfg.use_oi or cfg.use_top20
+                  or cfg.use_sf_open)
     if snapshot is None and needs_data:
         checks.append(Check("Live dashboard data (< 5 s old)", False, "no fresh data - is the dashboard running?"))
         return checks
@@ -110,7 +111,35 @@ def evaluate(side, rows, snapshot, now_seconds, settings=None, ranges=None):
         checks.append(Check("Market breadth", True, "skipped (unticked)"))
     if cfg.use_oi:
         checks.append(oi_check(side, snapshot.get("oi"), cfg.oi_min_diff_lakh))
+    if cfg.use_top20:
+        checks.append(top20_check(side, snapshot.get("top20")))
+    if cfg.use_sf_open:
+        checks.append(sf_open_check(side, snapshot.get("sf"), snapshot.get("day_open")))
     return checks
+
+
+def top20_check(side, top20):
+    """NSE's Top-20 contracts volume (the TOP 20 CONTRACTS bars on the Live tab): a CE entry needs more CALL volume
+    than PUT volume, a PE entry needs more PUT volume than CALL volume."""
+    name = "Top-20 contracts: CE volume above PE" if side == "CE" else "Top-20 contracts: PE volume above CE"
+    try:
+        ce, pe = float(top20["ce"]), float(top20["pe"])
+    except (KeyError, TypeError, ValueError):
+        return Check(name, False, "no Top-20 data from the dashboard (is the NiceGUI app running?)")
+    lead = (ce - pe) if side == "CE" else (pe - ce)
+    return Check(name, lead > 0, f"CE {ce:,.0f} · PE {pe:,.0f} · {side} lead {lead:+,.0f}")
+
+
+def sf_open_check(side, sf, day_open):
+    """The NIFTY synthetic future (strike + CE - PE at the ATM strike) against NIFTY's open of the day:
+    CE entry needs it above the open, PE entry needs it below the open."""
+    name = "Synthetic future above day's open" if side == "CE" else "Synthetic future below day's open"
+    try:
+        future, opened = float(sf), float(day_open)
+    except (TypeError, ValueError):
+        return Check(name, False, "no synthetic future / day open from the dashboard (is the NiceGUI app running?)")
+    gap = future - opened
+    return Check(name, (gap > 0) if side == "CE" else (gap < 0), f"SF {future:,.2f} · open {opened:,.2f} · {gap:+,.2f}")
 
 
 def oi_check(side, oi, min_diff_lakh=0):

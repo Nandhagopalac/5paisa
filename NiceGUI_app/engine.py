@@ -458,9 +458,29 @@ class Engine:
                             "losers": sum(1 for r in weighted if r["pct"] < 0),
                             "unchanged": sum(1 for r in weighted if r["pct"] == 0),
                             "top5": [{"sym": r["sym"], "pct": r["pct"], "imp": r["imp"]} for r in weighted[:5]],
-                            "oi": self._oi_for_rules()})
+                            "oi": self._oi_for_rules(), **self._more_for_rules()})
         except Exception:   # the dashboard must go on if the file cannot be written
             pass
+
+    def _more_for_rules(self):
+        """The Top-20 contracts CE / PE volume (NSE, refreshed every ~15 s) and the synthetic future with NIFTY's open of the
+        day (strike table, about every second). A value is None when it is missing or too old, so its rule fails closed."""
+        out = {"top20": None, "sf": None, "day_open": None}
+        try:
+            with self._nse_lock:
+                data, failures, last = self._nse.get("data"), self._nse.get("failures", 0), self._nse.get("last", 0.0)
+            if data and failures == 0 and time.monotonic() - last <= 120:
+                out["top20"] = {"ce": float(data[0]["Call"]), "pe": float(data[0]["Put"])}
+        except (KeyError, TypeError, ValueError, IndexError):
+            pass
+        panel = self._panel
+        try:
+            if time.time() - panel.get("at", 0) <= 10:
+                out["sf"] = float(panel["data"]["synthetic"])
+                out["day_open"] = panel.get("open")
+        except (KeyError, TypeError, ValueError):
+            pass
+        return out
 
     def _oi_for_rules(self):
         """Cumulative OI of ATM +- 3 strikes (CE, PE) from the strike table, or None when it is missing or older than 10 s."""
@@ -582,7 +602,7 @@ class Engine:
                         "gainers": sum(1 for r in weighted if r["pct"] > 0),
                         "losers": sum(1 for r in weighted if r["pct"] < 0),
                         "top5": [{"sym": r["sym"], "pct": r["pct"], "imp": r["imp"]} for r in weighted[:5]],
-                        "oi": self._oi_for_rules()}
+                        "oi": self._oi_for_rules(), **self._more_for_rules()}
         side = rules.market_side(snapshot, cfg.breadth_up_min, cfg.top_stocks if cfg.use_top_stocks else 0)
         day = now.date().isoformat()
         last = signals.get("latest") or []
@@ -721,18 +741,19 @@ class Engine:
                     data["oi_update"] = oi_view.track_updates(oi_state, data["oi"])
                 except Exception:   # OI is extra; never break the table
                     data["oi_change"] = {}
-                ohlc_html = ""
+                ohlc_html, day_open = "", None
                 try:
                     values = ohlc_view.day_ohlc(self.client, data.get("spot_quote"), cache)
                     if values is None:
                         ohlc_html = f'<div class="card">Waiting for NIFTY open / high / low... {cache.get("reason", "")}</div>'
                     else:
                         *prices, source = values
+                        day_open = float(prices[0]) if prices[0] else None
                         ohlc_html = (ohlc_view.build_tables(*prices) +
                                      f'<div style="font-size:11px;color:#64748b">NIFTY spot. Open / High / Low from {source}.</div>')
                 except Exception as error:
                     ohlc_html = f'<div class="card">NIFTY OHLC table not available: {error}</div>'
-                self._panel = {"panel": panel_extra.add_high_columns(panel.panel_html(data), data["chain"], data["atm"]), "ohlc": ohlc_html, "error": None, "data": data,
+                self._panel = {"panel": panel_extra.add_high_columns(panel.panel_html(data), data["chain"], data["atm"]), "ohlc": ohlc_html, "open": day_open, "error": None, "data": data,
                                "at": time.time()}
             except Exception as error:   # network / API hiccups must not break the page
                 self._panel = {**self._panel, "error": str(error)}
