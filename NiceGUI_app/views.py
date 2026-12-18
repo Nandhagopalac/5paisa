@@ -459,13 +459,68 @@ def _leg_chart(leg, calc, entry, series):
             f'<div style="font-size:12px;margin:0 0 4px 8px">{"".join(moves) or "movement shows after 20 s of data"}</div></div>')
 
 
+TRAIL_MAX = 5      # bars shown at most (the newest strikes of the path)
+
+
+def update_trail(trail, strike):
+    """The strikes the ATM has walked through. Going UP adds the new strike; going back DOWN (or back to a strike already in the
+    path) removes everything after it, so the bars of a strike left behind disappear. Returns the new list."""
+    trail = list(trail)
+    if strike in trail:
+        return trail[:trail.index(strike) + 1]
+    trail.append(strike)
+    return trail
+
+
+def _trail_card(item, current):
+    """One small card for one strike of the path: its CE and PE bar (today's range at that strike) with the dot where it is now."""
+    cells = ""
+    for leg, name, color, x in (("ce", "CE", "#16a34a", 14), ("pe", "PE", "#dc2626", 62)):
+        now = item[leg]
+        point = (item.get("range") or {}).get(leg)
+        low = min(([point["min"][0]] if point else [now]) + [now])
+        high = max(([point["max"][0]] if point else [now]) + [now])
+        cells += f'<text x="{x + 10}" y="12" text-anchor="middle" font-size="10" font-weight="700" fill="{color}">{name}</text>'
+        if not now:
+            cells += f'<text x="{x + 10}" y="70" text-anchor="middle" font-size="10" fill="#94a3b8">-</text>'
+            continue
+        if high - low < MIN_RANGE_POINTS:
+            cells += f'<text x="{x + 10}" y="70" text-anchor="middle" font-size="10" fill="#b45309">{now:,.1f}</text>'
+            continue
+        top, height = 18, 100
+        score = (now - low) / (high - low) * 100
+        y = top + (100 - score) / 100 * height
+        mid = top + height / 2
+        _, tone = _verdict(score)
+        cells += (f'<rect x="{x}" y="{top}" width="20" height="{height / 2}" rx="4" fill="#bbf7d0"/>'
+                  f'<rect x="{x}" y="{mid}" width="20" height="{height / 2}" rx="4" fill="#fecaca"/>'
+                  f'<circle cx="{x + 10}" cy="{y:.1f}" r="8" fill="{tone}" stroke="#fff" stroke-width="1.5"/>'
+                  f'<text x="{x + 10}" y="{y + 3.5:.1f}" text-anchor="middle" font-size="9" font-weight="700" fill="#fff">{score:.0f}</text>'
+                  f'<text x="{x + 10}" y="{top + height + 12}" text-anchor="middle" font-size="10" fill="#0f172a">{now:,.1f}</text>')
+    border = "2px solid #0ea5e9" if current else "1px solid #e2e8f0"
+    return (f'<div style="border:{border};border-radius:8px;padding:2px 4px;background:#fff;text-align:center">'
+            f'<div style="font-size:11px;font-weight:700;color:#0f172a">{item["strike"]:,.0f}{" · now" if current else ""}</div>'
+            f'<svg viewBox="0 0 96 144" style="width:84px;height:126px;display:block">{cells}</svg></div>')
+
+
+def trail_panel(trail):
+    """The path of strikes as small bars, oldest left, newest (current) right; at most TRAIL_MAX."""
+    if not trail or len(trail) < 2:
+        return ""
+    shown = trail[-TRAIL_MAX:]
+    cards = "".join(_trail_card(item, i == len(shown) - 1) for i, item in enumerate(shown))
+    return ('<div style="font-size:11px;font-weight:700;color:#334155;margin:8px 0 2px">Strikes the price walked through '
+            '<span style="font-weight:400;color:#64748b">(a new strike up adds a bar, a step back down removes it)</span></div>'
+            f'<div style="display:flex;flex-wrap:wrap;gap:6px">{cards}</div>')
+
+
 def movement_panel(calc, entry, series):
     """CE on the left, PE on the right: each a vertical bar with its last-minutes movement beside it."""
     return ('<div style="display:flex;flex-wrap:wrap;gap:6px 36px;margin:6px 0 2px">'
             + _leg_chart("ce", calc, entry, series) + _leg_chart("pe", calc, entry, series) + '</div>')
 
 
-def range_strip(calc, entry, speeds, view, live=True, stale="", history=None, ranges=None, series=None):
+def range_strip(calc, entry, speeds, view, live=True, stale="", history=None, ranges=None, series=None, trail=None):
     """Where the CE / PE intrinsic value is inside today's range at the current strike, as a bar with a % bubble.
     Score 0 = today's low, 50 = the median (middle of low and high), 100 = today's high. The live value counts as part of the range.
     history = {"current": {...}, "stints": [...]}: under each leg, one frozen bar per strike the ATM has passed through, newest first,
@@ -476,7 +531,7 @@ def range_strip(calc, entry, speeds, view, live=True, stale="", history=None, ra
                 'is shown during market hours, 09:15 – 15:30.</div>')
     return (f'<div style="font-size:11px;font-weight:700;color:#14213d;margin:8px 0 2px">Intrinsic position today · strike '
             f'{calc["strike"]:,.0f}<span style="font-weight:400;color:#64748b">{basis_note}</span></div>'
-            + leaning_line(calc, entry) + movement_panel(calc, entry, series))
+            + leaning_line(calc, entry) + movement_panel(calc, entry, series) + trail_panel(trail))
 
 
 RANGE_START = '<div style="font-size:11px;font-weight:700;color:#14213d;margin:8px 0 3px">Intrinsic range today'

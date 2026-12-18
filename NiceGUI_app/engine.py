@@ -116,6 +116,8 @@ class Engine:
         self._profile_samples = profile.new_samples()   # intrinsic of every strike around the spot, once a second
         self._profile_highs = profile.new_highs()
         self.profile_view = None                       # the heat-map data built from them (read by the Live tab)
+        self._trail = []                    # the strikes the ATM has walked through (see views.update_trail)
+        self._trail_day = ""
         self._series = collections.deque()   # (seconds, strike, CE intrinsic, PE intrinsic) of the last 5 minutes at this strike
         self._stint = None            # the strike we are on: entry values and the last values seen
         self._stints = collections.deque(maxlen=30)   # finished strikes of the day, newest first
@@ -711,8 +713,21 @@ class Engine:
                                          "spot": rows[0]["spot"]}], expiry=rows[0]["expiry"])[0]
                 history = self._track_strike(calc, now, now.date().isoformat())
                 html["glance"] = views.glance(rows, ranges, view, speeds, stale=stale, history=history)
+                today = now.date().isoformat()
+                if self._trail_day != today:
+                    self._trail, self._trail_day = [], today
+                self._trail = views.update_trail(self._trail, float(calc["strike"]))
+                latest = (self._profile_samples[-1]["values"] if self._profile_samples else {})
+                trail_items = []
+                for strike in self._trail:
+                    if strike == float(calc["strike"]):
+                        ce_now, pe_now = calc["ce_intrinsic"], calc["pe_intrinsic"]
+                    else:
+                        net = latest.get(strike)
+                        ce_now, pe_now = (max(net, 0.0), max(-net, 0.0)) if net is not None else (0.0, 0.0)
+                    trail_items.append({"strike": strike, "ce": ce_now, "pe": pe_now, "range": ranges.get(strike)})
                 strip = views.range_strip(calc, ranges.get(float(rows[0]["strike"])), speeds, view, stale=stale, history=history, ranges=ranges,
-                                          series=list(self._series))
+                                          series=list(self._series), trail=trail_items)
                 html["card"] = views.with_strip(self._card_function(rows), "")   # the strip is shown beside the strike table
                 html["strip"] = strip
             except Exception as error:   # a missing field in one cycle must not blank the page

@@ -142,3 +142,18 @@ class StrikeHistoryTests(unittest.TestCase):
         self.assertIn("<polyline", html)
         self.assertIn("in 1 min", html)
         self.assertNotIn("earlier strikes", html)
+
+class TrailTests(unittest.TestCase):
+    def test_up_adds_and_back_down_removes(self):
+        trail = []
+        for strike, expected in ((25700.0, [25700.0]), (25750.0, [25700.0, 25750.0]), (25800.0, [25700.0, 25750.0, 25800.0]),
+                                 (25750.0, [25700.0, 25750.0]), (25700.0, [25700.0]), (25650.0, [25700.0, 25650.0])):
+            trail = views.update_trail(trail, strike)
+            self.assertEqual(trail, expected)
+
+    def test_panel_shows_one_card_per_strike_and_marks_now(self):
+        item = lambda k: {"strike": k, "ce": 30.0, "pe": 0.0, "range": {"ce": {"min": (10.0, "a"), "max": (50.0, "b")}}}
+        html = views.trail_panel([item(25700.0), item(25750.0), item(25800.0)])
+        self.assertEqual(html.count("<svg"), 3)
+        self.assertIn("25,800 · now", html)
+        self.assertEqual(views.trail_panel([item(25700.0)]), "")
