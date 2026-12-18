@@ -80,3 +80,92 @@ def chart_options(data):
              "lineStyle": {"color": "#0f172a", "width": 2}, "z": 5},
         ],
     }
+
+
+def new_highs():
+    return {"day": "", "ce": {}, "pe": {}}
+
+
+def update_highs(highs, day, sample):
+    """The highest CE / PE intrinsic value each strike has had today (reset when the date changes)."""
+    if highs["day"] != day:
+        highs.update(day=day, ce={}, pe={})
+    for strike, net in sample["values"].items():
+        for side, value in (("ce", max(net, 0.0)), ("pe", max(-net, 0.0))):
+            if value > highs[side].get(strike, 0.0):
+                highs[side][strike] = value
+
+
+def _before(samples, seconds):
+    """The newest sample at least `seconds` older than the last one (the oldest if the history is shorter than 20 s)."""
+    items = list(samples)
+    if len(items) < 2:
+        return None
+    last = items[-1]
+    def at(s):
+        h, m, sec = (int(x) for x in s["time"].split(":"))
+        return h * 3600 + m * 60 + sec
+    for sample in reversed(items[:-1]):
+        if at(last) - at(sample) >= seconds:
+            return sample
+    return items[0] if at(last) - at(items[0]) >= 20 else None
+
+
+def table_html(samples, highs, seconds=60):
+    """The strike table of the intrinsic value, like the option-chain table but for intrinsic: CE side on the left, PE side on the
+    right, the strike in the middle (highest strike on top, the ATM row orange). A strike below the future has CE intrinsic, a
+    strike above it has PE intrinsic. 'Chg' = change against `seconds` ago (green = grew, red = shrank)."""
+    items = list(samples)
+    if not items:
+        return ""
+    last, old = items[-1], _before(samples, seconds)
+    strikes = sorted(last["values"], reverse=True)
+    atm = min(strikes, key=lambda k: abs(k - (last.get("spot") or k)))
+    cell = "padding:3px 8px;text-align:right;color:#fff;font-size:13px;white-space:nowrap;"
+    grey, green, red, dim = "#546e7a", "#2e7d32", "#c62828", "#78909c"
+
+    def box(text, color):
+        return f'<td style="{cell}background:{color}">{text}</td>'
+
+    def intrinsic(value, side):
+        return box(f"{value:,.2f}", green if side == "ce" else red) if value > 0 else box("-", dim)
+
+    def change(now, before):
+        if before is None:
+            return box("", dim)
+        d = now - before
+        return box(f"{d:+,.2f}", green if d > 0.004 else red if d < -0.004 else dim)
+
+    def head(text, color, span=1):
+        return (f'<td colspan="{span}" style="padding:4px 8px;color:#fff;font-size:13px;font-weight:700;text-align:center;'
+                f'background:{color}">{text}</td>')
+
+    titles = (("CE High", "#4b5563"), ("CE Chg 1 min", "#4b5563"), ("CE Intrinsic", "#4b5563"), ("Strike", "#546e7a"),
+              ("PE Intrinsic", "#4b5563"), ("PE Chg 1 min", "#4b5563"), ("PE High", "#4b5563"))
+    rows = ["<tr>" + head("CALL (CE intrinsic)", "#1a1a99", 3) + head("", "#546e7a") + head("PUT (PE intrinsic)", "#1a1a99", 3) + "</tr>",
+            "<tr>" + "".join(head(t, c) for t, c in titles) + "</tr>"]
+    for strike in strikes:
+        net = last["values"][strike]
+        ce_now, pe_now = max(net, 0.0), max(-net, 0.0)
+        before = (old or {}).get("values", {}).get(strike)
+        ce_before = max(before, 0.0) if before is not None else None
+        pe_before = max(-before, 0.0) if before is not None else None
+        if strike == atm:
+            mark = lambda text: f'<td style="{cell}background:#f0a868;color:#111">{text}</td>'
+            ce_cells = (mark(f'{highs["ce"].get(strike, 0):,.2f}'), mark(f"{ce_now - ce_before:+,.2f}" if ce_before is not None else ""), mark(f"{ce_now:,.2f}" if ce_now else "-"))
+            pe_cells = (mark(f"{pe_now:,.2f}" if pe_now else "-"), mark(f"{pe_now - pe_before:+,.2f}" if pe_before is not None else ""), mark(f'{highs["pe"].get(strike, 0):,.2f}'))
+            mid = f'<td style="{cell}background:#f0a868;color:#111;font-weight:700;text-align:center">{strike:,.0f}</td>'
+            rows.append("<tr>" + "".join(ce_cells) + mid + "".join(pe_cells) + "</tr>")
+            continue
+        ce_high = highs["ce"].get(strike, 0.0)
+        pe_high = highs["pe"].get(strike, 0.0)
+        rows.append("<tr>"
+                    + box(f"{ce_high:,.2f}" if ce_high else "-", grey)
+                    + (change(ce_now, ce_before) if ce_now else box("", dim))
+                    + intrinsic(ce_now, "ce")
+                    + f'<td style="{cell}background:#78909c;font-weight:700;text-align:center">{strike:,.0f}</td>'
+                    + intrinsic(pe_now, "pe")
+                    + (change(pe_now, pe_before) if pe_now else box("", dim))
+                    + box(f"{pe_high:,.2f}" if pe_high else "-", grey)
+                    + "</tr>")
+    return ('<table style="border-collapse:collapse;width:100%;table-layout:fixed;border:1px solid #fff">' + "".join(rows) + "</table>")

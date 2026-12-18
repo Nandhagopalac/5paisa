@@ -37,5 +37,21 @@ class ProfileTests(unittest.TestCase):
         self.assertIsNone(profile.make_sample("x", 1, 1, [{"strike": 1, "ce": {"ltp": None}, "pe": {"ltp": 3}}]))
 
 
+class TableTests(unittest.TestCase):
+    def test_table_has_both_sides_atm_and_changes(self):
+        samples, highs = profile.new_samples(), profile.new_highs()
+        for i, f in enumerate((25588.0, 25588.0, 25610.0)):
+            sample = profile.make_sample(f"09:20:{i * 30:02d}", f - 14, f, chain(f))
+            samples.append(sample)
+            profile.update_highs(highs, "2026-12-18", sample)
+        html = profile.table_html(samples, highs, seconds=30)
+        self.assertIn("CE Intrinsic", html)
+        self.assertIn("PE Intrinsic", html)
+        self.assertIn("#f0a868", html)                 # the ATM row
+        self.assertIn("+22.00", html)                  # strike 25500: 88 -> 110 over the last 30 s
+        self.assertGreater(highs["ce"][25500.0], 100)
+        self.assertEqual(profile.table_html(profile.new_samples(), highs), "")
+
+
 if __name__ == "__main__":
     unittest.main()

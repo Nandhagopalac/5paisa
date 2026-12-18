@@ -45,10 +45,10 @@ def build_live(engine, active):
         card = ui.html("").classes("w-full b-card")
         glance = ui.html("").classes("w-full b-glance")
         with ui.element("div").classes("card w-full b-prof").style("padding:8px 12px"):
-            ui.label("Intrinsic across strikes (spot ± 500 points) · green = CE side, red = PE side, line = where it flips").style(
+            ui.label("Intrinsic across strikes (spot ± 500 points) · CE intrinsic on the left, PE on the right").style(
                 "font-size:12px;font-weight:700;color:#334155")
             prof_line = ui.html("").style("font-size:13px;margin:2px 0")
-            prof_chart = ui.echart(profile.chart_options({"x": [], "y": [], "cells": [], "path": [], "limit": 1})).style("height:340px;width:100%")
+            prof_table = ui.html("").classes("w-full")
         with ui.expansion("More: cumulative intrinsic and second by second (closed unless you open it)").props("dense").classes("w-full b-more") as more:
             cum = ui.html("").classes("w-full b-cum")
             with ui.element("div").classes("b-sig"):
@@ -76,12 +76,10 @@ def build_live(engine, active):
 
     def refresh_profile():
         view = engine.profile_view
-        key = (len(view["x"]), view["x"][-1], view["last"]["synthetic"]) if view else None
-        if view is None or key == state["prof"]:
+        if view is None or view["table"] == state["prof"]:
             return
-        state["prof"] = key
-        prof_chart.options.update(profile.chart_options(view))
-        prof_chart.update()
+        state["prof"] = view["table"]
+        prof_table.set_content(view["table"])
         prof_line.set_content(profile.side_line(view["last"]))
 
     def refresh():

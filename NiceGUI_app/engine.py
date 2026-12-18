@@ -114,6 +114,7 @@ class Engine:
         self._rest_stocks = {}
         self._intrinsic_history = collections.deque()
         self._profile_samples = profile.new_samples()   # intrinsic of every strike around the spot, once a second
+        self._profile_highs = profile.new_highs()
         self.profile_view = None                       # the heat-map data built from them (read by the Live tab)
         self._series = collections.deque()   # (seconds, strike, CE intrinsic, PE intrinsic) of the last 5 minutes at this strike
         self._stint = None            # the strike we are on: entry values and the last values seen
@@ -801,7 +802,9 @@ class Engine:
                     sample = profile.make_sample(datetime.now(sf.INDIA_TIME).strftime("%H:%M:%S"), data["spot"], data.get("synthetic"), data["chain"])
                     if sample and (not self._profile_samples or self._profile_samples[-1]["time"] != sample["time"]):
                         self._profile_samples.append(sample)
-                        self.profile_view = profile.build(self._profile_samples)
+                        profile.update_highs(self._profile_highs, datetime.now(sf.INDIA_TIME).date().isoformat(), sample)
+                        self.profile_view = {"table": profile.table_html(self._profile_samples, self._profile_highs), "last": sample,
+                                             "count": len(self._profile_samples)}
                 except Exception:
                     pass
                 self._panel = {"panel": panel_extra.add_high_columns(panel.panel_html(data), data["chain"], data["atm"]), "ohlc": ohlc_html, "error": None, "data": data,
