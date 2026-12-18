@@ -156,7 +156,10 @@ class RulesLogTests(unittest.TestCase):
 
 class RulesTableTests(unittest.TestCase):
     def test_only_enabled_rules_and_unsaved_star(self):
-        from NiceGUI_app import rules_tab
+        try:
+            from NiceGUI_app import rules_tab
+        except ImportError:
+            self.skipTest("nicegui is not installed")
         from Rulebased_trading import config
         saved = config.Settings().__dict__ | {}
         on = dict(saved, use_top20=True, use_oi=False)
