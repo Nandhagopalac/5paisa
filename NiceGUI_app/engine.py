@@ -462,10 +462,42 @@ class Engine:
         except Exception:   # the dashboard must go on if the file cannot be written
             pass
 
+    SF_OPEN_PATH = Path(__file__).resolve().parents[1] / "data" / "history" / "sf_day_open.json"
+
+    def _sf_open_today(self):
+        """{"value", "at"}: the first live synthetic-future value of today (saved, so a restart keeps it), or None."""
+        today = datetime.now(sf.INDIA_TIME).date().isoformat()
+        cached = getattr(self, "_sf_open", None)
+        if cached and cached.get("date") == today:
+            return cached
+        try:
+            saved = json.loads(self.SF_OPEN_PATH.read_text(encoding="utf-8"))
+            if saved.get("date") == today:
+                self._sf_open = saved
+                return saved
+        except (OSError, ValueError):
+            pass
+        return None
+
+    def _remember_sf_open(self, data):
+        """Save the first live synthetic-future value seen from 09:15 today. Never from demo prices; never outside market hours."""
+        if self.feed == "demo" or self._sf_open_today():
+            return
+        now = datetime.now(sf.INDIA_TIME)
+        if not self._market(now)[0] or not data.get("synthetic"):
+            return
+        record = {"date": now.date().isoformat(), "value": float(data["synthetic"]), "at": f"{now:%H:%M:%S}"}
+        self._sf_open = record
+        try:
+            self.SF_OPEN_PATH.parent.mkdir(parents=True, exist_ok=True)
+            self.SF_OPEN_PATH.write_text(json.dumps(record), encoding="utf-8")
+        except OSError:
+            pass
+
     def _more_for_rules(self):
         """The Top-20 contracts CE / PE volume (NSE, refreshed every ~15 s) and the synthetic future with NIFTY's open of the
         day (strike table, about every second). A value is None when it is missing or too old, so its rule fails closed."""
-        out = {"top20": None, "sf": None, "day_open": None}
+        out = {"top20": None, "sf": None, "day_open": None, "day_open_at": None}
         try:
             with self._nse_lock:
                 data, failures, last = self._nse.get("data"), self._nse.get("failures", 0), self._nse.get("last", 0.0)
@@ -477,7 +509,9 @@ class Engine:
         try:
             if time.time() - panel.get("at", 0) <= 10:
                 out["sf"] = float(panel["data"]["synthetic"])
-                out["day_open"] = panel.get("open")
+                saved = self._sf_open_today()
+                if saved:
+                    out["day_open"], out["day_open_at"] = saved["value"], saved["at"]
         except (KeyError, TypeError, ValueError):
             pass
         return out
@@ -741,19 +775,19 @@ class Engine:
                     data["oi_update"] = oi_view.track_updates(oi_state, data["oi"])
                 except Exception:   # OI is extra; never break the table
                     data["oi_change"] = {}
-                ohlc_html, day_open = "", None
+                ohlc_html = ""
                 try:
                     values = ohlc_view.day_ohlc(self.client, data.get("spot_quote"), cache)
                     if values is None:
                         ohlc_html = f'<div class="card">Waiting for NIFTY open / high / low... {cache.get("reason", "")}</div>'
                     else:
                         *prices, source = values
-                        day_open = float(prices[0]) if prices[0] else None
                         ohlc_html = (ohlc_view.build_tables(*prices) +
                                      f'<div style="font-size:11px;color:#64748b">NIFTY spot. Open / High / Low from {source}.</div>')
                 except Exception as error:
                     ohlc_html = f'<div class="card">NIFTY OHLC table not available: {error}</div>'
-                self._panel = {"panel": panel_extra.add_high_columns(panel.panel_html(data), data["chain"], data["atm"]), "ohlc": ohlc_html, "open": day_open, "error": None, "data": data,
+                self._remember_sf_open(data)
+                self._panel = {"panel": panel_extra.add_high_columns(panel.panel_html(data), data["chain"], data["atm"]), "ohlc": ohlc_html, "error": None, "data": data,
                                "at": time.time()}
             except Exception as error:   # network / API hiccups must not break the page
                 self._panel = {**self._panel, "error": str(error)}

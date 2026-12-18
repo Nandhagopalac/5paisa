@@ -104,13 +104,13 @@ core.HELP.setdefault("oi_min_diff_lakh", "OI rule only: the gap between PE OI an
 core.SHORT_LABELS.setdefault("use_oi", "OI must agree (seller view)")
 core.SHORT_LABELS.setdefault("oi_min_diff_lakh", "Least OI gap (lakh)")
 core.LABELS.setdefault("use_top20", "Top-20 contracts must agree")
-core.LABELS.setdefault("use_sf_open", "Synthetic future vs day's open")
+core.LABELS.setdefault("use_sf_open", "Synthetic future vs its day-open value")
 core.SHORT_LABELS.setdefault("use_top20", "Top-20 CE/PE must agree")
 core.SHORT_LABELS.setdefault("use_sf_open", "SF vs day open")
 core.HELP.setdefault("use_top20", "NSE Top-20 contracts volume (the TOP 20 CONTRACTS bars on the Live tab): a CE entry needs more CALL volume than "
                                   "PUT volume, a PE entry needs more PUT volume than CALL volume. Needs the NiceGUI app running.")
-core.HELP.setdefault("use_sf_open", "The NIFTY synthetic future (ATM strike + CE - PE) against NIFTY's open of the day: a CE entry needs it ABOVE the open, "
-                                    "a PE entry needs it BELOW the open. Needs the NiceGUI app running.")
+core.HELP.setdefault("use_sf_open", "The NIFTY synthetic future (ATM strike + CE - PE) against its own first value of the day (saved by the NiceGUI app from 09:15): a CE "
+                                    "entry needs it ABOVE that value, a PE entry needs it BELOW. If the app is started late, the first value it saw is used. Needs the NiceGUI app running.")
 core.LABELS.setdefault("sl_enabled", "Place a stop-loss for every buy")
 core.LABELS.setdefault("sl_points", "Stop trigger: points below entry")
 core.LABELS.setdefault("sl_gap", "Limit price: points below trigger")

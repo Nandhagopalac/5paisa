@@ -114,7 +114,7 @@ def evaluate(side, rows, snapshot, now_seconds, settings=None, ranges=None):
     if cfg.use_top20:
         checks.append(top20_check(side, snapshot.get("top20")))
     if cfg.use_sf_open:
-        checks.append(sf_open_check(side, snapshot.get("sf"), snapshot.get("day_open")))
+        checks.append(sf_open_check(side, snapshot.get("sf"), snapshot.get("day_open"), snapshot.get("day_open_at")))
     return checks
 
 
@@ -130,16 +130,18 @@ def top20_check(side, top20):
     return Check(name, lead > 0, f"CE {ce:,.0f} · PE {pe:,.0f} · {side} lead {lead:+,.0f}")
 
 
-def sf_open_check(side, sf, day_open):
-    """The NIFTY synthetic future (strike + CE - PE at the ATM strike) against NIFTY's open of the day:
-    CE entry needs it above the open, PE entry needs it below the open."""
-    name = "Synthetic future above day's open" if side == "CE" else "Synthetic future below day's open"
+def sf_open_check(side, sf, day_open, opened_at=None):
+    """The NIFTY synthetic future (strike + CE - PE at the ATM strike) against ITS OWN first value of the day (saved by the
+    NiceGUI app at 09:15): CE entry needs it above that value, PE entry needs it below. opened_at = the time of that
+    first value; after 09:20 it is only the first value the app saw (it was started late) and the detail says so."""
+    name = "Synthetic future above its day-open value" if side == "CE" else "Synthetic future below its day-open value"
     try:
         future, opened = float(sf), float(day_open)
     except (TypeError, ValueError):
-        return Check(name, False, "no synthetic future / day open from the dashboard (is the NiceGUI app running?)")
+        return Check(name, False, "no synthetic future / its day-open value from the dashboard (is the NiceGUI app running?)")
     gap = future - opened
-    return Check(name, (gap > 0) if side == "CE" else (gap < 0), f"SF {future:,.2f} · open {opened:,.2f} · {gap:+,.2f}")
+    late = f" (first seen {opened_at}: app started late)" if opened_at and str(opened_at) > "09:20:00" else ""
+    return Check(name, (gap > 0) if side == "CE" else (gap < 0), f"SF {future:,.2f} · open {opened:,.2f} · {gap:+,.2f}{late}")
 
 
 def oi_check(side, oi, min_diff_lakh=0):

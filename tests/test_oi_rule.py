@@ -110,5 +110,11 @@ class Top20AndSyntheticOpenTests(unittest.TestCase):
         cfg = config.Settings(use_top20=True, use_sf_open=True)
         got = {c.name: c.ok for c in rules.evaluate("CE", [], snap, 0, cfg)}
         self.assertFalse(got["Top-20 contracts: CE volume above PE"])
-        self.assertTrue(got["Synthetic future above day's open"])
+        self.assertTrue(got["Synthetic future above its day-open value"])
         self.assertEqual(config.parse("use_top20,yes\nuse_sf_open,yes").use_sf_open, True)
+
+    def test_late_start_is_said(self):
+        c = rules.sf_open_check("CE", 25700, 25600, "11:02:00")
+        self.assertTrue(c.ok)
+        self.assertIn("started late", c.detail)
+        self.assertNotIn("late", rules.sf_open_check("CE", 25700, 25600, "09:15:03").detail)
