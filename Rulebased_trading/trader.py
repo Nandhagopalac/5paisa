@@ -379,7 +379,10 @@ def handle_entry(args, cfg, contracts, expiry, side, signal_rows, moment, day, s
         returncode, broker_id = execute(order_command(code, cfg.intraday, args.live, qty), env, str(PROJECT_ROOT))
     if args.live and returncode == 0:
         tink()
-    outcome = "sent" if (args.live and returncode == 0) else ("failed" if args.live else "paper")
+    reason = ""
+    if args.live and returncode != 0:   # keep 5paisa's own words (for example "Access denied. Your IP ... is not authorized.")
+        reason = str(locals().get("message") or "").replace("\n", " ").strip()[:300]
+    outcome = "sent" if (args.live and returncode == 0) else ((f"failed: {reason}" if reason else "failed") if args.live else "paper")
     log_trade(dict(record, time=f"{now:%H:%M:%S}", broker_order_id=broker_id, result=outcome))
     print(f"   Saved to data/history/{TRADE_LOG}")
     return 1 if args.live and returncode == 0 else 0
