@@ -121,7 +121,7 @@ def table_html(samples, highs, seconds=60):
     last, old = items[-1], _before(samples, seconds)
     strikes = sorted(last["values"], reverse=True)
     atm = min(strikes, key=lambda k: abs(k - (last.get("spot") or k)))
-    cell = "padding:3px 8px;text-align:right;color:#fff;font-size:13px;white-space:nowrap;"
+    cell = "padding:1px 6px;text-align:right;color:#fff;font-size:12px;line-height:16px;white-space:nowrap;"
     grey, green, red, dim = "#546e7a", "#2e7d32", "#c62828", "#78909c"
 
     def box(text, color):
@@ -137,12 +137,12 @@ def table_html(samples, highs, seconds=60):
         return box(f"{d:+,.2f}", green if d > 0.004 else red if d < -0.004 else dim)
 
     def head(text, color, span=1):
-        return (f'<td colspan="{span}" style="padding:4px 8px;color:#fff;font-size:13px;font-weight:700;text-align:center;'
+        return (f'<td colspan="{span}" style="padding:2px 6px;color:#fff;font-size:11px;font-weight:700;text-align:center;'
                 f'background:{color}">{text}</td>')
 
-    titles = (("CE High", "#4b5563"), ("CE Chg 1 min", "#4b5563"), ("CE Intrinsic", "#4b5563"), ("Strike", "#546e7a"),
-              ("PE Intrinsic", "#4b5563"), ("PE Chg 1 min", "#4b5563"), ("PE High", "#4b5563"))
-    rows = ["<tr>" + head("CALL (CE intrinsic)", "#1a1a99", 3) + head("", "#546e7a") + head("PUT (PE intrinsic)", "#1a1a99", 3) + "</tr>",
+    titles = (("High", "#4b5563"), ("Chg 1m", "#4b5563"), ("Intrinsic", "#4b5563"), ("Strike", "#546e7a"),
+              ("Intrinsic", "#4b5563"), ("Chg 1m", "#4b5563"), ("High", "#4b5563"))
+    rows = ["<tr>" + head("CE", "#2e7d32", 3) + head("", "#546e7a") + head("PE", "#c62828", 3) + "</tr>",
             "<tr>" + "".join(head(t, c) for t, c in titles) + "</tr>"]
     for strike in strikes:
         net = last["values"][strike]
@@ -168,4 +168,4 @@ def table_html(samples, highs, seconds=60):
                     + (change(pe_now, pe_before) if pe_now else box("", dim))
                     + box(f"{pe_high:,.2f}" if pe_high else "-", grey)
                     + "</tr>")
-    return ('<table style="border-collapse:collapse;width:100%;table-layout:fixed;border:1px solid #fff">' + "".join(rows) + "</table>")
+    return ('<table style="border-collapse:collapse;width:100%;max-width:520px;table-layout:fixed;border:1px solid #fff">' + "".join(rows) + "</table>")

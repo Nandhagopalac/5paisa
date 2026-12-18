@@ -45,9 +45,9 @@ def build_live(engine, active):
         card = ui.html("").classes("w-full b-card")
         glance = ui.html("").classes("w-full b-glance")
         with ui.element("div").classes("card w-full b-prof").style("padding:8px 12px"):
-            ui.label("Intrinsic across strikes (spot ± 500 points) · CE intrinsic on the left, PE on the right").style(
+            ui.label("Intrinsic by strike (spot ± 500)").style(
                 "font-size:12px;font-weight:700;color:#334155")
-            prof_line = ui.html("").style("font-size:13px;margin:2px 0")
+            prof_line = ui.html("").style("font-size:12px;margin:1px 0 3px")
             prof_table = ui.html("").classes("w-full")
         with ui.expansion("More: cumulative intrinsic and second by second (closed unless you open it)").props("dense").classes("w-full b-more") as more:
             cum = ui.html("").classes("w-full b-cum")
