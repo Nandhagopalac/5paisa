@@ -377,10 +377,29 @@ def handle_entry(args, cfg, contracts, expiry, side, signal_rows, moment, day, s
         print(f"   {'ORDER ACCEPTED' if ok else 'NOT placed'}: {message} · BrokerOrderID={broker_id} · {ms:.0f} ms")
     else:
         returncode, broker_id = execute(order_command(code, cfg.intraday, args.live, qty), env, str(PROJECT_ROOT))
+    if args.live and returncode == 0:
+        tink()
     outcome = "sent" if (args.live and returncode == 0) else ("failed" if args.live else "paper")
     log_trade(dict(record, time=f"{now:%H:%M:%S}", broker_order_id=broker_id, result=outcome))
     print(f"   Saved to data/history/{TRADE_LOG}")
     return 1 if args.live and returncode == 0 else 0
+
+
+def tink():
+    """A short, light two-note 'tink' when a real order was accepted. Plays in the background (never delays the next
+    step) and never raises; on a computer without a Windows sound card it falls back to the terminal bell."""
+    def play():
+        try:
+            import winsound
+            winsound.Beep(1568, 70)
+            winsound.Beep(2349, 110)
+        except Exception:   # not Windows, or no sound device
+            try:
+                print("\a", end="", flush=True)
+            except Exception:
+                pass
+    import threading
+    threading.Thread(target=play, daemon=True).start()
 
 
 def main():

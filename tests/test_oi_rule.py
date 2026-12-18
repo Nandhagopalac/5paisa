@@ -118,3 +118,10 @@ class Top20AndSyntheticOpenTests(unittest.TestCase):
         self.assertTrue(c.ok)
         self.assertIn("started late", c.detail)
         self.assertNotIn("late", rules.sf_open_check("CE", 25700, 25600, "09:15:03").detail)
+
+
+class TinkTests(unittest.TestCase):
+    def test_tink_never_raises(self):
+        from Rulebased_trading import trader
+        trader.tink()
+        time.sleep(0.3)
