@@ -28,7 +28,7 @@ from Option_chain import quiet_py5paisa
 from Option_chain import synthetic_future as sf
 from Option_chain import synthetic_future_panel as sp
 from Option_chain import synthetic_future_cum_intrinsic as ci
-from NiceGUI_app import closes, legacy, panel_extra, views
+from NiceGUI_app import closes, legacy, panel_extra, profile, views
 from Rulebased_trading import config as rules_config
 from Rulebased_trading import rules
 
@@ -113,6 +113,8 @@ class Engine:
         self._seen = {}
         self._rest_stocks = {}
         self._intrinsic_history = collections.deque()
+        self._profile_samples = profile.new_samples()   # intrinsic of every strike around the spot, once a second
+        self.profile_view = None                       # the heat-map data built from them (read by the Live tab)
         self._series = collections.deque()   # (seconds, strike, CE intrinsic, PE intrinsic) of the last 5 minutes at this strike
         self._stint = None            # the strike we are on: entry values and the last values seen
         self._stints = collections.deque(maxlen=30)   # finished strikes of the day, newest first
@@ -795,6 +797,13 @@ class Engine:
                 except Exception as error:
                     ohlc_html = f'<div class="card">NIFTY OHLC table not available: {error}</div>'
                 self._remember_sf_open(data)
+                try:   # intrinsic across the strikes (+-500 points) for the heat map; extra, never breaks the table
+                    sample = profile.make_sample(datetime.now(sf.INDIA_TIME).strftime("%H:%M:%S"), data["spot"], data.get("synthetic"), data["chain"])
+                    if sample and (not self._profile_samples or self._profile_samples[-1]["time"] != sample["time"]):
+                        self._profile_samples.append(sample)
+                        self.profile_view = profile.build(self._profile_samples)
+                except Exception:
+                    pass
                 self._panel = {"panel": panel_extra.add_high_columns(panel.panel_html(data), data["chain"], data["atm"]), "ohlc": ohlc_html, "error": None, "data": data,
                                "at": time.time()}
             except Exception as error:   # network / API hiccups must not break the page

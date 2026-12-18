@@ -5,6 +5,7 @@ from datetime import datetime
 from nicegui import ui
 
 from NiceGUI_app import legacy  # noqa: F401  (page_css is added by the app)
+from NiceGUI_app import profile
 from Option_chain import signal_cache
 from Option_chain import synthetic_future_cum_intrinsic as ci
 from Option_chain import synthetic_future_signal_history as history
@@ -43,6 +44,11 @@ def build_live(engine, active):
         nse = ui.html("").classes("w-full b-nse")
         card = ui.html("").classes("w-full b-card")
         glance = ui.html("").classes("w-full b-glance")
+        with ui.element("div").classes("card w-full b-prof").style("padding:8px 12px"):
+            ui.label("Intrinsic across strikes (spot ± 500 points) · green = CE side, red = PE side, line = where it flips").style(
+                "font-size:12px;font-weight:700;color:#334155")
+            prof_line = ui.html("").style("font-size:13px;margin:2px 0")
+            prof_chart = ui.echart(profile.chart_options({"x": [], "y": [], "cells": [], "path": [], "limit": 1})).style("height:340px;width:100%")
         with ui.expansion("More: cumulative intrinsic and second by second (closed unless you open it)").props("dense").classes("w-full b-more") as more:
             cum = ui.html("").classes("w-full b-cum")
             with ui.element("div").classes("b-sig"):
@@ -61,16 +67,27 @@ def build_live(engine, active):
                 panel = ui.html("").classes("panel-left")
                 ohlc = ui.html("").classes("panel-right")
 
-    state = {"version": -1, "shown": {}, "sig": None, "info": ""}
+    state = {"prof": None, "version": -1, "shown": {}, "sig": None, "info": ""}
 
     def put(name, element, html):
         if state["shown"].get(name) != html:
             state["shown"][name] = html
             element.set_content(html)
 
+    def refresh_profile():
+        view = engine.profile_view
+        key = (len(view["x"]), view["x"][-1], view["last"]["synthetic"]) if view else None
+        if view is None or key == state["prof"]:
+            return
+        state["prof"] = key
+        prof_chart.options.update(profile.chart_options(view))
+        prof_chart.update()
+        prof_line.set_content(profile.side_line(view["last"]))
+
     def refresh():
         if not active():
             return
+        refresh_profile()
         snap = engine.snapshot()
         age = time.time() - snap["updated"] if snap["updated"] else None
         speed = (f"updated {time.strftime('%H:%M:%S', time.localtime(snap['updated']))} ({age:.1f} s ago)"
