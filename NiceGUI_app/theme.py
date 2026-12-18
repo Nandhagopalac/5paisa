@@ -1,7 +1,10 @@
 """Fonts and extra style rules of the NiceGUI page (on top of the Streamlit dashboard's own style sheet)."""
 
+# The font loads in the background (media="print" until it has arrived): a slow or blocked internet connection can no longer keep
+# the page blank. Until then the page shows in Segoe UI / Arial and switches to Source Sans by itself.
 FONT_LINK = ('<link rel="preconnect" href="https://fonts.googleapis.com">'
-             '<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700;800&display=swap" rel="stylesheet">')
+             '<link rel="stylesheet" media="print" onload="this.media=\'all\'" '
+             'href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700;800&display=swap">')
 EXTRA_CSS = """
 .m-scroll tr:first-child th{position:sticky;top:0;z-index:2}
 /* the font of the Streamlit dashboard (Source Sans), so letters look the same */
