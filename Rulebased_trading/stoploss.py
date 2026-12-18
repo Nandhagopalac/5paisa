@@ -4,7 +4,7 @@
     python -m Rulebased_trading.stoploss --practice   # prints what it would send; sends and cancels nothing
 
 For a BUY filled at 260 with sl_points 20 and sl_gap 2: trigger 240, limit price 238 (a SELL stop-loss limit order).
-Every cycle (about 0.4 s) it reads the order book and the positions and does three things:
+Every cycle (about 1 s) it reads the order book and the positions and does three things:
   1. FAST PATH  a BUY order that filled after this program started gets its stop at once, priced on that order's own fill
                 price (the entry value is kept per order id in data/history/stoploss_state.json)
   2. VERIFY     any open long position whose quantity is not covered by pending SELL orders gets a stop for the shortfall
@@ -26,7 +26,8 @@ from Rulebased_trading import config
 
 ROOT = Path(__file__).resolve().parents[1]
 STATE_PATH = ROOT / "data" / "history" / "stoploss_state.json"
-CYCLE_SECONDS = 0.4
+CYCLE_SECONDS = 1.0       # 5paisa answers slowly (timeouts) when asked several times a second
+FAIL_PAUSE_SECONDS = 3.0  # after a failed read, give the API a moment before asking again
 RETRY_SECONDS = 5.0
 MAX_TRIES = 3
 HEARTBEAT_SECONDS = 30.0
@@ -310,6 +311,7 @@ def watch(practice=False, say=print, heartbeat=True):
     """The watcher loop (runs until the program is stopped). say prints one line."""
     state, broker, shown, last_login_try = load_state(), None, "", 0.0
     last_status, last_beat = None, 0.0
+    shown_problem, last_problem_say = "", 0.0
     while True:
         moment = datetime.now()
         try:
@@ -360,12 +362,18 @@ def watch(practice=False, say=print, heartbeat=True):
                 say(f"{moment:%H:%M:%S} WATCHING - {text}{tag}")
                 last_status, last_beat = text, time.monotonic()
         except Exception as error:  # noqa: BLE001
-            text = f"{moment:%H:%M:%S} !! read failed: {error} (stops are NOT being checked right now)"
-            if text != shown:
-                say(text)
-                shown = text
+            slow = "timed out" in str(error) or "Timeout" in str(error)
+            problem = ("5paisa did not answer in time (slow connection or busy API) - will keep trying; "
+                       if slow else f"read failed: {error} - ") + "stops are NOT being checked right now"
+            # say it when it changes, then at most every 30 s (the time in the line must not make every line look "new")
+            if problem != shown_problem or time.monotonic() - last_problem_say > HEARTBEAT_SECONDS:
+                say(f"{moment:%H:%M:%S} !! {problem}")
+                shown_problem, last_problem_say = problem, time.monotonic()
+            shown = ""
             if "401" in str(error) or "nauthor" in str(error):
                 broker = None
+            time.sleep(FAIL_PAUSE_SECONDS)
+            continue
         time.sleep(CYCLE_SECONDS)
 
 
