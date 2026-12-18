@@ -152,3 +152,17 @@ class RulesLogTests(unittest.TestCase):
             self.assertEqual([r["rule"] for r in rows], ["max_orders", "start_at", "lots"])
             self.assertEqual((rows[0]["time"], rows[0]["old"], rows[0]["new"]), ("2026-12-12 22:00:00", "3", "5"))
             self.assertEqual(rules_log.log({"x": (1, 2)}, "/proc/nope/x"), 0)   # cannot write: no error, nothing blocked
+
+
+class RulesTableTests(unittest.TestCase):
+    def test_only_enabled_rules_and_unsaved_star(self):
+        from NiceGUI_app import rules_tab
+        from Rulebased_trading import config
+        saved = config.Settings().__dict__ | {}
+        on = dict(saved, use_top20=True, use_oi=False)
+        html = rules_tab.rules_table(on, saved)
+        self.assertIn("Top-20 contracts volume", html)
+        self.assertIn("not saved yet", html)
+        self.assertNotIn("OI (sellers)", html)
+        self.assertIn("Switched off", html)
+        self.assertNotIn("not saved yet", rules_tab.rules_table(saved, saved))

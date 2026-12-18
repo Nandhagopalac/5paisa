@@ -177,6 +177,55 @@ def summary_chips(values):
     return '<div class="rules-strip">' + "".join(
         f'<div class="rules-chip {kind}">{title}<b>{value}</b></div>' for title, value, kind in chips) + "</div>"
 
+def rules_table(values, saved=None):
+    """Quick summary of the rules in force, as a table: what each ENABLED entry rule needs for a CE and for a PE entry, then
+    the order and limit settings. Rules switched off are listed in one line. A row marked * differs from what is saved."""
+    saved = saved or values
+    star = lambda *keys: ' <b style="color:#b45309" title="not saved yet">*</b>' if any(values.get(k) != saved.get(k) for k in keys) else ""
+    v = values
+    rows = []
+    if v["use_top_stocks"]:
+        n = v["top_stocks"]
+        rows.append((f"Top {n} stocks agree" + star("use_top_stocks", "top_stocks"), f"all {n} up", f"all {n} down"))
+    if v["use_impact"]:
+        rows.append(("Top-5 impact" + star("use_impact"), "above 0", "below 0"))
+    if v["use_breadth"]:
+        m = v["breadth_up_min"]
+        rows.append(("Market breadth (stocks up)" + star("use_breadth", "breadth_up_min"), f"more than {m}", f"{m} or fewer"))
+    if v["use_oi"]:
+        gap = f" by {v['oi_min_diff_lakh']} L+" if v["oi_min_diff_lakh"] else ""
+        rows.append(("OI (sellers)" + star("use_oi", "oi_min_diff_lakh"), f"PE OI above CE OI{gap}", f"CE OI above PE OI{gap}"))
+    if v["use_top20"]:
+        rows.append(("Top-20 contracts volume" + star("use_top20"), "CE above PE", "PE above CE"))
+    if v["use_sf_open"]:
+        rows.append(("Synthetic future vs its day open" + star("use_sf_open"), "above", "below"))
+    if v["use_median"]:
+        rows.append(("Intrinsic vs median" + star("use_median"), "above median", "not used"))
+    on = lambda key: (' style="color:#16a34a;font-weight:700"' if v[key] else ' style="color:#94a3b8"')
+    rows.insert(0, ("Entries switched on" + star("allow_ce", "allow_pe"), f'<span{on("allow_ce")}>{"ON" if v["allow_ce"] else "OFF"}</span>',
+                    f'<span{on("allow_pe")}>{"ON" if v["allow_pe"] else "OFF"}</span>'))
+    cell = 'style="padding:3px 28px 3px 0;text-align:left;font-size:13px;white-space:nowrap"'
+    body = "".join(f"<tr><td {cell}>{a}</td><td {cell}>{b}</td><td {cell}>{c}</td></tr>" for a, b, c in rows)
+    off = [label for key, label in (("use_top_stocks", "Top stocks"), ("use_impact", "Impact"), ("use_breadth", "Breadth"),
+                                   ("use_oi", "OI"), ("use_top20", "Top-20"), ("use_sf_open", "Synthetic future"),
+                                   ("use_median", "Median")) if not v[key]]
+    strike = ("ATM" if not v["use_itm"] else f"{v['itm_points']} pts ITM" if v["itm_points"] else f"{v['itm_steps']} ITM")
+    facts = [("Automatic entry", "ON" if v["auto_entry"] else "OFF", "auto_entry"), ("Strike", strike, "use_itm itm_points itm_steps"),
+             ("Qty / order", f"{v['lots']} x {v['lot_size']} = {v['lots'] * v['lot_size']}", "lots lot_size"),
+             ("Max orders", v["max_orders"], "max_orders"), ("Window", f"{v['start_at']} - {v['last_entry']}" if v["market_hours_only"] else "no time limit",
+                                                            "start_at last_entry market_hours_only"),
+             ("Next entry needs", f"{v['add_step_points']}+ pts", "add_step_points"),
+             ("Stop-loss", f"{v['sl_points']} / {v['sl_gap']} pts" if v["sl_enabled"] else "OFF", "sl_enabled sl_points sl_gap")]
+    chips = "".join(f'<span style="display:inline-block;margin:2px 18px 2px 0;font-size:13px;color:#475569">{k} <b>{val}</b>{star(*keys.split())}</span>'
+                    for k, val, keys in facts)
+    head = 'style="padding:3px 28px 3px 0;text-align:left;font-size:12px;color:#64748b;font-weight:600"'
+    return (
+            f'<table style="border-collapse:collapse"><tr><th {head}>Entry rule (enabled)</th><th {head.replace("#64748b", "#16a34a")}>CE needs</th>'
+            f'<th {head.replace("#64748b", "#dc2626")}>PE needs</th></tr>{body}</table>'
+            f'<div style="margin-top:4px">{chips}</div>'
+            + (f'<div style="font-size:12px;color:#94a3b8;margin-top:2px">Switched off: {", ".join(off)}</div>' if off else ""))
+
+
 def master_html(on):
     """The big bar that says whether the whole system may place orders."""
     if on:
@@ -353,6 +402,8 @@ def build_rules(engine=None):
             for name, widget in widgets.items():
                 widget.set_enabled(allowed and not core.unused(name, new))
             changes = core.changed_values(current, new)
+            if "table" in refs:
+                refs["table"].set_content(rules_table(new, current))
             changed = "<br><small>This is what the values on screen would do once saved.</small>" if changes else ""
             sentence.set_content(plain_summary(new) + changed)
             found = warnings(new)
@@ -457,8 +508,9 @@ def build_rules(engine=None):
                             if name in widgets:
                                 widgets[name].set_value(value)
                     ui.button(label, on_click=apply).props("dense no-caps outline")
-        with ui.expansion("🕘 Recent rule changes saved from this page").props("dense").classes("w-full rules-box"):
-            ui.html(changes_html(rules_log.recent(30)))
+        with ui.column().classes("w-full rules-box gap-0").style("padding:8px 12px"):
+            ui.label("Rules in force right now").style("font-weight:700;color:#14213d")
+            refs["table"] = ui.html(rules_table(new, current))
         refs["review"] = ui.column().classes("w-full gap-1")
         ui.element("div").style("height:70px")   # room under the fixed save bar
         refresh_state()
