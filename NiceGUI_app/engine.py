@@ -713,9 +713,11 @@ class Engine:
                 html["glance"] = views.glance(rows, ranges, view, speeds, stale=stale, history=history)
                 strip = views.range_strip(calc, ranges.get(float(rows[0]["strike"])), speeds, view, stale=stale, history=history, ranges=ranges,
                                           series=list(self._series))
-                html["card"] = views.with_strip(self._card_function(rows), strip)
+                html["card"] = views.with_strip(self._card_function(rows), "")   # the strip is shown beside the strike table
+                html["strip"] = strip
             except Exception as error:   # a missing field in one cycle must not blank the page
                 html["card"] = html["glance"] = f'<div class="card">Live card: {error}</div>'
+                html["strip"] = ""
         if self._cum_state is None or self._cum_second != now.strftime("%H:%M:%S"):
             self._cum_second = now.strftime("%H:%M:%S")
             if not self.record or self._cum_state is None:

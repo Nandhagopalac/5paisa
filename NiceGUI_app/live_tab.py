@@ -44,11 +44,12 @@ def build_live(engine, active):
         nse = ui.html("").classes("w-full b-nse")
         card = ui.html("").classes("w-full b-card")
         glance = ui.html("").classes("w-full b-glance")
-        with ui.element("div").classes("card w-full b-prof").style("padding:8px 12px"):
-            ui.label("Intrinsic by strike (spot ± 500)").style(
-                "font-size:12px;font-weight:700;color:#334155")
-            prof_line = ui.html("").style("font-size:12px;margin:1px 0 3px")
-            prof_table = ui.html("").classes("w-full")
+        with ui.element("div").classes("w-full b-pair").style("display:flex;flex-wrap:wrap;gap:10px;align-items:flex-start"):
+            strip = ui.html("").classes("card").style("flex:1 1 420px;min-width:0")
+            with ui.element("div").classes("card b-prof").style("padding:8px 12px;flex:0 0 360px;max-width:100%"):
+                ui.label("Intrinsic by strike (spot ± 500)").style("font-size:12px;font-weight:700;color:#334155")
+                prof_line = ui.html("").style("font-size:12px;margin:1px 0 3px")
+                prof_table = ui.html("").classes("w-full")
         with ui.expansion("More: cumulative intrinsic and second by second (closed unless you open it)").props("dense").classes("w-full b-more") as more:
             cum = ui.html("").classes("w-full b-cum")
             with ui.element("div").classes("b-sig"):
@@ -111,6 +112,7 @@ def build_live(engine, active):
         put("nifty", nifty, blocks.get("nifty", '<div class="card">Waiting for stock prices...</div>'))
         put("nse", nse, blocks.get("nse", ""))
         put("glance", glance, blocks.get("glance", ""))
+        put("strip", strip, blocks.get("strip", ""))
         put("card", card, blocks.get("card", '<div class="card">Waiting for prices...</div>'))
         put("cum", cum, blocks.get("cum", ""))
         put("panel", panel, blocks.get("panel") or '<div class="card">Waiting for prices...</div>')
