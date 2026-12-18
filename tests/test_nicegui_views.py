@@ -64,11 +64,11 @@ class RangeStripTests(unittest.TestCase):
         self.assertIn(">14<", html)               # (26.65-15.95)/(94.40-15.95) = 13.6 % -> 14
         self.assertIn(">73%<", html)   # (55.18-26.65)/(55.18-15.95)
         self.assertNotIn("title=", html)
-        self.assertIn("no intrinsic now", html)   # PE leg has none
+        self.assertIn("out of the money", html)   # PE leg has none
 
     def test_small_range_and_above_median(self):
         small = views.range_strip(self.calc(10.0), {"ce": {"min": (9.0, "a"), "max": (11.0, "b")}}, {}, self.view)
-        self.assertIn("range too small", small)
+        self.assertIn("waiting: range so far", small)
         high = views.range_strip(self.calc(90.0), {"ce": {"min": (10.0, "a"), "max": (100.0, "b")}}, {"ce": -2.0}, self.view)
         self.assertIn(">22%<", high)        # (100-89)/(100-55)
 

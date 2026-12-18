@@ -315,8 +315,7 @@ def _legs_html(calc, entry, view, hist=None):
         row = f'<div style="display:grid;grid-template-columns:34px 1fr;gap:2px 10px;align-items:center;padding:5px 0;border-top:1px solid #eef2f7">' \
               f'<div style="font-weight:700;font-size:13px;color:{color}">{name}</div>'
         if not now:
-            out.append(row + '<div style="font-size:13px;color:#64748b">no intrinsic now (out of the money)</div></div>')
-            if hist:
+            if hist:   # the table above already says "out of the money": no second line for it
                 out.append(_history_box(leg, hist.get(leg, "")))
             continue
         low = min([point["min"][0]] if point else [now])
@@ -324,8 +323,7 @@ def _legs_html(calc, entry, view, hist=None):
         low, high = min(low, now), max(high, now)
         width = high - low
         if width < MIN_RANGE_POINTS:
-            out.append(row + f'<div style="font-size:13px;color:#64748b">range too small yet ({width:.1f} pts) · now {now:,.2f}</div></div>')
-            if hist:
+            if hist:   # the table above already says the range is still building
                 out.append(_history_box(leg, hist.get(leg, "")))
             continue
         score = (now - low) / width * 100
@@ -368,7 +366,7 @@ def leaning_line(calc, entry):
     point = (entry or {}).get(leg)
     low = min(([point["min"][0]] if point else [value]) + [value])
     high = max(([point["max"][0]] if point else [value]) + [value])
-    where = ""
+    where = ' · <span style="color:#b45309">no score yet (range still small)</span>'
     if high - low >= MIN_RANGE_POINTS:
         score = (value - low) / (high - low) * 100
         text, tone = _verdict(score)
@@ -384,12 +382,12 @@ def summary_table(calc, entry):
         now = calc[f"{leg}_intrinsic"]
         point = (entry or {}).get(leg)
         if not now:
-            rows.append(f'<tr><td style="color:{color};font-weight:700">{name}</td><td colspan="5" style="color:#64748b">no intrinsic now (out of the money)</td></tr>')
+            rows.append(f'<tr><td style="color:{color};font-weight:700">{name}</td><td colspan="5" style="color:#94a3b8">out of the money - no intrinsic</td></tr>')
             continue
         low = min(([point["min"][0]] if point else [now]) + [now])
         high = max(([point["max"][0]] if point else [now]) + [now])
         if high - low < MIN_RANGE_POINTS:
-            rows.append(f'<tr><td style="color:{color};font-weight:700">{name}</td><td>{now:,.2f}</td><td colspan="4" style="color:#64748b">range too small yet</td></tr>')
+            rows.append(f'<tr><td style="color:{color};font-weight:700">{name}</td><td>{now:,.2f}</td><td colspan="4" style="color:#b45309">waiting: range so far only {high - low:.1f} of {MIN_RANGE_POINTS:.0f} pts needed for a score</td></tr>')
             continue
         median, score = (low + high) / 2, (now - low) / (high - low) * 100
         text, tone = _verdict(score)
