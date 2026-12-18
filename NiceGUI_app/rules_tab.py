@@ -85,6 +85,11 @@ HIDDEN_ROWS = {"near_min_points", "near_max_pct"}
 
 # Automatic entry: settings that only the automatic trader (Rulebased_trading/auto.py) reads. Shown on this page only.
 core.LABELS.setdefault("auto_entry", "Send the order by itself")
+core.LABELS.setdefault("order_gap_on", "Wait between entries")
+core.LABELS.setdefault("order_gap_minutes", "Wait (minutes)")
+core.HELP.setdefault("order_gap_on", "Automatic trader only: after an entry, no new entry until the wait below has passed (both sides count; "
+                                     "a restart does not forget it).")
+core.HELP.setdefault("order_gap_minutes", "How many minutes to wait after an automatic entry before the next one (when the switch above is on).")
 core.LABELS.setdefault("auto_gap_seconds", "Least seconds between orders")
 core.LABELS.setdefault("add_step_points", "Next entry: synthetic future must move (pts)")
 core.HELP.setdefault("auto_entry", "Only for the automatic trader (start_live_auto.cmd). On: it sends the real BUY order the moment every "
@@ -93,6 +98,8 @@ core.HELP.setdefault("add_step_points", "Automatic trader, second and later entr
                                         "last CE entry's value by at least this many points; PE: below the last PE entry's. 0 = any move in your favour. "
                                         "Every other rule must pass again too.")
 core.HELP.setdefault("auto_gap_seconds", "Automatic trader only: the least wait between two orders (1 = as soon as the rules pass again; Max orders still caps the day).")
+core.SHORT_LABELS.setdefault("order_gap_on", "Wait between entries")
+core.SHORT_LABELS.setdefault("order_gap_minutes", "Wait (minutes)")
 core.SHORT_LABELS.setdefault("add_step_points", "Min move before next entry (pts)")
 core.LABELS.setdefault("use_oi", "OI must agree (seller view)")
 core.LABELS.setdefault("oi_min_diff_lakh", "Least OI gap (lakh)")
@@ -129,7 +136,7 @@ core.HELP.setdefault("start_at", "Safety: no real order starts before this time,
                                  "only is off). 00:00 = no start limit of its own. Stop at works the other way: no new orders from that time.")
 
 # One flat list of cards, in the order a trader needs them. The page flows them into as many columns as fit (no empty gaps).
-CARDS = {"auto": ("🤖 Automatic entry", ["auto_entry", "auto_gap_seconds", "add_step_points"],
+CARDS = {"auto": ("🤖 Automatic entry", ["auto_entry", "order_gap_on", "order_gap_minutes", "auto_gap_seconds", "add_step_points"],
                   "Sends real BUY orders by itself when every rule passes")}
 for _column in core.LAYOUT:
     for _title, _rows in _column:
@@ -215,6 +222,7 @@ def rules_table(values, saved=None):
              ("Max orders", v["max_orders"], "max_orders"), ("Window", f"{v['start_at']} - {v['last_entry']}" if v["market_hours_only"] else "no time limit",
                                                             "start_at last_entry market_hours_only"),
              ("Next entry needs", f"{v['add_step_points']}+ pts", "add_step_points"),
+             ("Wait between entries", f"{v['order_gap_minutes']} min" if v["order_gap_on"] else "OFF", "order_gap_on order_gap_minutes"),
              ("Stop-loss", f"{v['sl_points']} / {v['sl_gap']} pts" if v["sl_enabled"] else "OFF", "sl_enabled sl_points sl_gap")]
     chips = "".join(f'<span style="display:inline-block;margin:2px 18px 2px 0;font-size:13px;color:#475569">{k} <b>{val}</b>{star(*keys.split())}</span>'
                     for k, val, keys in facts)

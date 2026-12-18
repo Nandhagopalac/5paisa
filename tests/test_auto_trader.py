@@ -167,3 +167,37 @@ class ChecklistTests(unittest.TestCase):
                                {"top5": [{"pct": 1.0}, {"pct": -1.0}, {"pct": 0.5}]})
         self.assertFalse(dict((n, ok) for ok, n, _ in mixed[0])["Direction"])
         self.assertIn("+1.00%", auto.checklist_text(mixed))
+
+
+class OrderGapTests(unittest.TestCase):
+    ready = hotkey.State(side="CE")
+
+    def test_off_by_default_lets_the_next_entry_through(self):
+        cfg = settings(auto_entry=True, max_orders=5)
+        self.assertEqual(auto.decide(cfg, self.ready, 1, 999, 25949.6, None, 2.0), (True, ""))
+
+    def test_waits_until_the_minutes_have_passed(self):
+        cfg = settings(auto_entry=True, max_orders=5, order_gap_on=True, order_gap_minutes=15)
+        send, why = auto.decide(cfg, self.ready, 1, 999, 25949.6, None, 4.0)
+        self.assertFalse(send)
+        self.assertIn("order gap", why)
+        self.assertIn("11 min", why)
+        self.assertEqual(auto.decide(cfg, self.ready, 1, 999, 25949.6, None, 15.0), (True, ""))
+        self.assertEqual(auto.decide(cfg, self.ready, 0, 999, 25949.6, None, None), (True, ""))   # no entry yet today
+
+    def test_checklist_row_and_memory_minutes(self):
+        import tempfile
+        from datetime import datetime
+        from pathlib import Path
+        cfg = settings(auto_entry=True, order_gap_on=True, order_gap_minutes=15)
+        general, _ = auto.checklist(cfg, self.ready, datetime(2026, 12, 18, 10, 0), 1, 999, None, 5.0)
+        row = [r for r in general if r[1].startswith("Order gap")][0]
+        self.assertFalse(row[0])
+        self.assertIn("10 min to go", row[2])
+        with tempfile.TemporaryDirectory() as folder:
+            memory = auto.Memory("2026-12-18", Path(folder))
+            self.assertIsNone(memory.minutes_since_last(datetime(2026, 12, 18, 10, 0)))
+            memory.record("CE", 25900.0, "09:40:00")
+            memory.record("PE", 25800.0, "09:50:00")
+            again = auto.Memory("2026-12-18", Path(folder))             # a restart keeps the gap
+            self.assertEqual(round(again.minutes_since_last(datetime(2026, 12, 18, 10, 0))), 10)

@@ -67,6 +67,17 @@ class Memory:
         found = self.entries.get(side)
         return None if not found else float(found["synthetic"])
 
+    def minutes_since_last(self, moment):
+        """Minutes since the newest automatic entry of today (either side), or None when there was none."""
+        newest = None
+        for found in self.entries.values():
+            try:
+                seconds = rules.seconds_of_day(found["time"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            newest = seconds if newest is None else max(newest, seconds)
+        return None if newest is None else max(0.0, (rules.now_seconds(moment) - newest) / 60)
+
     def record(self, side, synthetic, clock):
         self.entries[side] = {"synthetic": synthetic, "time": clock}
         try:
@@ -76,7 +87,7 @@ class Memory:
             pass
 
 
-def decide(cfg, state, used, since_last, synthetic=None, last_entry=None):
+def decide(cfg, state, used, since_last, synthetic=None, last_entry=None, minutes_since=None):
     """(send, why not). An order goes only when auto_entry is on, every rule passes, orders are left, the gap has passed and,
     for a second or later entry on the same side, the synthetic future has moved on in the trade's favour:
     CE needs it ABOVE the last CE entry's value (+ add_step_points), PE needs it BELOW the last PE entry's (- add_step_points)."""
@@ -88,6 +99,9 @@ def decide(cfg, state, used, since_last, synthetic=None, last_entry=None):
         return False, f"max {cfg.max_orders} orders reached today"
     if since_last < cfg.auto_gap_seconds:
         return False, f"waiting {cfg.auto_gap_seconds - since_last:.0f} s since the last order"
+    if cfg.order_gap_on and minutes_since is not None and minutes_since < cfg.order_gap_minutes:
+        return False, (f"order gap: next entry in {cfg.order_gap_minutes - minutes_since:.0f} min "
+                       f"({minutes_since:.0f} of {cfg.order_gap_minutes} min since the last order)")
     if synthetic is None:
         return False, "no fresh synthetic future from the dashboard"
     if last_entry is not None:
@@ -130,7 +144,7 @@ def _short(detail, name=""):
     return text.replace("(not used for PE)", "").replace("CE only", "not used").strip()
 
 
-def checklist(cfg, state, moment, used, since_last, snapshot=None):
+def checklist(cfg, state, moment, used, since_last, snapshot=None, minutes_since=None):
     """Every condition: (general rows, {side: rows}); a row is (ok, name, detail). When the direction is unclear both
     sides are checked, so the list shows what is ready and what is not."""
     general = [(bool(cfg.auto_entry), "Automatic entry switched on", "yes" if cfg.auto_entry else "off in Trading Rules")]
@@ -140,6 +154,10 @@ def checklist(cfg, state, moment, used, since_last, snapshot=None):
                     f"{used} sent" + ("" if used < cfg.max_orders else " - limit reached")))
     general.append((since_last >= cfg.auto_gap_seconds, f"Gap since last order ({cfg.auto_gap_seconds} s)",
                     "passed" if since_last >= cfg.auto_gap_seconds else f"{cfg.auto_gap_seconds - since_last:.0f} s to go"))
+    if cfg.order_gap_on:
+        waited = minutes_since is None or minutes_since >= cfg.order_gap_minutes
+        general.append((waited, f"Order gap ({cfg.order_gap_minutes} min)",
+                        "passed" if waited else f"{cfg.order_gap_minutes - minutes_since:.0f} min to go"))
     sides = {}
     if state.side:
         general.append((True, "Direction", f"{state.side} (buy {state.side})"))
@@ -204,7 +222,8 @@ def show_settings(cfg, expiry, title="Settings"):
     for line in trader.describe_lines(cfg, expiry):
         if not line.startswith("Confirmation"):
             print(f"  • {line}")
-    print(f"  • Automatic entry: {'ON' if cfg.auto_entry else 'OFF'} · least {cfg.auto_gap_seconds} s between orders")
+    print(f"  • Automatic entry: {'ON' if cfg.auto_entry else 'OFF'} · least {cfg.auto_gap_seconds} s between orders"
+          + (f" · ORDER GAP {cfg.order_gap_minutes} min" if cfg.order_gap_on else ""))
 
 
 def _colors_ok():
@@ -264,7 +283,8 @@ def run(args):
                 if memory is None or memory.day != day:
                     memory = Memory(day)
                 synthetic = fresh_synthetic(state.rows, moment)
-                send, why = decide(cfg, state, used, time.monotonic() - last_order, synthetic, memory.last(state.side))
+                send, why = decide(cfg, state, used, time.monotonic() - last_order, synthetic, memory.last(state.side),
+                                    memory.minutes_since_last(moment))
             except Exception as problem:  # noqa: BLE001 - if anything is unclear, send nothing
                 send, why = False, f"could not read dashboard data ({problem})"
             if send:
@@ -282,7 +302,8 @@ def run(args):
                 last_order = time.monotonic() if sent else time.monotonic() - max(0, cfg.auto_gap_seconds - 5)
             else:
                 try:   # when the pass/fail picture changes, list every condition once (not every half second)
-                    rows = checklist(cfg, state, moment, used, time.monotonic() - last_order, trader.read_snapshot()[0])
+                    rows = checklist(cfg, state, moment, used, time.monotonic() - last_order, trader.read_snapshot()[0],
+                                     memory.minutes_since_last(moment) if memory else None)
                     picture = (tuple(ok for ok, _, _ in rows[0]), tuple((side, tuple(ok for ok, _, _ in part)) for side, part in rows[1].items()))
                     if picture != listed:
                         print(f"\n{moment:%H:%M:%S}  CONDITIONS CHANGED\n{checklist_text(rows, color=USE_COLOR)}")

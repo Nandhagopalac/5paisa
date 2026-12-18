@@ -40,6 +40,8 @@ class Settings:
     signal_show_no_buy: bool = False
     signal_strike_trend: bool = True
     auto_entry: bool = False           # only the automatic trader (auto.py) reads these two; off = it sends nothing
+    order_gap_on: bool = False          # automatic trader: wait order_gap_minutes after an entry before the next one
+    order_gap_minutes: int = 15
     auto_gap_seconds: int = 1          # automatic trader: least seconds between two orders
     add_step_points: int = 0           # automatic trader: the synthetic future must be this many points beyond the last entry's (same side)
     sl_enabled: bool = False           # stop-loss watcher (stoploss.py) places a stop for every long option position; off = it sends nothing
@@ -49,11 +51,11 @@ class Settings:
     near_max_pct: int = 80             # range table label only: "near maximum" from this % of MIN to MAX
 
 
-_BOOLS = {"allow_ce", "allow_pe", "use_top_stocks", "use_impact", "use_breadth", "use_itm", "use_median", "use_oi", "use_top20", "use_sf_open", "intraday", "market_hours_only", "confirm_order",
+_BOOLS = {"allow_ce", "allow_pe", "use_top_stocks", "use_impact", "use_breadth", "use_itm", "use_median", "use_oi", "use_top20", "use_sf_open", "order_gap_on", "intraday", "market_hours_only", "confirm_order",
           "signal_buy_only", "signal_show_no_buy", "auto_entry", "sl_enabled",
           "signal_strike_trend"}
 _INTS = {"top_stocks": 1, "breadth_up_min": 0, "itm_steps": 1, "itm_points": 0, "lots": 1, "lot_size": 1,
-         "max_orders": 1, "signal_lookback": 1, "near_max_pct": 1, "near_min_points": 0, "auto_gap_seconds": 1,
+         "max_orders": 1, "signal_lookback": 1, "near_max_pct": 1, "near_min_points": 0, "auto_gap_seconds": 1, "order_gap_minutes": 1,
          "add_step_points": 0, "oi_min_diff_lakh": 0, "sl_points": 1, "sl_gap": 0}
 _RETIRED = {"buy_streak"}   # BUY-in-a-row rule was removed; an old line in entry_rules.csv is ignored
 _YES = {"yes", "y", "true", "1", "on"}
