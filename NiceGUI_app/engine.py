@@ -113,6 +113,7 @@ class Engine:
         self._seen = {}
         self._rest_stocks = {}
         self._intrinsic_history = collections.deque()
+        self._series = collections.deque()   # (seconds, strike, CE intrinsic, PE intrinsic) of the last 5 minutes at this strike
         self._stint = None            # the strike we are on: entry values and the last values seen
         self._stints = collections.deque(maxlen=30)   # finished strikes of the day, newest first
         self._moves_day = None
@@ -619,6 +620,12 @@ class Engine:
         history.append((t, strike, calc["ce_intrinsic"], calc["pe_intrinsic"]))
         while history and t - history[0][0] > 75:
             history.popleft()
+        series = self._series
+        if series and series[-1][1] != strike:
+            series.clear()
+        series.append((t, strike, calc["ce_intrinsic"], calc["pe_intrinsic"]))
+        while series and t - series[0][0] > 300:
+            series.popleft()
         first = history[0]
         span = t - first[0]
         if span < views.SPEED_MIN_SECONDS:
@@ -701,7 +708,8 @@ class Engine:
                                          "spot": rows[0]["spot"]}], expiry=rows[0]["expiry"])[0]
                 history = self._track_strike(calc, now, now.date().isoformat())
                 html["glance"] = views.glance(rows, ranges, view, speeds, stale=stale, history=history)
-                strip = views.range_strip(calc, ranges.get(float(rows[0]["strike"])), speeds, view, stale=stale, history=history, ranges=ranges)
+                strip = views.range_strip(calc, ranges.get(float(rows[0]["strike"])), speeds, view, stale=stale, history=history, ranges=ranges,
+                                          series=list(self._series))
                 html["card"] = views.with_strip(self._card_function(rows), strip)
             except Exception as error:   # a missing field in one cycle must not blank the page
                 html["card"] = html["glance"] = f'<div class="card">Live card: {error}</div>'

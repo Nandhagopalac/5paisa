@@ -400,7 +400,72 @@ def summary_table(calc, entry):
             + "".join(rows) + '</table>')
 
 
-def range_strip(calc, entry, speeds, view, live=True, stale="", history=None, ranges=None):
+def _leg_chart(leg, calc, entry, series):
+    """One leg as a vertical bar (today's low at the bottom, high at the top, a line at the median, a dot where the intrinsic value
+    is now) with the last minutes drawn beside it on the SAME scale: the line ends at the dot, so you see where it came from."""
+    name, color = ("CE", "#16a34a") if leg == "ce" else ("PE", "#dc2626")
+    now = calc[f"{leg}_intrinsic"]
+    head = f'<div style="font-weight:800;font-size:15px;color:{color}">{name}'
+    if not now:
+        return (f'<div style="flex:1;min-width:300px">{head}</div><div style="height:44px;display:flex;align-items:center;color:#94a3b8;'
+                f'font-size:13px">out of the money - no intrinsic value</div></div>')
+    point = (entry or {}).get(leg)
+    low = min(([point["min"][0]] if point else [now]) + [now])
+    high = max(([point["max"][0]] if point else [now]) + [now])
+    if high - low < MIN_RANGE_POINTS:
+        return (f'<div style="flex:1;min-width:300px">{head} <span style="color:#0f172a">{now:,.2f}</span></div>'
+                f'<div style="height:44px;display:flex;align-items:center;color:#b45309;font-size:13px">waiting: range so far only '
+                f'{high - low:.1f} of {MIN_RANGE_POINTS:.0f} pts needed for a score</div></div>')
+    median, score = (low + high) / 2, (now - low) / (high - low) * 100
+    text, tone = _verdict(score)
+    index = 2 if leg == "ce" else 3
+    values = [row[index] for row in (series or [])]
+    top, height, bar_x, bar_w, line_x, width = 16, 150, 74, 22, 120, 400
+
+    def y(value):
+        return top + (high - min(max(value, low), high)) / (high - low) * height
+
+    line = ""
+    if len(values) >= 2:
+        step = (width - 20 - line_x) / (len(values) - 1)
+        points = " ".join(f"{line_x + i * step:.1f},{y(v):.1f}" for i, v in enumerate(values))
+        line = (f'<polyline points="{points}" fill="none" stroke="{color}" stroke-width="2" stroke-linejoin="round"/>'
+                f'<line x1="{bar_x + bar_w / 2 + 11}" y1="{y(now):.1f}" x2="{line_x + (len(values) - 1) * step:.1f}" y2="{y(now):.1f}" '
+                f'stroke="{color}" stroke-width="1" stroke-dasharray="2 3" opacity=".6"/>'
+                f'<circle cx="{line_x + (len(values) - 1) * step:.1f}" cy="{y(now):.1f}" r="3.5" fill="{color}"/>')
+    mid = y(median)
+    svg = (f'<svg viewBox="0 0 {width} {top * 2 + height}" style="width:100%;max-width:{width}px;display:block">'
+           f'<defs><clipPath id="c{leg}"><rect x="{bar_x}" y="{top}" width="{bar_w}" height="{height}" rx="11"/></clipPath></defs>'
+           f'<g clip-path="url(#c{leg})"><rect x="{bar_x}" y="{top}" width="{bar_w}" height="{mid - top:.1f}" fill="#bbf7d0"/>'
+           f'<rect x="{bar_x}" y="{mid:.1f}" width="{bar_w}" height="{top + height - mid:.1f}" fill="#fecaca"/></g>'
+           f'<line x1="{bar_x - 6}" y1="{mid:.1f}" x2="{width - 10}" y2="{mid:.1f}" stroke="#94a3b8" stroke-width="1" stroke-dasharray="4 4"/>'
+           f'<text x="{bar_x - 8}" y="{mid + 4:.1f}" text-anchor="end" font-size="11" fill="#64748b">median {median:,.2f}</text>'
+           f'<text x="{bar_x - 8}" y="{top + 8}" text-anchor="end" font-size="11" fill="#64748b">high {high:,.2f}</text>'
+           f'<text x="{bar_x - 8}" y="{top + height}" text-anchor="end" font-size="11" fill="#64748b">low {low:,.2f}</text>'
+           + line +
+           f'<circle cx="{bar_x + bar_w / 2}" cy="{y(now):.1f}" r="11" fill="{tone}" stroke="#fff" stroke-width="2"/>'
+           f'<text x="{bar_x + bar_w / 2}" y="{y(now) + 4:.1f}" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">{score:.0f}</text>'
+           '</svg>')
+    moves = []
+    for label, seconds in (("1 min", 60), ("5 min", 300)):
+        if series and len(series) > 1 and series[-1][0] - series[0][0] >= min(seconds, 20):
+            past = next((r for r in series if series[-1][0] - r[0] <= seconds), series[0])
+            change = now - past[index]
+            arrow, tint = ("▲", color) if change > 0.004 else ("▼", "#64748b") if change < -0.004 else ("■", "#94a3b8")
+            moves.append(f'<span style="margin-right:14px"><span style="color:{tint}">{arrow}</span> <b>{change:+,.2f}</b> '
+                         f'<span style="color:#64748b">in {label}</span></span>')
+    return (f'<div style="flex:1;min-width:300px">{head} <span style="color:#0f172a;font-size:20px">{now:,.2f}</span>'
+            f'</div>{svg}'
+            f'<div style="font-size:12px;margin:0 0 4px 8px">{"".join(moves) or "movement shows after 20 s of data"}</div></div>')
+
+
+def movement_panel(calc, entry, series):
+    """CE on the left, PE on the right: each a vertical bar with its last-minutes movement beside it."""
+    return ('<div style="display:flex;flex-wrap:wrap;gap:6px 36px;margin:6px 0 2px">'
+            + _leg_chart("ce", calc, entry, series) + _leg_chart("pe", calc, entry, series) + '</div>')
+
+
+def range_strip(calc, entry, speeds, view, live=True, stale="", history=None, ranges=None, series=None):
     """Where the CE / PE intrinsic value is inside today's range at the current strike, as a bar with a % bubble.
     Score 0 = today's low, 50 = the median (middle of low and high), 100 = today's high. The live value counts as part of the range.
     history = {"current": {...}, "stints": [...]}: under each leg, one frozen bar per strike the ATM has passed through, newest first,
@@ -409,16 +474,9 @@ def range_strip(calc, entry, speeds, view, live=True, stale="", history=None, ra
     if not live:
         return ('<div style="font-size:12px;color:#64748b;margin:8px 0">Intrinsic position (score, points to median, speed) '
                 'is shown during market hours, 09:15 – 15:30.</div>')
-    hist = None
-    if history and history.get("stints"):
-        current = dict(history["current"], ce_now=calc["ce_intrinsic"], pe_now=calc["pe_intrinsic"])
-        def used(leg):     # a leg that never had intrinsic value in these strikes has nothing to show
-            return any(x.get(f"{leg}_max") for x in history["stints"]) or current.get(f"{leg}_max") or current.get(f"{leg}_now")
-        hist = {leg: history_html(leg, current, history["stints"], ranges or {}) if used(leg) else "" for leg in ("ce", "pe")}
-    body = _legs_html(calc, entry, view, hist)
     return (f'<div style="font-size:11px;font-weight:700;color:#14213d;margin:8px 0 2px">Intrinsic position today · strike '
             f'{calc["strike"]:,.0f}<span style="font-weight:400;color:#64748b">{basis_note}</span></div>'
-            + leaning_line(calc, entry) + summary_table(calc, entry) + body)
+            + leaning_line(calc, entry) + movement_panel(calc, entry, series))
 
 
 RANGE_START = '<div style="font-size:11px;font-weight:700;color:#14213d;margin:8px 0 3px">Intrinsic range today'

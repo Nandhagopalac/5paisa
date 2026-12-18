@@ -26,12 +26,12 @@ body{background:#eef2f8;margin:0;font-size:14px}
 .stack{display:flex;flex-direction:column;gap:6px;width:100%}
 .b-panel{order:7}.panel-row{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-start}
 .panel-left{flex:1 1 480px;min-width:0}.panel-right{flex:1 1 320px;min-width:0}
-.b-status{order:0}.b-decide{order:1}.b-glance{display:none}.b-nifty{order:2}.b-nse{order:3}.b-card{order:4}.b-cum{order:5}.b-sig{order:6}
+.b-status{order:0}.b-decide{order:1}.b-glance{display:none}.b-nifty{order:2}.b-nse{order:3}.b-card{order:4}.b-more{order:5}.b-sig{order:6}
 .h-glance{display:none}
 /* half-width window (split screen): the trading numbers first, the 50 stocks last, bigger text */
 @media (max-width:1000px){
   .h-card{display:none}.h-glance{display:block}
-  .b-card{display:none}.b-glance{display:block;order:2}.b-cum{order:3}.b-sig{order:4}.b-nifty{order:5}.b-nse{order:6}
+  .b-card{display:none}.b-glance{display:block;order:2}.b-more{order:3}.b-sig{order:4}.b-nifty{order:5}.b-nse{order:6}
   .wrap{grid-template-columns:1fr !important}.side{order:-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
   .tables{grid-template-columns:repeat(2,1fr) !important}
   .topbar .chip{font-size:.8rem}

@@ -43,11 +43,12 @@ def build_live(engine, active):
         nse = ui.html("").classes("w-full b-nse")
         card = ui.html("").classes("w-full b-card")
         glance = ui.html("").classes("w-full b-glance")
-        cum = ui.html("").classes("w-full b-cum")
-        with ui.element("div").classes("b-sig"):
-            ui.label("Second by second (newest first)").style("font-size:12px;font-weight:700;color:#334155")
-            rows_choice = ui.select([300, 1000, 5000, "All"], value=300).props("dense outlined").style("width:110px")
-            signals = ui.html("").classes("w-full")
+        with ui.expansion("More: cumulative intrinsic and second by second (closed unless you open it)").props("dense").classes("w-full b-more") as more:
+            cum = ui.html("").classes("w-full b-cum")
+            with ui.element("div").classes("b-sig"):
+                ui.label("Second by second (newest first)").style("font-size:12px;font-weight:700;color:#334155")
+                rows_choice = ui.select([300, 1000, 5000, "All"], value=300).props("dense outlined").style("width:110px")
+                signals = ui.html("").classes("w-full")
         with ui.element("div").classes("b-panel"):
             with ui.row().classes("items-center gap-2"):
                 ui.label("Synthetic future · expiry").style("font-size:12px;font-weight:700;color:#334155")
@@ -102,8 +103,8 @@ def build_live(engine, active):
         panel_error.set_text(blocks.get("panel_error", ""))
         day = datetime.now(INDIA_TIME).date().isoformat()
         cache = signal_cache.get(day)
-        key = (cache.count, rows_choice.value, ci.SHOW_NO_BUY)
-        if key != state["sig"]:
+        key = (cache.count, rows_choice.value, ci.SHOW_NO_BUY, bool(more.value))
+        if more.value and key != state["sig"]:   # the big table is only built while it is open
             state["sig"] = key
             if not cache.count:
                 put("signals", signals, '<div class="card">No signals recorded today yet. Seconds are recorded '

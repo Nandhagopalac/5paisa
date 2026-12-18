@@ -61,8 +61,10 @@ class RangeStripTests(unittest.TestCase):
     def test_score_median_and_speed(self):
         entry = {"ce": {"min": (15.95, "09:15"), "max": (94.40, "11:00")}}
         html = views.range_strip(self.calc(26.65), entry, {"ce": 3.0}, self.view)
-        self.assertIn(">14<", html)               # (26.65-15.95)/(94.40-15.95) = 13.6 % -> 14
-        self.assertIn(">73%<", html)   # (55.18-26.65)/(55.18-15.95)
+        self.assertIn(">14</text>", html)         # (26.65-15.95)/(94.40-15.95) = 13.6 % -> 14, in the dot of the vertical bar
+        self.assertIn("median 55.18", html)
+        self.assertIn("high 94.40", html)
+        self.assertIn("low 15.95", html)
         self.assertNotIn("title=", html)
         self.assertIn("out of the money", html)   # PE leg has none
 
@@ -70,7 +72,7 @@ class RangeStripTests(unittest.TestCase):
         small = views.range_strip(self.calc(10.0), {"ce": {"min": (9.0, "a"), "max": (11.0, "b")}}, {}, self.view)
         self.assertIn("waiting: range so far", small)
         high = views.range_strip(self.calc(90.0), {"ce": {"min": (10.0, "a"), "max": (100.0, "b")}}, {"ce": -2.0}, self.view)
-        self.assertIn(">22%<", high)        # (100-89)/(100-55)
+        self.assertIn(">89</text>", high)   # (90-10)/(100-10) = 88.9 -> 89
 
     def test_strip_replaces_the_range_table(self):
         card = f"<p>x</p>{views.RANGE_START}...table...{views.RANGE_END} note"
@@ -93,7 +95,7 @@ class RangeStripStaleTests(unittest.TestCase):
         entry = {"ce": {"min": (10.0, "a"), "max": (90.0, "b")}}
         out = views.range_strip({"strike": 25950.0, "ce_intrinsic": 30.0, "pe_intrinsic": 0.0}, entry, {}, view, stale="2026-12-09")
         self.assertIn("2026-12-09", out)
-        self.assertIn("%<", out)
+        self.assertIn("/100", out)
 
 
 class StrikeHistoryTests(unittest.TestCase):
@@ -111,7 +113,8 @@ class StrikeHistoryTests(unittest.TestCase):
 
     def test_each_finished_strike_is_a_linked_bar(self):
         calc = {"strike": 25850.0, "ce_intrinsic": 35.0, "pe_intrinsic": 0.0}
-        html = views.range_strip(calc, self.ranges[25850.0], {}, self.view, history=self.history, ranges=self.ranges)
+        current = dict(self.history["current"], ce_now=35.0, pe_now=0.0)
+        html = views.history_html("ce", current, self.history["stints"], self.ranges)
         self.assertIn("25,850 · now", html)
         self.assertIn("25,900 ▼ left", html)
         self.assertIn("25,950 ▼ left", html)
@@ -122,7 +125,8 @@ class StrikeHistoryTests(unittest.TestCase):
 
     def test_every_bar_shows_its_own_low_median_high_and_no_empty_pe_rows(self):
         calc = {"strike": 25850.0, "ce_intrinsic": 35.0, "pe_intrinsic": 0.0}
-        html = views.range_strip(calc, self.ranges[25850.0], {}, self.view, history=self.history, ranges=self.ranges)
+        current = dict(self.history["current"], ce_now=35.0, pe_now=0.0)
+        html = views.history_html("ce", current, self.history["stints"], self.ranges)
         self.assertIn("low 48.00", html)
         self.assertIn("median 61.00", html)      # (48 + 74) / 2 for the 25,900 stay
         self.assertIn("high 74.00", html)
@@ -131,7 +135,10 @@ class StrikeHistoryTests(unittest.TestCase):
         self.assertEqual(html.count("> – <"), 0)
         self.assertNotIn("median 0.00", html)
 
-    def test_no_history_means_no_extra_bars(self):
+    def test_vertical_bars_show_movement_of_the_last_minutes(self):
         calc = {"strike": 25850.0, "ce_intrinsic": 35.0, "pe_intrinsic": 0.0}
-        html = views.range_strip(calc, self.ranges[25850.0], {}, self.view)
-        self.assertNotIn("▲</div>", html)
+        series = [(i, 25850.0, 30.0 + i * 0.05, 0.0) for i in range(120)]
+        html = views.range_strip(calc, self.ranges[25850.0], {}, self.view, series=series)
+        self.assertIn("<polyline", html)
+        self.assertIn("in 1 min", html)
+        self.assertNotIn("earlier strikes", html)
