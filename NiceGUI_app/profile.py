@@ -168,7 +168,7 @@ def table_html(samples, highs, seconds=60):
 
 
 # ---------------- the race: deep in-the-money CE intrinsic against deep in-the-money PE intrinsic ----------------
-RACE_OFFSET = 400        # "deep": the CE strike is this many points below ATM, the PE strike this many above
+RACE_OFFSET = 500        # "deep": the CE strike is this many points below ATM, the PE strike this many above
 RACE_LOOKBACK = 300      # seconds: how far back the race is measured
 RACE_MIN_LEAD = 4.0      # points: below this lead nobody is winning, no signal
 

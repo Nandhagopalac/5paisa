@@ -5,7 +5,7 @@ from NiceGUI_app import profile
 
 def chain(spot_f):
     rows = []
-    for k in range(25100, 26101, 50):
+    for k in range(25000, 26401, 50):
         diff = spot_f - k               # CE - PE of a consistent chain
         rows.append({"strike": k, "ce": {"ltp": 200 + max(diff, 0)}, "pe": {"ltp": 200 + max(-diff, 0)}})
     return rows
