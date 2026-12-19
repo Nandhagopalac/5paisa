@@ -33,3 +33,4 @@ use_top20,yes,"NSE Top-20 contracts volume (the TOP 20 CONTRACTS bars on the Liv
 use_sf_open,yes,"The NIFTY synthetic future (ATM strike + CE - PE) against its own first value of the day (saved by the NiceGUI app from 09:15): a CE entry needs it ABOVE that value, a PE entry needs it BELOW. If the app is started late, the first value it saw is used. Needs the NiceGUI app running."
 order_gap_on,yes,"Automatic trader only: after an entry, no new entry until the wait below has passed (both sides count; a restart does not forget it)."
 sl_points,50,"Trigger = the entry (fill) price minus this many points. Example: bought at 260, 20 points: the stop triggers at 240."
+order_gap_minutes,1,How many minutes to wait after an automatic entry before the next one (when the switch above is on).
