@@ -165,3 +165,96 @@ def table_html(samples, highs, seconds=60):
                     + (change(pe_now, pe_before) if pe_now else box("", dim))
                     + "</tr>")
     return ('<table style="border-collapse:collapse;width:100%;max-width:330px;table-layout:fixed;border:1px solid #fff">' + "".join(rows) + "</table>")
+
+
+# ---------------- the race: deep in-the-money CE intrinsic against deep in-the-money PE intrinsic ----------------
+RACE_OFFSET = 400        # "deep": the CE strike is this many points below ATM, the PE strike this many above
+RACE_LOOKBACK = 300      # seconds: how far back the race is measured
+RACE_MIN_LEAD = 4.0      # points: below this lead nobody is winning, no signal
+
+
+def _seconds(sample):
+    h, m, s = (int(x) for x in sample["time"].split(":"))
+    return h * 3600 + m * 60 + s
+
+
+def race(samples, offset=RACE_OFFSET, lookback=RACE_LOOKBACK, min_lead=RACE_MIN_LEAD):
+    """Who is winning, CE or PE? The deep in-the-money CE (strike ATM - offset) and PE (strike ATM + offset) intrinsic value now,
+    against `lookback` seconds ago on the same two strikes. gain = now - then; lead = CE gain - PE gain.
+    Returns None without data; 'verdict' is 'CE', 'PE' or '' (level: no signal)."""
+    items = list(samples)
+    if not items:
+        return None
+    last = items[-1]
+    atm = min(last["values"], key=lambda k: abs(k - (last.get("spot") or k)))
+    k_ce, k_pe = atm - offset, atm + offset
+    if k_ce not in last["values"] or k_pe not in last["values"]:
+        return None
+    now_ce, now_pe = max(last["values"][k_ce], 0.0), max(-last["values"][k_pe], 0.0)
+    target = _seconds(last) - lookback
+    ref = None
+    for sample in items[:-1]:
+        if _seconds(sample) >= target and k_ce in sample["values"] and k_pe in sample["values"]:
+            ref = sample
+            break
+    covered = (_seconds(last) - _seconds(ref)) if ref else 0
+    out = {"k_ce": k_ce, "k_pe": k_pe, "now_ce": now_ce, "now_pe": now_pe, "seconds": covered, "lookback": lookback,
+           "min_lead": min_lead, "ref_ce": None, "ref_pe": None, "gain_ce": 0.0, "gain_pe": 0.0, "lead": 0.0, "verdict": "",
+           "ready": covered >= 20}
+    if ref:
+        out["ref_ce"], out["ref_pe"] = max(ref["values"][k_ce], 0.0), max(-ref["values"][k_pe], 0.0)
+        out["gain_ce"], out["gain_pe"] = now_ce - out["ref_ce"], now_pe - out["ref_pe"]
+        out["lead"] = out["gain_ce"] - out["gain_pe"]
+        if out["ready"] and abs(out["lead"]) >= min_lead:
+            out["verdict"] = "CE" if out["lead"] > 0 else "PE"
+    return out
+
+
+def race_html(r):
+    """Two bars (deep CE, deep PE) with a tick where each stood `lookback` s ago, a tug-of-war gauge and the verdict."""
+    if not r:
+        return ""
+    minutes = r["lookback"] / 60
+    head = (f'<div style="font-size:12px;font-weight:700;color:#334155">Race · deep in-the-money intrinsic: CE {r["k_ce"]:,.0f} vs PE '
+            f'{r["k_pe"]:,.0f} · against {minutes:g} min ago</div>')
+    if not r["ready"]:
+        return (f'<div class="card" style="padding:8px 12px">{head}<div style="font-size:13px;color:#b45309;margin-top:4px">'
+                f'collecting data: {r["seconds"]} of {r["lookback"]} s (a signal needs at least 20 s)</div></div>')
+    values = [r["now_ce"], r["now_pe"], r["ref_ce"], r["ref_pe"]]
+    low, high = min(values) - 8, max(values) + 8
+    top, height = 16, 120
+
+    def y(v):
+        return top + (high - v) / (high - low) * height
+
+    bars = ""
+    for x, now, ref, color, name, gain in ((50, r["now_ce"], r["ref_ce"], "#16a34a", "CE", r["gain_ce"]),
+                                           (190, r["now_pe"], r["ref_pe"], "#dc2626", "PE", r["gain_pe"])):
+        arrow = "▲" if gain > 0.004 else "▼" if gain < -0.004 else "■"
+        bars += (f'<rect x="{x}" y="{y(now):.1f}" width="46" height="{top + height - y(now):.1f}" rx="4" fill="{color}" opacity=".85"/>'
+                 f'<line x1="{x - 6}" y1="{y(ref):.1f}" x2="{x + 52}" y2="{y(ref):.1f}" stroke="#0f172a" stroke-width="2" stroke-dasharray="4 3"/>'
+                 f'<text x="{x + 23}" y="{top - 4}" text-anchor="middle" font-size="12" font-weight="800" fill="{color}">{name} {now:,.1f}</text>'
+                 f'<text x="{x + 23}" y="{top + height + 16}" text-anchor="middle" font-size="12" font-weight="700" fill="{color}">'
+                 f'{arrow} {gain:+,.1f}</text>')
+    verdict = r["verdict"]
+    pill, fill = ((f"BUY {verdict}", "#16a34a" if verdict == "CE" else "#dc2626") if verdict else ("NO SIGNAL", "#94a3b8"))
+    reach = max(r["min_lead"] * 6, abs(r["lead"]))
+    half = 120
+    length = min(abs(r["lead"]) / reach, 1) * half
+    gauge_x = 310 + half if r["lead"] >= 0 else 310 + half - length
+    gauge_color = "#16a34a" if r["lead"] > 0 else "#dc2626"
+    mid = 310 + half
+    svg = (f'<svg viewBox="0 0 570 {top + height + 24}" style="width:100%;max-width:570px;display:block">{bars}'
+           f'<text x="{mid}" y="{top + 8}" text-anchor="middle" font-size="11" fill="#64748b">who is winning (CE ← → PE)</text>'
+           f'<rect x="310" y="{top + 16}" width="{half * 2}" height="16" rx="8" fill="#e2e8f0"/>'
+           f'<rect x="{gauge_x if r["lead"] >= 0 else gauge_x:.1f}" y="{top + 16}" width="{length:.1f}" height="16" rx="8" fill="{gauge_color}"/>'
+           f'<line x1="{mid}" y1="{top + 10}" x2="{mid}" y2="{top + 38}" stroke="#0f172a" stroke-width="2"/>'
+           f'<text x="310" y="{top + 48}" font-size="11" fill="#dc2626">PE wins</text>'
+           f'<text x="{mid * 2 - 310}" y="{top + 48}" text-anchor="end" font-size="11" fill="#16a34a">CE wins</text>'
+           f'<rect x="{mid - 58}" y="{top + 62}" width="116" height="34" rx="8" fill="{fill}"/>'
+           f'<text x="{mid}" y="{top + 85}" text-anchor="middle" font-size="18" font-weight="800" fill="#fff">{pill}</text>'
+           f'<text x="{mid}" y="{top + 114}" text-anchor="middle" font-size="12" fill="#475569">lead {r["lead"]:+,.1f} pts '
+           f'(signal at ±{r["min_lead"]:g})</text></svg>')
+    return (f'<div class="card" style="padding:8px 12px">{head}{svg}'
+            f'<div style="font-size:11px;color:#64748b">Bar = deep intrinsic now (zoomed scale) · dashed line = where it was {minutes:g} min ago · '
+            f'covers {r["seconds"]} s · information only, no order is sent from this</div></div>')

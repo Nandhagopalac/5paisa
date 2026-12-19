@@ -45,7 +45,9 @@ def build_live(engine, active):
         card = ui.html("").classes("w-full b-card")
         glance = ui.html("").classes("w-full b-glance")
         with ui.element("div").classes("w-full b-pair").style("display:flex;flex-wrap:wrap;gap:10px;align-items:flex-start"):
-            strip = ui.html("").classes("card").style("flex:1 1 420px;min-width:0")
+            with ui.column().classes("gap-2").style("flex:1 1 420px;min-width:0"):
+                strip = ui.html("").classes("card w-full")
+                race_box = ui.html("").classes("w-full")
             with ui.element("div").classes("card b-prof").style("padding:8px 12px;flex:0 0 360px;max-width:100%"):
                 ui.label("Intrinsic by strike (spot ± 500)").style("font-size:12px;font-weight:700;color:#334155")
                 prof_line = ui.html("").style("font-size:12px;margin:1px 0 3px")
@@ -77,9 +79,10 @@ def build_live(engine, active):
 
     def refresh_profile():
         view = engine.profile_view
-        if view is None or view["table"] == state["prof"]:
+        if view is None or (view["table"], view["race"]) == state["prof"]:
             return
-        state["prof"] = view["table"]
+        state["prof"] = (view["table"], view["race"])
+        race_box.set_content(view["race"])
         prof_table.set_content(view["table"])
         prof_line.set_content(profile.side_line(view["last"]))
 

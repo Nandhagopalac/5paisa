@@ -55,3 +55,30 @@ class TableTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RaceTests(unittest.TestCase):
+    def feed(self, futures):
+        samples = profile.new_samples()
+        for i, f in enumerate(futures):
+            samples.append(profile.make_sample(f"09:{20 + i // 60:02d}:{i % 60:02d}", f - 14, f, chain(f)))
+        return samples
+
+    def test_ce_wins_when_the_future_climbs(self):
+        r = profile.race(self.feed([25700.0 + i * 0.2 for i in range(150)]))      # +30 pts in 150 s
+        self.assertEqual(r["verdict"], "CE")
+        self.assertGreater(r["gain_ce"], 0)
+        self.assertLess(r["gain_pe"], 0)
+        self.assertIn("BUY CE", profile.race_html(r))
+
+    def test_pe_wins_when_it_falls_and_level_gives_no_signal(self):
+        self.assertEqual(profile.race(self.feed([25700.0 - i * 0.2 for i in range(150)]))["verdict"], "PE")
+        level = profile.race(self.feed([25700.0 + (i % 2) * 0.1 for i in range(150)]))
+        self.assertEqual(level["verdict"], "")
+        self.assertIn("NO SIGNAL", profile.race_html(level))
+
+    def test_needs_some_history(self):
+        r = profile.race(self.feed([25700.0, 25710.0, 25720.0]))
+        self.assertFalse(r["ready"])
+        self.assertIn("collecting data", profile.race_html(r))
+        self.assertIsNone(profile.race(profile.new_samples()))
