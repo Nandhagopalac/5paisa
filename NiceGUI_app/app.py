@@ -20,7 +20,7 @@ quiet_py5paisa.quiet_streamlit()   # before the modules below import streamlit's
 
 from nicegui import Client, app, background_tasks, ui
 
-from NiceGUI_app import autoreload, history_tab, journal_tab, legacy, live_tab, rules_tab, theme
+from NiceGUI_app import autoreload, global_tab, history_tab, journal_tab, legacy, live_tab, rules_tab, theme
 from NiceGUI_app.engine import Engine
 
 PORT = 8081
@@ -37,6 +37,7 @@ def build_page():
         rules = ui.tab("rules", label="⚙️ Trading Rules")
         hist = ui.tab("history", label="🕘 History details")
         journ = ui.tab("journal", label="📒 Journal")
+        world = ui.tab("world", label="🌍 Global markets")
     with ui.tab_panels(tabs, value="live").classes("w-full"):
         with ui.tab_panel(live):
             live_tab.build_live(engine, lambda: tabs.value == "live")
@@ -46,6 +47,8 @@ def build_page():
             history_tab.build_history(engine, lambda: tabs.value == "history")
         with ui.tab_panel(journ):
             journal_tab.build_journal()
+        with ui.tab_panel(world):
+            global_tab.build_global(lambda: tabs.value == "world")
 
 
 @ui.page("/")
