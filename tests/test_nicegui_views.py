@@ -177,3 +177,5 @@ class DirectionTests(unittest.TestCase):
         self.assertIn("BUY ▲", up)
         self.assertNotIn("NO BUY", up)
         self.assertIn("NO BUY ▼", down)
+        flat = views.range_strip(calc, entry, {}, view, series=[(0, 25750.0, 22.6, 0), (1, 25750.0, 22.6, 0)])
+        self.assertIn("WAIT", flat)

@@ -402,8 +402,10 @@ def summary_table(calc, entry):
 
 def _signal_badge(way, cx):
     """The little pop-up above the bar: green BUY when the intrinsic value is going up, red NO BUY when it is coming down."""
-    if not way:
-        return ""
+    if not way:    # no move in the last 5 minutes (market closed, or the app only just started): say so, in grey
+        return (f'<g><rect x="{cx - 26}" y="3" width="52" height="22" rx="6" fill="#94a3b8"/>'
+                f'<polygon points="{cx - 6},25 {cx + 6},25 {cx},32" fill="#94a3b8"/>'
+                f'<text x="{cx}" y="18" text-anchor="middle" font-size="12" font-weight="800" fill="#fff">WAIT</text></g>')
     buy = way == "up"
     text, fill = ("BUY ▲", "#16a34a") if buy else ("NO BUY ▼", "#dc2626")
     w = 58 if buy else 74
