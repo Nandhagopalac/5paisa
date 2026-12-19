@@ -157,3 +157,23 @@ class TrailTests(unittest.TestCase):
         self.assertEqual(html.count("<svg"), 3)
         self.assertIn("25,800 · now", html)
         self.assertEqual(views.trail_panel([item(25700.0)]), "")
+
+
+class DirectionTests(unittest.TestCase):
+    def test_penny_moves_and_flat_keeps_the_last_move(self):
+        self.assertEqual(views.direction([10.00, 10.01]), "up")
+        self.assertEqual(views.direction([10.01, 10.00]), "down")
+        self.assertEqual(views.direction([10.0, 10.5, 10.5, 10.5]), "up")
+        self.assertEqual(views.direction([10.5, 10.0, 10.0]), "down")
+        self.assertEqual(views.direction([10.0, 10.0]), "")
+        self.assertEqual(views.direction([]), "")
+
+    def test_bar_shows_buy_when_rising_and_no_buy_when_falling(self):
+        from Option_chain import synthetic_future_view as view
+        calc = {"strike": 25750.0, "ce_intrinsic": 22.60, "pe_intrinsic": 0.0}
+        entry = {"ce": {"min": (0.05, "a"), "max": (53.75, "b")}, "pe": {"min": (0, "a"), "max": (0, "b")}}
+        up = views.range_strip(calc, entry, {}, view, series=[(0, 25750.0, 22.5, 0), (1, 25750.0, 22.6, 0)])
+        down = views.range_strip(calc, entry, {}, view, series=[(0, 25750.0, 22.7, 0), (1, 25750.0, 22.6, 0)])
+        self.assertIn("BUY ▲", up)
+        self.assertNotIn("NO BUY", up)
+        self.assertIn("NO BUY ▼", down)

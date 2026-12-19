@@ -400,6 +400,29 @@ def summary_table(calc, entry):
             + "".join(rows) + '</table>')
 
 
+def _signal_badge(way, cx):
+    """The little pop-up above the bar: green BUY when the intrinsic value is going up, red NO BUY when it is coming down."""
+    if not way:
+        return ""
+    buy = way == "up"
+    text, fill = ("BUY ▲", "#16a34a") if buy else ("NO BUY ▼", "#dc2626")
+    w = 58 if buy else 74
+    return (f'<g><rect x="{cx - w / 2}" y="3" width="{w}" height="22" rx="6" fill="{fill}"/>'
+            f'<polygon points="{cx - 6},25 {cx + 6},25 {cx},32" fill="{fill}"/>'
+            f'<text x="{cx}" y="18" text-anchor="middle" font-size="12" font-weight="800" fill="#fff">{text}</text></g>')
+
+
+def direction(values):
+    """'up', 'down' or '' : which way the value last moved - even by a penny. Flat now = the direction of the last real move."""
+    if not values:
+        return ""
+    now = round(values[-1], 2)
+    for earlier in reversed(values[:-1]):
+        if round(earlier, 2) != now:
+            return "up" if now > round(earlier, 2) else "down"
+    return ""
+
+
 def _leg_chart(leg, calc, entry, series):
     """One leg as a vertical bar (today's low at the bottom, high at the top, a line at the median, a dot where the intrinsic value
     is now) with the last minutes drawn beside it on the SAME scale: the line ends at the dot, so you see where it came from."""
@@ -420,7 +443,8 @@ def _leg_chart(leg, calc, entry, series):
     text, tone = _verdict(score)
     index = 2 if leg == "ce" else 3
     values = [row[index] for row in (series or [])]
-    top, height, bar_x, bar_w, line_x, width = 16, 150, 74, 22, 120, 400
+    top, height, bar_x, bar_w, line_x, width = 40, 150, 74, 22, 120, 400
+    way = direction(values)
 
     def y(value):
         return top + (high - min(max(value, low), high)) / (high - low) * height
@@ -437,12 +461,13 @@ def _leg_chart(leg, calc, entry, series):
     svg = (f'<svg viewBox="0 0 {width} {top * 2 + height}" style="width:100%;max-width:{width}px;display:block">'
            f'<defs><clipPath id="c{leg}"><rect x="{bar_x}" y="{top}" width="{bar_w}" height="{height}" rx="11"/></clipPath></defs>'
            f'<g clip-path="url(#c{leg})"><rect x="{bar_x}" y="{top}" width="{bar_w}" height="{mid - top:.1f}" fill="#bbf7d0"/>'
-           f'<rect x="{bar_x}" y="{mid:.1f}" width="{bar_w}" height="{top + height - mid:.1f}" fill="#fecaca"/></g>'
+           f'<rect x="{bar_x}" y="{mid:.1f}" width="{bar_w}" height="{top + height - mid:.1f}" fill="#fecaca"/>'
+           f'<rect x="{bar_x}" y="{y(now):.1f}" width="{bar_w}" height="{top + height - y(now):.1f}" fill="{color}" opacity=".55"/></g>'
            f'<line x1="{bar_x - 6}" y1="{mid:.1f}" x2="{width - 10}" y2="{mid:.1f}" stroke="#94a3b8" stroke-width="1" stroke-dasharray="4 4"/>'
            f'<text x="{bar_x - 8}" y="{mid + 4:.1f}" text-anchor="end" font-size="11" fill="#64748b">median {median:,.2f}</text>'
            f'<text x="{bar_x - 8}" y="{top + 8}" text-anchor="end" font-size="11" fill="#64748b">high {high:,.2f}</text>'
            f'<text x="{bar_x - 8}" y="{top + height}" text-anchor="end" font-size="11" fill="#64748b">low {low:,.2f}</text>'
-           + line +
+           + line + _signal_badge(way, bar_x + bar_w / 2) +
            f'<circle cx="{bar_x + bar_w / 2}" cy="{y(now):.1f}" r="11" fill="{tone}" stroke="#fff" stroke-width="2"/>'
            f'<text x="{bar_x + bar_w / 2}" y="{y(now) + 4:.1f}" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">{score:.0f}</text>'
            '</svg>')
