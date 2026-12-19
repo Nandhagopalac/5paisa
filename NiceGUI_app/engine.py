@@ -783,6 +783,7 @@ class Engine:
     # ---- the synthetic future table (strike chain, OI) and the NIFTY open / high / low table ----
     def _panel_loop(self):
         from Option_chain import nifty_ohlc_panel as ohlc_view
+        from Option_chain import oi_changes
         from Option_chain import synthetic_future_cum_oi as oi_view
         from Option_chain import synthetic_future_panel as panel
         try:
@@ -801,6 +802,8 @@ class Engine:
                     if self.record:
                         oi_view.record_snapshot(data["oi"]["oi_map"], data["expiry"])
                     data["oi_update"] = oi_view.track_updates(oi_state, data["oi"])
+                    if self.record and self.feed != "demo":
+                        oi_changes.record_change(data["oi"], data["expiry"], data.get("atm") or data.get("strike"))
                 except Exception:   # OI is extra; never break the table
                     data["oi_change"] = {}
                 ohlc_html = ""

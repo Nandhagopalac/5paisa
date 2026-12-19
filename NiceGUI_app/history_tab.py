@@ -537,6 +537,49 @@ def nse_section():
     return (lambda: compute({"day": day_pick.value})), apply
 
 
+def oi_section():
+    """Open interest (ATM +-3 strikes): a row for every change of the CE / PE total, newest first."""
+    from Option_chain import oi_changes
+    heading("Open interest · every change (ATM ± 3 strikes)")
+    day_pick = pick("Day", {}, None, 190)
+    tiles = ui.html("").classes("w-full")
+    table = ui.html("").classes("w-full")
+    state = {"frame": None, "shown": {}}
+    download_button("Download OI history (CSV)", lambda: state["frame"].to_csv(index=False), "nifty_oi_changes.csv")
+
+    def compute(params):
+        frame = oi_changes.load()
+        state["frame"] = frame
+        if frame.empty:
+            return {"days": None, "tiles": info("No OI change saved yet. A row is saved at every change while an app is recording "
+                                                "in market hours."), "table": ""}
+        days = sorted(frame["day"].unique(), reverse=True)
+        out = {"days": {d: d for d in days}}
+        day = params["day"] if params["day"] in out["days"] else days[0]
+        rows = frame[frame["day"] == day].reset_index(drop=True)
+        last = rows.iloc[-1]
+        lead = "PE OI higher: bias UP" if last["pe_minus_ce"] > 0 else "CE OI higher: bias DOWN" if last["pe_minus_ce"] < 0 else "equal"
+        out["tiles"] = ('<div class="card" style="display:flex;flex-wrap:wrap;gap:8px 24px">'
+                        + metric("CE OI", format_indian(last["ce_oi"]), "" if pd.isna(last["ce_change"]) else f"{last['ce_change']:+,.0f} at last change")
+                        + metric("PE OI", format_indian(last["pe_oi"]), "" if pd.isna(last["pe_change"]) else f"{last['pe_change']:+,.0f} at last change")
+                        + metric("PE − CE", f"{last['pe_minus_ce']:+,.0f}", lead)
+                        + metric("Changes today", str(len(rows)), f"last at {last['time']}") + "</div>")
+        shown = rows[["time", "atm", "first_strike", "last_strike", "ce_oi", "pe_oi", "pe_minus_ce", "ce_change", "pe_change"]].copy()
+        shown.columns = ["Time", "ATM", "From strike", "To strike", "CE OI", "PE OI", "PE − CE", "CE change", "PE change"]
+        out["table"] = frame_table(shown.iloc[::-1], {c: "{:,.0f}" for c in shown.columns[1:]}, 300)
+        return out
+
+    def apply(out):
+        if out.get("days") is not None:
+            keep_options(day_pick, out["days"])
+        for key, element in (("tiles", tiles), ("table", table)):
+            if state["shown"].get(key) != out[key]:
+                state["shown"][key] = out[key]
+                element.set_content(out[key])
+
+    return (lambda: compute({"day": day_pick.value})), apply
+
+
 # ============ the tab ============
 def build_history(engine, active):
     sections = []
@@ -549,6 +592,8 @@ def build_history(engine, active):
         sections.append(signal_section())
         ui.separator()
         sections.append(nse_section())
+        ui.separator()
+        sections.append(oi_section())
     busy = {"on": False}
 
     async def refresh():
