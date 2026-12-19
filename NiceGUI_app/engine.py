@@ -825,7 +825,7 @@ class Engine:
                         profile.update_highs(self._profile_highs, datetime.now(sf.INDIA_TIME).date().isoformat(), sample)
                         self.profile_view = {"table": profile.table_html(self._profile_samples, self._profile_highs), "last": sample,
                                              "count": len(self._profile_samples),
-                                             "race": profile.race_html(profile.race(self._profile_samples))}
+                                             "race": profile.races_html(self._profile_samples)}
                 except Exception:
                     pass
                 self._panel = {"panel": panel_extra.add_high_columns(panel.panel_html(data), data["chain"], data["atm"]), "ohlc": ohlc_html, "error": None, "data": data,

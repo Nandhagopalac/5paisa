@@ -82,3 +82,35 @@ class RaceTests(unittest.TestCase):
         self.assertFalse(r["ready"])
         self.assertIn("collecting data", profile.race_html(r))
         self.assertIsNone(profile.race(profile.new_samples()))
+
+
+class OtmRaceTests(unittest.TestCase):
+    def feed(self, steps):
+        """Deep out-of-the-money prices: the CE strike (ATM+500) price moves by `ce` per second, the PE strike (ATM-500) by `pe`."""
+        samples = profile.new_samples()
+        for i, (ce, pe) in enumerate(steps):
+            rows = [{"strike": k, "ce": {"ltp": 200.0}, "pe": {"ltp": 200.0}} for k in range(25000, 26401, 50)]
+            for row in rows:
+                if row["strike"] == 26200:
+                    row["ce"]["ltp"] = 10.0 + ce * i
+                if row["strike"] == 25200:
+                    row["pe"]["ltp"] = 10.0 + pe * i
+            samples.append(profile.make_sample(f"09:{20 + i // 60:02d}:{i % 60:02d}", 25700.0, 25700.0, rows))
+        return samples
+
+    def test_uses_the_prices_of_the_far_strikes(self):
+        r = profile.race(self.feed([(0.02, 0.0)] * 150), otm=True)
+        self.assertEqual((r["k_ce"], r["k_pe"]), (26200.0, 25200.0))
+        self.assertEqual(r["verdict"], "CE")
+        self.assertGreater(r["gain_ce"], 1.0)
+        self.assertIn("out-of-the-money price", profile.race_html(r))
+        self.assertIn("BUY CE", profile.race_html(r))
+
+    def test_pe_wins_and_level_gives_no_signal(self):
+        self.assertEqual(profile.race(self.feed([(0.0, 0.02)] * 150), otm=True)["verdict"], "PE")
+        self.assertEqual(profile.race(self.feed([(0.0, 0.0)] * 150), otm=True)["verdict"], "")
+
+    def test_both_races_are_shown_side_by_side(self):
+        html = profile.races_html(self.feed([(0.02, 0.0)] * 150))
+        self.assertIn("in-the-money intrinsic", html)
+        self.assertIn("out-of-the-money price", html)

@@ -16,14 +16,15 @@ def new_samples():
 
 def make_sample(clock, spot, synthetic, chain):
     """chain = [{"strike", "ce": {"ltp"}, "pe": {"ltp"}}, ...] -> one sample, or None when no strike has both prices."""
-    values = {}
+    values, ce_prices, pe_prices = {}, {}, {}
     for row in chain or []:
         ce, pe = (row.get("ce") or {}).get("ltp"), (row.get("pe") or {}).get("ltp")
         if ce is not None and pe is not None:
             values[float(row["strike"])] = round(float(ce) - float(pe), 2)
+            ce_prices[float(row["strike"])], pe_prices[float(row["strike"])] = float(ce), float(pe)
     if not values:
         return None
-    return {"time": clock, "spot": spot, "synthetic": synthetic, "values": values}
+    return {"time": clock, "spot": spot, "synthetic": synthetic, "values": values, "ce_price": ce_prices, "pe_price": pe_prices}
 
 
 def build(samples, columns=COLUMNS):
@@ -167,10 +168,11 @@ def table_html(samples, highs, seconds=60):
     return ('<table style="border-collapse:collapse;width:100%;max-width:330px;table-layout:fixed;border:1px solid #fff">' + "".join(rows) + "</table>")
 
 
-# ---------------- the race: deep in-the-money CE intrinsic against deep in-the-money PE intrinsic ----------------
-RACE_OFFSET = 500        # "deep": the CE strike is this many points below ATM, the PE strike this many above
+# ---------------- the race: deep in-the-money intrinsic (CE vs PE) and deep out-of-the-money price (CE vs PE) ----------------
+RACE_OFFSET = 500        # "deep": in the money = this many points inside ATM, out of the money = this many points outside
 RACE_LOOKBACK = 300      # seconds: how far back the race is measured
-RACE_MIN_LEAD = 4.0      # points: below this lead nobody is winning, no signal
+RACE_MIN_LEAD = 4.0      # points: below this lead nobody is winning, no signal (in the money)
+OTM_MIN_LEAD = 1.0       # out of the money prices are small, so a smaller lead already counts
 
 
 def _seconds(sample):
@@ -178,31 +180,48 @@ def _seconds(sample):
     return h * 3600 + m * 60 + s
 
 
-def race(samples, offset=RACE_OFFSET, lookback=RACE_LOOKBACK, min_lead=RACE_MIN_LEAD):
-    """Who is winning, CE or PE? The deep in-the-money CE (strike ATM - offset) and PE (strike ATM + offset) intrinsic value now,
-    against `lookback` seconds ago on the same two strikes. gain = now - then; lead = CE gain - PE gain.
+def _legs(sample, k_ce, k_pe, otm):
+    """(CE value, PE value) of one sample: in the money = intrinsic (synthetic future minus strike, from CE - PE), out of the money
+    = the option price itself. None when the strike is missing."""
+    if otm:
+        ce, pe = (sample.get("ce_price") or {}).get(k_ce), (sample.get("pe_price") or {}).get(k_pe)
+        return (ce, pe) if ce is not None and pe is not None else None
+    values = sample["values"]
+    if k_ce not in values or k_pe not in values:
+        return None
+    return max(values[k_ce], 0.0), max(-values[k_pe], 0.0)
+
+
+def race(samples, offset=RACE_OFFSET, lookback=RACE_LOOKBACK, min_lead=None, otm=False):
+    """Who is winning, CE or PE? In the money (default): the CE strike ATM - offset and the PE strike ATM + offset, intrinsic value
+    now against `lookback` seconds ago. Out of the money (otm=True): the CE strike ATM + offset and the PE strike ATM - offset, the
+    option price now against `lookback` seconds ago. gain = now - then; lead = CE gain - PE gain.
     Returns None without data; 'verdict' is 'CE', 'PE' or '' (level: no signal)."""
+    if min_lead is None:
+        min_lead = OTM_MIN_LEAD if otm else RACE_MIN_LEAD
     items = list(samples)
     if not items:
         return None
     last = items[-1]
     atm = min(last["values"], key=lambda k: abs(k - (last.get("spot") or k)))
-    k_ce, k_pe = atm - offset, atm + offset
-    if k_ce not in last["values"] or k_pe not in last["values"]:
+    k_ce, k_pe = (atm + offset, atm - offset) if otm else (atm - offset, atm + offset)
+    now = _legs(last, k_ce, k_pe, otm)
+    if now is None:
         return None
-    now_ce, now_pe = max(last["values"][k_ce], 0.0), max(-last["values"][k_pe], 0.0)
+    now_ce, now_pe = now
     target = _seconds(last) - lookback
-    ref = None
+    ref, ref_legs = None, None
     for sample in items[:-1]:
-        if _seconds(sample) >= target and k_ce in sample["values"] and k_pe in sample["values"]:
-            ref = sample
+        legs = _legs(sample, k_ce, k_pe, otm)
+        if _seconds(sample) >= target and legs is not None:
+            ref, ref_legs = sample, legs
             break
     covered = (_seconds(last) - _seconds(ref)) if ref else 0
     out = {"k_ce": k_ce, "k_pe": k_pe, "now_ce": now_ce, "now_pe": now_pe, "seconds": covered, "lookback": lookback,
            "min_lead": min_lead, "ref_ce": None, "ref_pe": None, "gain_ce": 0.0, "gain_pe": 0.0, "lead": 0.0, "verdict": "",
-           "ready": covered >= 20}
+           "ready": covered >= 20, "otm": otm}
     if ref:
-        out["ref_ce"], out["ref_pe"] = max(ref["values"][k_ce], 0.0), max(-ref["values"][k_pe], 0.0)
+        out["ref_ce"], out["ref_pe"] = ref_legs
         out["gain_ce"], out["gain_pe"] = now_ce - out["ref_ce"], now_pe - out["ref_pe"]
         out["lead"] = out["gain_ce"] - out["gain_pe"]
         if out["ready"] and abs(out["lead"]) >= min_lead:
@@ -215,10 +234,11 @@ def race_html(r):
     if not r:
         return ""
     minutes = r["lookback"] / 60
-    head = (f'<div style="font-size:12px;font-weight:700;color:#334155">Race · deep in-the-money intrinsic: CE {r["k_ce"]:,.0f} vs PE '
+    kind = "out-of-the-money price" if r.get("otm") else "in-the-money intrinsic"
+    head = (f'<div style="font-size:12px;font-weight:700;color:#334155">Race · deep {kind}: CE {r["k_ce"]:,.0f} vs PE '
             f'{r["k_pe"]:,.0f} · against {minutes:g} min ago</div>')
     if not r["ready"]:
-        return (f'<div class="card" style="padding:8px 12px">{head}<div style="font-size:13px;color:#b45309;margin-top:4px">'
+        return (f'<div class="card" style="padding:8px 12px;flex:1 1 340px;min-width:0">{head}<div style="font-size:13px;color:#b45309;margin-top:4px">'
                 f'collecting data: {r["seconds"]} of {r["lookback"]} s (a signal needs at least 20 s)</div></div>')
     values = [r["now_ce"], r["now_pe"], r["ref_ce"], r["ref_pe"]]
     low, high = min(values) - 8, max(values) + 8
@@ -255,6 +275,12 @@ def race_html(r):
            f'<text x="{mid}" y="{top + 85}" text-anchor="middle" font-size="18" font-weight="800" fill="#fff">{pill}</text>'
            f'<text x="{mid}" y="{top + 114}" text-anchor="middle" font-size="12" fill="#475569">lead {r["lead"]:+,.1f} pts '
            f'(signal at ±{r["min_lead"]:g})</text></svg>')
-    return (f'<div class="card" style="padding:8px 12px">{head}{svg}'
-            f'<div style="font-size:11px;color:#64748b">Bar = deep intrinsic now (zoomed scale) · dashed line = where it was {minutes:g} min ago · '
+    return (f'<div class="card" style="padding:8px 12px;flex:1 1 340px;min-width:0">{head}{svg}'
+            f'<div style="font-size:11px;color:#64748b">Bar = deep {"price" if r.get("otm") else "intrinsic"} now (zoomed scale) · dashed line = where it was {minutes:g} min ago · '
             f'covers {r["seconds"]} s · information only, no order is sent from this</div></div>')
+
+
+def races_html(samples):
+    """Both races side by side (they wrap under each other on a narrow screen): deep in the money, deep out of the money."""
+    inside, outside = race_html(race(samples)), race_html(race(samples, otm=True))
+    return f'<div style="display:flex;flex-wrap:wrap;gap:8px;width:100%">{inside}{outside}</div>' if inside or outside else ""
