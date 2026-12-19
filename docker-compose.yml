@@ -1,0 +1,20 @@
+# NiceGUI dashboard in a container.
+#   first time / after every  git pull :   docker compose up -d --build
+#   look at the log                    :   docker compose logs -f
+#   stop                               :   docker compose down
+# The page is on http://localhost:8081 (only from this computer; see the port line before opening it to a network).
+services:
+  dashboard:
+    build:
+      context: .
+      dockerfile: Dockerfile.nicegui
+    container_name: nifty-nicegui
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8081:8081"        # the page has no password: keep it on 127.0.0.1 (use an SSH tunnel on a VPS)
+    environment:
+      TZ: Asia/Kolkata
+    volumes:
+      - ./config.ini:/app/config.ini                                          # 5paisa keys + token (never inside the image)
+      - ./data:/app/data                                                      # history, journal, stop-loss state: survive rebuilds
+      - ./Rulebased_trading/entry_rules.csv:/app/Rulebased_trading/entry_rules.csv   # the rules you edit; the trader windows read the same file

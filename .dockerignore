@@ -3,3 +3,11 @@ fly.toml
 __pycache__/
 .envrc
 .venv/
+config.ini
+data/
+tests/
+.venv_5paisa/
+.venv*/
+*.sqlite
+*.log
+.pytest_cache/

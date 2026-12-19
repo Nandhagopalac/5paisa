@@ -1,0 +1,13 @@
+# NiceGUI dashboard image.  Build + run:  docker compose up -d --build
+# Packages are installed in their own layer, so after a code change only the last (COPY) layer is rebuilt: a few seconds.
+FROM python:3.13-slim
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 TZ=Asia/Kolkata PYTHONPATH=/app
+WORKDIR /app
+COPY requirements-nicegui.txt ./
+RUN pip install --no-cache-dir -r requirements-nicegui.txt
+# config.ini (your 5paisa keys and token) and data/ are NOT in the image: .dockerignore keeps them out, compose mounts them.
+COPY . .
+EXPOSE 8081
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+  CMD python -c "import urllib.request as u; u.urlopen('http://127.0.0.1:8081/_alive', timeout=4)" || exit 1
+CMD ["python", "-m", "NiceGUI_app.app", "--feed", "websocket", "--no-browser", "--port", "8081"]

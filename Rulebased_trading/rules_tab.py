@@ -153,7 +153,10 @@ def save(changes, original_text, path=config.RULES_PATH, backup_dir=BACKUP_DIR):
     try:
         with os.fdopen(handle, "w", encoding="utf-8") as stream:
             stream.write(text)
-        os.replace(temp, path)  # the trader sees the old file or the new one, never a partial one
+        try:
+            os.replace(temp, path)  # the trader sees the old file or the new one, never a partial one
+        except OSError:             # a file shared into a Docker container cannot be replaced, only written in place
+            path.write_text(text, encoding="utf-8")
     finally:
         if os.path.exists(temp):
             os.remove(temp)

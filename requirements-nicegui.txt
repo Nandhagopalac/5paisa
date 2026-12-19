@@ -1,0 +1,9 @@
+# What the NiceGUI dashboard needs (used by the Docker image). The full requirements.txt is the older Streamlit set
+# and pins packages (idna, ...) that NiceGUI 4 does not accept, so it is not used here.
+nicegui==4.1.0
+streamlit==1.45.0
+py5paisa==0.7.21.2
+pandas==2.3.3
+requests
+pillow
+loguru

@@ -47,6 +47,14 @@ class FileTests(unittest.TestCase):
         self.assertEqual(backup.read_text(), TEXT)
         self.assertEqual(list(Path(self.folder.name).glob("*.tmp")), [])
 
+    def test_save_still_works_when_the_file_cannot_be_replaced(self):
+        """A file shared into a Docker container can only be written in place, not swapped for a new one."""
+        from unittest import mock
+        with mock.patch.object(rules_tab.os, "replace", side_effect=OSError("device or resource busy")):
+            rules_tab.save({"lots": 2}, TEXT, self.path, self.backups)
+        self.assertEqual(self.path.read_text(), TEXT.replace("lots,1,", "lots,2,"))
+        self.assertEqual(list(Path(self.folder.name).glob("*.tmp")), [])
+
     def test_missing_rule_is_added(self):
         rules_tab.save({"max_orders": 2}, TEXT, self.path, self.backups)
         self.assertEqual(config.load_settings(self.path).max_orders, 2)
