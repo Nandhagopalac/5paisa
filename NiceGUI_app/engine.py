@@ -28,7 +28,7 @@ from Option_chain import quiet_py5paisa
 from Option_chain import synthetic_future as sf
 from Option_chain import synthetic_future_panel as sp
 from Option_chain import synthetic_future_cum_intrinsic as ci
-from NiceGUI_app import closes, legacy, panel_extra, profile, views
+from NiceGUI_app import closes, legacy, panel_extra, profile, race_log, views
 from Rulebased_trading import config as rules_config
 from Rulebased_trading import rules
 
@@ -829,6 +829,8 @@ class Engine:
                         self.profile_view = {"table": profile.table_html(self._profile_samples, self._profile_highs), "last": sample,
                                              "count": len(self._profile_samples),
                                              "race": profile.races_html(self._profile_samples)}
+                        if self.record and self.feed != "demo":
+                            race_log.record(self._profile_samples)   # for the race study; never demo prices
                 except Exception:
                     pass
                 self._panel = {"panel": panel_extra.add_high_columns(panel.panel_html(data), data["chain"], data["atm"]), "ohlc": ohlc_html, "error": None, "data": data,
