@@ -84,7 +84,7 @@ def evaluate(side, rows, snapshot, now_seconds, settings=None, ranges=None):
         checks.append(median_check(side, rows, ranges) if side == "CE"
                       else Check("Median rule", True, "CE only (not used for PE)"))
     needs_data = (cfg.use_top_stocks or cfg.use_impact or cfg.use_breadth or cfg.use_oi or cfg.use_top20
-                  or cfg.use_sf_open or cfg.use_strike_dir)
+                  or cfg.use_sf_open or cfg.use_strike_dir or cfg.use_top5_move)
     if snapshot is None and needs_data:
         checks.append(Check("Live dashboard data (< 5 s old)", False, "no fresh data - is the dashboard running?"))
         return checks
@@ -115,6 +115,8 @@ def evaluate(side, rows, snapshot, now_seconds, settings=None, ranges=None):
         checks.append(top20_check(side, snapshot.get("top20")))
     if cfg.use_sf_open:
         checks.append(sf_open_check(side, snapshot.get("sf"), snapshot.get("day_open"), snapshot.get("day_open_at")))
+    if cfg.use_top5_move:
+        checks.append(top5_move_check(side, snapshot.get("top5")))
     if cfg.use_strike_dir:
         checks.append(strike_dir_check(side, snapshot.get("strike_dir")))
     return checks
@@ -144,6 +146,24 @@ def sf_open_check(side, sf, day_open, opened_at=None):
     gap = future - opened
     late = f" (first seen {opened_at}: app started late)" if opened_at and str(opened_at) > "09:20:00" else ""
     return Check(name, (gap > 0) if side == "CE" else (gap < 0), f"SF {future:,.2f} · open {opened:,.2f} · {gap:+,.2f}{late}")
+
+
+TOP5_MOVE_PCT = 1.0   # percent: one big mover among the TOP 5 NOW stocks is enough
+
+
+def top5_move_check(side, top5, limit=TOP5_MOVE_PCT):
+    """Any ONE of the TOP 5 NOW stocks (the five heaviest movers on the dashboard) up more than +limit % supports a CE entry; any one
+    down more than -limit % supports a PE entry. The other stocks do not matter here (the 'Top stocks agree' rule is separate)."""
+    name = f"Any top-5 stock above +{limit:g}%" if side == "CE" else f"Any top-5 stock below -{limit:g}%"
+    try:
+        moves = [(str(item["sym"]), float(item["pct"])) for item in top5 or []]
+    except (KeyError, TypeError, ValueError):
+        moves = []
+    if not moves:
+        return Check(name, False, "no TOP 5 NOW data from the dashboard (is the NiceGUI app running?)")
+    hits = [m for m in moves if (m[1] > limit if side == "CE" else m[1] < -limit)]
+    shown = ", ".join(f"{sym} {pct:+.2f}%" for sym, pct in (hits or moves))
+    return Check(name, bool(hits), shown)
 
 
 def strike_dir_check(side, direction):

@@ -150,3 +150,35 @@ class StrikeDirectionTests(unittest.TestCase):
         self.assertTrue(names(1)["Strike direction: last step up (CE)"])
         off = rules.evaluate("CE", [], {"strike_dir": -1}, 0, config.Settings(use_top_stocks=False, use_impact=False, use_breadth=False))
         self.assertFalse(any("Strike direction" in c.name for c in off))
+
+
+class Top5MoveTests(unittest.TestCase):
+    TOP5 = [{"sym": "SBIN", "pct": 2.70}, {"sym": "BHARTIARTL", "pct": -1.75}, {"sym": "RELIANCE", "pct": 0.16}]
+
+    def test_one_big_mover_is_enough_for_each_side(self):
+        self.assertTrue(rules.top5_move_check("CE", self.TOP5).ok)
+        self.assertTrue(rules.top5_move_check("PE", self.TOP5).ok)
+        quiet = [{"sym": "A", "pct": 0.9}, {"sym": "B", "pct": -0.9}]
+        self.assertFalse(rules.top5_move_check("CE", quiet).ok)
+        self.assertFalse(rules.top5_move_check("PE", quiet).ok)
+
+    def test_exactly_one_percent_does_not_count_and_the_sides_are_separate(self):
+        edge = [{"sym": "A", "pct": 1.0}, {"sym": "B", "pct": -1.0}]
+        self.assertFalse(rules.top5_move_check("CE", edge).ok)
+        self.assertFalse(rules.top5_move_check("PE", edge).ok)
+        only_up = [{"sym": "A", "pct": 1.2}]
+        self.assertTrue(rules.top5_move_check("CE", only_up).ok)
+        self.assertFalse(rules.top5_move_check("PE", only_up).ok)
+
+    def test_missing_data_fails_closed(self):
+        self.assertFalse(rules.top5_move_check("CE", None).ok)
+        self.assertFalse(rules.top5_move_check("CE", [{"x": 1}]).ok)
+
+    def test_off_by_default_and_judged_when_on(self):
+        self.assertFalse(config.Settings().use_top5_move)
+        self.assertTrue(config.parse("use_top5_move,yes").use_top5_move)
+        cfg = config.Settings(use_top5_move=True, use_top_stocks=False, use_impact=False, use_breadth=False)
+        checks = rules.evaluate("PE", [], {"top5": self.TOP5}, 0, cfg)
+        self.assertTrue(next(c for c in checks if "top-5 stock" in c.name).ok)
+        off = rules.evaluate("PE", [], {"top5": self.TOP5}, 0, config.Settings(use_top_stocks=False, use_impact=False, use_breadth=False))
+        self.assertFalse(any("top-5 stock" in c.name for c in off))
