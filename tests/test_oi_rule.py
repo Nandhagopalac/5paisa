@@ -125,3 +125,28 @@ class TinkTests(unittest.TestCase):
         from Rulebased_trading import trader
         trader.tink()
         time.sleep(0.3)
+
+
+class StrikeDirectionTests(unittest.TestCase):
+    def test_ce_blocked_after_a_step_down_and_pe_after_a_step_up(self):
+        self.assertTrue(rules.strike_dir_check("CE", 1).ok)
+        self.assertFalse(rules.strike_dir_check("CE", -1).ok)
+        self.assertTrue(rules.strike_dir_check("PE", -1).ok)
+        self.assertFalse(rules.strike_dir_check("PE", 1).ok)
+
+    def test_before_the_first_step_both_sides_are_allowed(self):
+        self.assertTrue(rules.strike_dir_check("CE", 0).ok)
+        self.assertTrue(rules.strike_dir_check("PE", 0).ok)
+
+    def test_missing_data_fails_closed(self):
+        self.assertFalse(rules.strike_dir_check("CE", None).ok)
+
+    def test_rule_is_off_by_default_and_judged_when_on(self):
+        self.assertFalse(config.Settings().use_strike_dir)
+        self.assertTrue(config.parse("use_strike_dir,yes").use_strike_dir)
+        cfg = config.Settings(use_strike_dir=True, use_top_stocks=False, use_impact=False, use_breadth=False)
+        names = lambda d: {c.name: c.ok for c in rules.evaluate("CE", [], {"strike_dir": d}, 0, cfg)}
+        self.assertFalse(names(-1)["Strike direction: last step up (CE)"])
+        self.assertTrue(names(1)["Strike direction: last step up (CE)"])
+        off = rules.evaluate("CE", [], {"strike_dir": -1}, 0, config.Settings(use_top_stocks=False, use_impact=False, use_breadth=False))
+        self.assertFalse(any("Strike direction" in c.name for c in off))

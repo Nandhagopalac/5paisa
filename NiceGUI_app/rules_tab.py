@@ -111,13 +111,17 @@ core.HELP.setdefault("oi_min_diff_lakh", "OI rule only: the gap between PE OI an
 core.SHORT_LABELS.setdefault("use_oi", "OI must agree (seller view)")
 core.SHORT_LABELS.setdefault("oi_min_diff_lakh", "Least OI gap (lakh)")
 core.LABELS.setdefault("use_top20", "Top-20 contracts must agree")
+core.LABELS.setdefault("use_strike_dir", "Follow strike direction")
 core.LABELS.setdefault("use_sf_open", "Synthetic future vs its day-open value")
 core.SHORT_LABELS.setdefault("use_top20", "Top-20 CE/PE must agree")
+core.SHORT_LABELS.setdefault("use_strike_dir", "Follow strike direction")
 core.SHORT_LABELS.setdefault("use_sf_open", "SF vs day open")
 core.HELP.setdefault("use_top20", "NSE Top-20 contracts volume (the TOP 20 CONTRACTS bars on the Live tab): a CE entry needs more CALL volume than "
                                   "PUT volume, a PE entry needs more PUT volume than CALL volume. Needs the NiceGUI app running.")
 core.HELP.setdefault("use_sf_open", "The NIFTY synthetic future (ATM strike + CE - PE) against its own first value of the day (saved by the NiceGUI app from 09:15): a CE "
                                     "entry needs it ABOVE that value, a PE entry needs it BELOW. If the app is started late, the first value it saw is used. Needs the NiceGUI app running.")
+core.HELP.setdefault("use_strike_dir", "After the strike steps DOWN (25900 to 25850) there is no CE entry until it steps up again. After a step UP there is no PE entry "
+                                       "until it steps down. Before the first step of the day both sides are allowed. Needs the NiceGUI app running.")
 core.LABELS.setdefault("sl_enabled", "Place a stop-loss for every buy")
 core.LABELS.setdefault("sl_points", "Stop trigger: points below entry")
 core.LABELS.setdefault("sl_gap", "Limit price: points below trigger")
@@ -149,6 +153,7 @@ _checks.insert(_checks.index("breadth_up_min") + 1 if "breadth_up_min" in _check
 _checks.insert(_checks.index("use_oi") + 1, "oi_min_diff_lakh")
 _checks.insert(_checks.index("oi_min_diff_lakh") + 1, "use_top20")
 _checks.insert(_checks.index("use_top20") + 1, "use_sf_open")
+_checks.insert(_checks.index("use_sf_open") + 1, "use_strike_dir")
 CARDS["checks"] = (CARDS["checks"][0], _checks, "Every enabled check must pass for an entry")
 CARDS["signal"] = (*CARDS["signal"][:2], "Drives the BUY / NO BUY badges on the Live tab only, not the orders")
 _safety = [row for item in CARDS["safety"][1] for row in (item if isinstance(item, tuple) else (item,))]
@@ -157,7 +162,8 @@ CARDS["safety"] = (CARDS["safety"][0], _safety, "Limits that apply to every real
 CARDS["stoploss"] = ("🛑 Stop loss", ["sl_enabled", "sl_points", "sl_gap"],
                      "Entry 260 with 20 / 2 gives trigger 240 and limit price 238")
 # The cards, grouped the way a trader thinks: when to buy, what to buy, and the limits and protection around it.
-SECTIONS = [("1 · When to buy", ["checks", "signal"]),
+# The BUY signal card (Live-tab badges only, not orders) is no longer shown here; its saved values stay in the rules file.
+SECTIONS = [("1 · When to buy", ["checks"]),
             ("2 · What to buy", ["entry", "order"]),
             ("3 · Limits", ["safety", "auto"]),
             ("4 · Protection", ["stoploss"])]
@@ -206,6 +212,8 @@ def rules_table(values, saved=None):
         rows.append(("Top-20 contracts volume" + star("use_top20"), "CE above PE", "PE above CE"))
     if v["use_sf_open"]:
         rows.append(("Synthetic future vs its day open" + star("use_sf_open"), "above", "below"))
+    if v["use_strike_dir"]:
+        rows.append(("Follow strike direction" + star("use_strike_dir"), "not after a step down", "not after a step up"))
     if v["use_median"]:
         rows.append(("Intrinsic vs median" + star("use_median"), "above median", "not used"))
     on = lambda key: (' style="color:#16a34a;font-weight:700"' if v[key] else ' style="color:#94a3b8"')
@@ -214,7 +222,7 @@ def rules_table(values, saved=None):
     cell = 'style="padding:3px 28px 3px 0;text-align:left;font-size:13px;white-space:nowrap"'
     body = "".join(f"<tr><td {cell}>{a}</td><td {cell}>{b}</td><td {cell}>{c}</td></tr>" for a, b, c in rows)
     off = [label for key, label in (("use_top_stocks", "Top stocks"), ("use_impact", "Impact"), ("use_breadth", "Breadth"),
-                                   ("use_oi", "OI"), ("use_top20", "Top-20"), ("use_sf_open", "Synthetic future"),
+                                   ("use_oi", "OI"), ("use_top20", "Top-20"), ("use_sf_open", "Synthetic future"), ("use_strike_dir", "Strike direction"),
                                    ("use_median", "Median")) if not v[key]]
     strike = ("ATM" if not v["use_itm"] else f"{v['itm_points']} pts ITM" if v["itm_points"] else f"{v['itm_steps']} ITM")
     facts = [("Automatic entry", "ON" if v["auto_entry"] else "OFF", "auto_entry"), ("Strike", strike, "use_itm itm_points itm_steps"),

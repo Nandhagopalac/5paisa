@@ -503,7 +503,7 @@ class Engine:
     def _more_for_rules(self):
         """The Top-20 contracts CE / PE volume (NSE, refreshed every ~15 s) and the synthetic future with NIFTY's open of the
         day (strike table, about every second). A value is None when it is missing or too old, so its rule fails closed."""
-        out = {"top20": None, "sf": None, "day_open": None, "day_open_at": None}
+        out = {"top20": None, "sf": None, "day_open": None, "day_open_at": None, "strike_dir": None}
         try:
             with self._nse_lock:
                 data, failures, last = self._nse.get("data"), self._nse.get("failures", 0), self._nse.get("last", 0.0)
@@ -515,6 +515,9 @@ class Engine:
         try:
             if time.time() - panel.get("at", 0) <= 10:
                 out["sf"] = float(panel["data"]["synthetic"])
+                trend = (self._cum_state or {}).get("trend")        # (latest strike, last step: 1 up, -1 down, 0 none yet)
+                if trend is not None and len(trend) == 2:
+                    out["strike_dir"] = int(trend[1])
                 saved = self._sf_open_today()
                 if saved:
                     out["day_open"], out["day_open_at"] = saved["value"], saved["at"]

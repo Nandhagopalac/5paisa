@@ -114,7 +114,8 @@ def decide(cfg, state, used, since_last, synthetic=None, last_entry=None, minute
 
 LABELS = (("switched on", "Entries switched on"), ("ntrinsic", "Median (CE only)"), ("Median", "Median (CE only)"),
           ("TOP 5 NOW", "Top stocks agree"), ("impact", "Top-5 impact"), ("breadth", "Market breadth"), ("OI", "OI (seller view)"),
-          ("Top-20", "Top-20 CE/PE volume"), ("Synthetic future", "SF vs day open"))
+          ("Top-20", "Top-20 CE/PE volume"), ("Synthetic future", "SF vs day open"),
+          ("Strike direction", "Strike direction"))
 
 
 def _label(name):
