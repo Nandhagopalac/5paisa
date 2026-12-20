@@ -4,14 +4,15 @@ from datetime import datetime
 
 from nicegui import run, ui
 
-from NiceGUI_app import global_markets as gm
+from NiceGUI_app import gift_nifty, global_markets as gm
 
 REFRESH_SECONDS = 30
 
 
-def build_global(active):
+def build_global(active, engine=None):
     with ui.column().classes("w-full gap-1"):
         ui.label("Global markets").style("font-size:20px;font-weight:800;color:#14213d")
+        gift = ui.html(gift_nifty.badge_html(gift_nifty.current())).classes("self-start")   # GIFT Nifty (information only)
         note = ui.label("Prices from Yahoo Finance (free, can lag a few minutes). Refreshes every 30 seconds.").style(
             "font-size:12px;color:#64748b")
         view = ui.html("<i>loading...</i>").classes("w-full")
@@ -32,4 +33,16 @@ def build_global(active):
         finally:
             state["busy"] = False
 
+    async def refresh_gift():
+        """Read the GIFT Nifty page in a worker thread (at most once every 30 s for all browsers), then redraw its box."""
+        if not active():
+            return
+        await run.io_bound(gift_nifty.refresh)
+        try:
+            spot = (engine.snapshot() or {}).get("spot") if engine else None
+        except Exception:
+            spot = None
+        gift.set_content(gift_nifty.badge_html(gift_nifty.current(), spot))
+
     ui.timer(2.0, refresh)
+    ui.timer(3.0, refresh_gift)

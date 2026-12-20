@@ -18,9 +18,9 @@ from Option_chain import quiet_py5paisa
 
 quiet_py5paisa.quiet_streamlit()   # before the modules below import streamlit's cache helpers
 
-from nicegui import Client, app, background_tasks, run, ui
+from nicegui import Client, app, background_tasks, ui
 
-from NiceGUI_app import autoreload, gift_nifty, global_tab, history_tab, journal_tab, legacy, live_tab, rules_tab, theme
+from NiceGUI_app import autoreload, global_tab, history_tab, journal_tab, legacy, live_tab, rules_tab, theme
 from NiceGUI_app.engine import Engine
 
 PORT = 8081
@@ -32,23 +32,12 @@ def build_page():
     ui.add_head_html(theme.KEEP_OPEN_SCRIPT)
     ui.add_head_html(RELOAD_SCRIPT)
     ui.add_css(legacy.page_css() + theme.EXTRA_CSS)
-    with ui.row().classes("w-full items-center justify-between gap-2"):
-        with ui.tabs(value="live").props("dense no-caps") as tabs:
-            live = ui.tab("live", label="📊 Live")
-            rules = ui.tab("rules", label="⚙️ Trading Rules")
-            hist = ui.tab("history", label="🕘 History details")
-            journ = ui.tab("journal", label="📒 Journal")
-            world = ui.tab("world", label="🌍 Global markets")
-        gift = ui.html(gift_nifty.badge_html(gift_nifty.current())).classes("shrink-0 ml-auto")          # GIFT Nifty, top right (information only)
-
-    async def update_gift():
-        """Read the page in a worker thread (at most once every 30 s for all browsers), then redraw the small box."""
-        await run.io_bound(gift_nifty.refresh)
-        spot = (engine.snapshot() or {}).get("spot")
-        gift.set_content(gift_nifty.badge_html(gift_nifty.current(), spot))
-
-    ui.timer(0.5, update_gift, once=True)
-    ui.timer(5.0, update_gift)
+    with ui.tabs(value="live").props("dense no-caps") as tabs:
+        live = ui.tab("live", label="📊 Live")
+        rules = ui.tab("rules", label="⚙️ Trading Rules")
+        hist = ui.tab("history", label="🕘 History details")
+        journ = ui.tab("journal", label="📒 Journal")
+        world = ui.tab("world", label="🌍 Global markets")
     with ui.tab_panels(tabs, value="live").classes("w-full"):
         with ui.tab_panel(live):
             live_tab.build_live(engine, lambda: tabs.value == "live")
@@ -59,7 +48,7 @@ def build_page():
         with ui.tab_panel(journ):
             journal_tab.build_journal()
         with ui.tab_panel(world):
-            global_tab.build_global(lambda: tabs.value == "world")
+            global_tab.build_global(lambda: tabs.value == "world", engine)
 
 
 @ui.page("/")
