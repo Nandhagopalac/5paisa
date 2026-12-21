@@ -91,16 +91,16 @@ class OtmRaceTests(unittest.TestCase):
         for i, (ce, pe) in enumerate(steps):
             rows = [{"strike": k, "ce": {"ltp": 200.0}, "pe": {"ltp": 200.0}} for k in range(25000, 26401, 50)]
             for row in rows:
-                if row["strike"] == 26200:
+                if row["strike"] == 25900:
                     row["ce"]["ltp"] = 10.0 + ce * i
-                if row["strike"] == 25200:
+                if row["strike"] == 25500:
                     row["pe"]["ltp"] = 10.0 + pe * i
             samples.append(profile.make_sample(f"09:{20 + i // 60:02d}:{i % 60:02d}", 25700.0, 25700.0, rows))
         return samples
 
     def test_uses_the_prices_of_the_far_strikes(self):
         r = profile.race(self.feed([(0.02, 0.0)] * 150), otm=True)
-        self.assertEqual((r["k_ce"], r["k_pe"]), (26200.0, 25200.0))
+        self.assertEqual((r["k_ce"], r["k_pe"]), (25900.0, 25500.0))
         self.assertEqual(r["verdict"], "CE")
         self.assertGreater(r["gain_ce"], 1.0)
         self.assertIn("out-of-the-money price", profile.race_html(r))
@@ -114,3 +114,12 @@ class OtmRaceTests(unittest.TestCase):
         html = profile.races_html(self.feed([(0.02, 0.0)] * 150))
         self.assertIn("in-the-money intrinsic", html)
         self.assertIn("out-of-the-money price", html)
+
+
+    def test_strikes_follow_the_synthetic_future_not_the_spot(self):
+        samples = profile.new_samples()
+        rows = [{"strike": k, "ce": {"ltp": 50.0}, "pe": {"ltp": 50.0}} for k in range(25000, 26401, 50)]
+        samples.append(profile.make_sample("10:00:00", 25700.0, 25800.0, rows))     # spot 25,700 but synthetic future 25,800
+        r = profile.race(samples, otm=True)
+        self.assertEqual((r["k_ce"], r["k_pe"]), (26000.0, 25600.0))                  # 25,800 +- 200
+        self.assertEqual(profile.race(samples)["k_ce"], 25200.0)                     # in the money still uses the spot (25,700 - 500)

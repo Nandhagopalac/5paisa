@@ -13,7 +13,7 @@ from pathlib import Path
 from NiceGUI_app.race_log import RACE_LOG
 
 HORIZONS = (60, 180, 300, 600)       # seconds after the signal
-KINDS = (("itm", "Deep in-the-money (intrinsic)"), ("otm", "Deep out-of-the-money (price)"), ("both", "Both agree"))
+KINDS = (("itm", "Deep in-the-money (intrinsic)"), ("otm", "Out-of-the-money 200 pts (price)"), ("both", "Both agree"))
 
 
 def seconds(text):

@@ -1,6 +1,6 @@
 """Saves what the two Live-tab races see, every 5 seconds in market hours, so that later it can be checked which one gave the
 earlier and the better signal (see race_study.py). One row: time, NIFTY spot, the deep in-the-money intrinsic (CE, PE) and the
-deep out-of-the-money price (CE, PE) with each race's lead and verdict. Saved to data/history/race_log.csv; never written for
+out-of-the-money price (CE, PE) with each race's lead and verdict. Saved to data/history/race_log.csv; never written for
 demo prices. Information only: nothing here places or changes an order."""
 import csv
 from datetime import datetime
