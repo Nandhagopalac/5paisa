@@ -179,3 +179,12 @@ class DirectionTests(unittest.TestCase):
         self.assertIn("NO BUY ▼", down)
         flat = views.range_strip(calc, entry, {}, view, series=[(0, 25750.0, 22.6, 0), (1, 25750.0, 22.6, 0)])
         self.assertIn("WAIT", flat)
+
+
+class EveryModuleImportsTests(unittest.TestCase):
+    def test_every_nicegui_module_can_be_imported(self):
+        """A typo in any page module stops the whole app at start-up, so import them all."""
+        import importlib
+        for name in ("app", "global_tab", "global_markets", "gift_nifty", "history_tab", "journal_tab", "live_tab", "rules_tab",
+                     "race_log", "race_study", "profile", "views", "engine"):
+            importlib.import_module(f"NiceGUI_app.{name}")

@@ -13,7 +13,7 @@ def build_global(active, engine=None):
     with ui.column().classes("w-full gap-1"):
         ui.label("Global markets").style("font-size:20px;font-weight:800;color:#14213d")
         gift = ui.html(gift_nifty.badge_html(gift_nifty.current())).classes("self-start")   # GIFT Nifty (information only)
-        note = ui.label("Prices from Yahoo Finance (free, can lag a few minutes). Refreshes every 15 seconds; a market marked "delayed" is open but Yahoo shows its price a few minutes late.").style(
+        note = ui.label("Prices from Yahoo Finance (free, can lag a few minutes). Refreshes every 15 seconds; a market marked delayed is open but Yahoo shows its price a few minutes late.").style(
             "font-size:12px;color:#64748b")
         view = ui.html("<i>loading...</i>").classes("w-full")
     state = {"quotes": {}, "at": 0.0, "busy": False}
