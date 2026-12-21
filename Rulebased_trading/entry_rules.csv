@@ -2,12 +2,12 @@ rule,value,what it does
 allow_ce,yes,yes = CALL (CE) entries allowed
 allow_pe,yes,yes = PUT (PE) entries allowed
 use_top_stocks,yes,yes = top stocks of TOP 5 NOW must agree (CE positive / PE negative)
-top_stocks,3,how many of the top 5 must agree
+top_stocks,1,how many of the top 5 must agree
 use_impact,yes,yes = Top-5 impact must agree (CE above 0 / PE below 0)
 use_breadth,yes,yes = market breadth must agree (CE: up count above the number below / PE: at or below)
 breadth_up_min,18,advancing-stocks number used by the breadth rule
 use_itm,yes,yes = in-the-money strike / no = at-the-money strike
-itm_points,400,points in the money from the spot (CE = spot minus this / PE = spot plus this / nearest strike) - 0 = use itm_steps instead
+itm_points,150,points in the money from the spot (CE = spot minus this / PE = spot plus this / nearest strike) - 0 = use itm_steps instead
 itm_steps,1,used only when itm_points is 0: how many strikes in the money
 lots,2,number of lots
 lot_size,65,quantity in one lot
@@ -25,8 +25,8 @@ near_min_points,5,"Red label in the strike range table only (it does not block a
 use_median,yes,"Off by default. CE entries only (PE is not checked). On: a CE order also needs the CE intrinsic value (at the strike of the newest signal row) to be above the middle of today's lowest and highest value for that strike, (MIN + MAX) / 2. Needs a few minutes of data: right at the start, MIN = MAX and nothing is above."
 auto_entry,yes,"Only for the automatic trader (start_live_auto.cmd). On: it sends the real BUY order the moment every rule passes, with no key press. It still obeys Max orders, Stop at and market hours. Off: it sends nothing."
 auto_gap_seconds,1,"Automatic trader only: the least wait between two orders, so one signal cannot fire a burst."
-add_step_points,8,"Automatic trader, second and later entries of the same side. CE: the synthetic future (strike + CE - PE) must be above the last CE entry's value by at least this many points; PE: below the last PE entry's. 0 = any move in your favour. Every other rule must pass again too."
-start_at,09:16,"Safety: no real order starts before this time, whatever the rules say (checked on every order, also when market hours only is off). 00:00 = no start limit of its own. Stop at works the other way: no new orders from that time."
+add_step_points,2,"Automatic trader, second and later entries of the same side. CE: the synthetic future (strike + CE - PE) must be above the last CE entry's value by at least this many points; PE: below the last PE entry's. 0 = any move in your favour. Every other rule must pass again too."
+start_at,09:19,"Safety: no real order starts before this time, whatever the rules say (checked on every order, also when market hours only is off). 00:00 = no start limit of its own. Stop at works the other way: no new orders from that time."
 use_oi,yes,Option sellers' view of the cumulative OI of ATM +- 3 strikes (the OPEN INTEREST box on the Live tab). More PUT OI than CALL OI = put writers dominate = support = only CE entries. More CALL OI than PUT OI = call writers dominate = resistance = only PE entries. It does not choose the side; it must agree with it. Needs the NiceGUI app running (the Streamlit dashboard does not share OI).
 sl_enabled,yes,"Needs the stop-loss window running (start_stoploss.cmd, can run all day). For every long option position it places a SELL stop-loss LIMIT order right after the buy fills, and checks every few tenths of a second that no open position is without one. Off: it places nothing. Close All cancels these stops before it sells."
 use_top20,yes,"NSE Top-20 contracts volume (the TOP 20 CONTRACTS bars on the Live tab): a CE entry needs more CALL volume than PUT volume, a PE entry needs more PUT volume than CALL volume. Needs the NiceGUI app running."
@@ -34,3 +34,6 @@ use_sf_open,yes,"The NIFTY synthetic future (ATM strike + CE - PE) against its o
 order_gap_on,yes,"Automatic trader only: after an entry, no new entry until the wait below has passed (both sides count; a restart does not forget it)."
 sl_points,50,"Trigger = the entry (fill) price minus this many points. Example: bought at 260, 20 points: the stop triggers at 240."
 order_gap_minutes,1,How many minutes to wait after an automatic entry before the next one (when the switch above is on).
+oi_min_diff_lakh,3,OI rule only: the gap between PE OI and CE OI must be larger than this many lakh (0 = any gap).
+use_strike_dir,yes,After the strike steps DOWN (25900 to 25850) there is no CE entry until it steps up again. After a step UP there is no PE entry until it steps down. Before the first step of the day both sides are allowed. Needs the NiceGUI app running.
+use_top5_move,yes,"Looks at the five stocks in TOP 5 NOW (Chg%): a CE entry needs at least ONE of them above +1%, a PE entry needs at least ONE below -1%. The others do not matter. Separate from 'Top stocks agree' (all must move the same way). Needs the NiceGUI app running."
