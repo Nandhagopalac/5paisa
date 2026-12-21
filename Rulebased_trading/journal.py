@@ -5,6 +5,7 @@ the contract, the spot and the rule checks that were true at that moment. Rows a
 changed later are the exit / profit and loss fields (filled from 5paisa or typed by you) and your notes.
 Nothing here can stop an order: a journal error is printed and ignored.
 """
+import csv
 import json
 import sqlite3
 from datetime import datetime, timedelta, timezone
@@ -98,8 +99,69 @@ def import_csv(directory, csv_name="rule_trades.csv"):
     return added
 
 
+SCRIP_MASTER = Path(__file__).resolve().parents[1] / "scrip_master.csv"
+
+
+def contracts_for(codes, master=None):
+    """{scrip code: (side, strike, expiry 'YYYY-MM-DD')} for the NIFTY-style option contracts among `codes`, read from scrip_master.csv."""
+    wanted = {str(code).strip() for code in codes if str(code).strip()}
+    found = {}
+    if not wanted:
+        return found
+    try:
+        with open(master or SCRIP_MASTER, newline="", encoding="utf-8", errors="ignore") as handle:
+            for row in csv.DictReader(handle):
+                code = str(row.get("ScripCode", "")).strip()
+                if code in wanted and str(row.get("ScripType", "")).upper() in ("CE", "PE"):
+                    try:
+                        strike = float(row.get("StrikeRate") or 0) or None
+                    except ValueError:
+                        strike = None
+                    expiry = str(row.get("Expiry", ""))[:10]
+                    try:
+                        expiry = datetime.strptime(expiry, "%Y-%m-%d").strftime("%Y-%m-%d")
+                    except ValueError:
+                        try:
+                            expiry = datetime.fromisoformat(str(row.get("Expiry", "")).strip()).strftime("%Y-%m-%d")
+                        except ValueError:
+                            pass
+                    found[code] = (str(row["ScripType"]).upper(), strike, expiry)
+                    if len(found) == len(wanted):
+                        break
+    except OSError:
+        pass
+    return found
+
+
+def fill_contracts(directory, master=None):
+    """Orders from a script have only a scrip code: write the side, strike and expiry on every row that lacks them.
+    Returns how many rows were completed. Never raises."""
+    try:
+        conn = connect(directory)
+        try:
+            missing = conn.execute("SELECT id, scrip_code, expiry FROM trades WHERE scrip_code != '' AND "
+                                   "(side IS NULL OR side = '' OR strike IS NULL)").fetchall()
+            if not missing:
+                return 0
+            known = contracts_for([r["scrip_code"] for r in missing], master)
+            done = 0
+            with conn:
+                for row in missing:
+                    hit = known.get(str(row["scrip_code"]).strip())
+                    if hit:
+                        conn.execute("UPDATE trades SET side=?, strike=?, expiry=COALESCE(NULLIF(expiry,''), ?) WHERE id=?",
+                                     (hit[0], hit[1], hit[2], row["id"]))
+                        done += 1
+            return done
+        finally:
+            conn.close()
+    except Exception:  # noqa: BLE001  - the journal must never stop anything
+        return 0
+
+
 def trades(directory, day_from=None, day_to=None, include=("sent", "failed", "paper", "skipped", "cancelled")):
     """Journal rows, newest first. `include` filters on the first word of the result."""
+    fill_contracts(directory)
     conn = connect(directory)
     try:
         sql, args = "SELECT * FROM trades WHERE 1=1", []

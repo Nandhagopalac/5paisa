@@ -272,3 +272,24 @@ class FillAndExitTimeTests(unittest.TestCase):
             conn.close()
             self.assertEqual(row["fill_time"], "2026-12-14 13:21:05")
             self.assertEqual(row["exit_time"], "2026-12-14 13:40:05")
+
+
+class ScriptOrderContractTests(unittest.TestCase):
+    def test_side_strike_and_expiry_are_filled_from_the_scrip_master(self):
+        import csv as _csv
+        import tempfile
+        from pathlib import Path
+        folder = tempfile.TemporaryDirectory()
+        master = Path(folder.name) / "scrip_master.csv"
+        with open(master, "w", newline="") as handle:
+            writer = _csv.writer(handle)
+            writer.writerow(["Exch", "ExchType", "ScripCode", "Name", "Expiry", "ScripType", "StrikeRate"])
+            writer.writerow(["N", "D", "58786", "NIFTY 22 Dec 2026 PE 26400.00", "2026-12-22", "PE", "26400"])
+            writer.writerow(["N", "D", "58790", "NIFTY 22 Dec 2026 PE 26500.00", "2026-12-22", "PE", "26500"])
+        directory = Path(folder.name)
+        journal.record_api_order({"ScripCode": 58786, "Qty": 65, "IsIntraday": False}, {"status": "0"},
+                                 {"Status": 2, "Message": "Access denied. Your IP is not authorized."}, "manual script", "why", directory)
+        self.assertEqual(journal.fill_contracts(directory, master), 1)
+        row = journal.trades(directory, include=("failed",))[0]
+        self.assertEqual((row["side"], row["strike"], row["expiry"]), ("PE", 26400.0, "2026-12-22"))
+        self.assertEqual(journal.fill_contracts(directory, master), 0)        # nothing left to complete
