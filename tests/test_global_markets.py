@@ -40,3 +40,28 @@ class GlobalMarketsTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StatusTests(unittest.TestCase):
+    NOW = 1_800_000_000
+    SESSION = (NOW - 3600, NOW + 3600)
+
+    def test_fresh_quote_is_live(self):
+        self.assertIn("live", gm.status_html(30, self.NOW - 30, self.SESSION, self.NOW))
+
+    def test_open_market_with_an_old_quote_is_delayed_not_closed(self):
+        shown = gm.status_html(15 * 60, self.NOW - 15 * 60, self.SESSION, self.NOW)
+        self.assertIn("delayed 15 min", shown)
+        self.assertNotIn("closed", shown)
+
+    def test_outside_the_session_it_is_closed(self):
+        self.assertIn("closed", gm.status_html(6 * 3600, self.NOW - 6 * 3600, (self.NOW + 7200, self.NOW + 9000), self.NOW))
+
+    def test_without_session_data_the_old_rule_applies(self):
+        self.assertIn("live", gm.status_html(600, self.NOW - 600, None, self.NOW))
+        self.assertIn("closed", gm.status_html(3600, self.NOW - 3600, None, self.NOW))
+
+    def test_session_is_read_from_the_answer(self):
+        payload = {"chart": {"result": [{"meta": {"currentTradingPeriod": {"regular": {"start": 10, "end": 20}}}}]}}
+        self.assertEqual(gm.parse_session(payload), (10, 20))
+        self.assertIsNone(gm.parse_session({}))

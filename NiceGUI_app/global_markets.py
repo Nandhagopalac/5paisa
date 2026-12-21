@@ -13,7 +13,9 @@ import requests
 INDIA = timezone(timedelta(hours=5, minutes=30))
 URL = "https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?interval=1d&range=1d"
 HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; market-dashboard)"}
-LIVE_WITHIN_SECONDS = 15 * 60      # a last trade older than this is shown as closed
+LIVE_WITHIN_SECONDS = 15 * 60      # outside a known trading session a last trade older than this is shown as closed
+FRESH_SECONDS = 120                # inside the session: a last trade up to this old is "live", older = "delayed" (Yahoo delays many indices ~15 min)
+SESSIONS = {}                      # symbol -> (regular session start, end) as UTC timestamps, from Yahoo's currentTradingPeriod
 
 GROUPS = [
     ("US", [("S&P 500", "^GSPC"), ("Dow Jones", "^DJI"), ("Nasdaq", "^IXIC"), ("S&P futures", "ES=F"), ("VIX (fear)", "^VIX")]),
@@ -37,10 +39,23 @@ def parse(payload):
         return None
 
 
+def parse_session(payload):
+    """(start, end) of today's regular trading session as UTC timestamps, or None."""
+    try:
+        regular = payload["chart"]["result"][0]["meta"]["currentTradingPeriod"]["regular"]
+        return int(regular["start"]), int(regular["end"])
+    except (KeyError, IndexError, TypeError, ValueError):
+        return None
+
+
 def fetch_one(symbol, session=requests):
     answer = session.get(URL.format(symbol=symbol), headers=HEADERS, timeout=6)
     answer.raise_for_status()
-    return parse(answer.json())
+    payload = answer.json()
+    found = parse_session(payload)
+    if found:
+        SESSIONS[symbol] = found
+    return parse(payload)
 
 
 def fetch_all(previous=None, session=requests):
@@ -61,6 +76,19 @@ def fetch_all(previous=None, session=requests):
     return result
 
 
+def status_html(age, stamp, session, now_ts):
+    """live = the last trade is fresh; delayed = the market is in session but the quote is older (Yahoo delays many indices);
+    closed = outside the session."""
+    if age is None:
+        return ""
+    in_session = bool(session) and session[0] <= now_ts <= session[1]
+    if age <= FRESH_SECONDS or (not session and age <= LIVE_WITHIN_SECONDS):
+        return '<span style="color:#16a34a">● live</span>'
+    if in_session:
+        return f'<span style="color:#d97706">● delayed {max(1, round(age / 60))} min</span>'
+    return f'<span style="color:#94a3b8">closed {datetime.fromtimestamp(stamp, INDIA):%a %H:%M}</span>'
+
+
 def _row(name, symbol, quotes, now):
     quote = quotes.get(symbol)
     if not quote:
@@ -70,9 +98,7 @@ def _row(name, symbol, quotes, now):
     pct = (change / previous * 100) if previous else None
     color = "#16a34a" if (change or 0) > 0 else "#dc2626" if (change or 0) < 0 else "#64748b"
     age = now.timestamp() - stamp if stamp else None
-    live = age is not None and age <= LIVE_WITHIN_SECONDS
-    status = ('<span style="color:#16a34a">● live</span>' if live
-              else f'<span style="color:#94a3b8">closed {datetime.fromtimestamp(stamp, INDIA):%a %H:%M}</span>' if stamp else "")
+    status = status_html(age, stamp, SESSIONS.get(symbol), now.timestamp())
     decimals = 4 if price < 10 and symbol.endswith("=X") else 2
     arrow = "▲" if (change or 0) > 0 else "▼" if (change or 0) < 0 else ""
     move = f'<span style="color:{color};font-weight:700">{arrow} {change:+,.{decimals}f} ({pct:+.2f}%)</span>' if change is not None else "-"
