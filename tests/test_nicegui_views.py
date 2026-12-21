@@ -185,6 +185,10 @@ class EveryModuleImportsTests(unittest.TestCase):
     def test_every_nicegui_module_can_be_imported(self):
         """A typo in any page module stops the whole app at start-up, so import them all."""
         import importlib
+        try:
+            import nicegui  # noqa: F401
+        except ImportError:
+            self.skipTest("nicegui is not installed here")
         for name in ("app", "global_tab", "global_markets", "gift_nifty", "history_tab", "journal_tab", "live_tab", "rules_tab",
                      "race_log", "race_study", "profile", "views", "engine"):
             importlib.import_module(f"NiceGUI_app.{name}")
