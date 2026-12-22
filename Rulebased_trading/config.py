@@ -22,6 +22,8 @@ class Settings:
     oi_min_diff_lakh: int = 0          # ... by more than this many lakh (cumulative OI of ATM +- 3 strikes)
     use_top20: bool = False            # Top-20 contracts rule: CE entry needs more CE than PE volume, PE entry the opposite
     use_sf_open: bool = False          # synthetic future rule: CE entry needs it above the day's open, PE entry below it
+    use_sectors: bool = False          # sector rule: CE needs at least sectors_min sectors up, PE at least sectors_min sectors down
+    sectors_min: int = 8               # how many of the sectors (the grouped rows of the stock table) must agree
     use_top5_move: bool = False        # any one of the TOP 5 NOW stocks moved more than 1%: above +1% for CE, below -1% for PE
     use_strike_dir: bool = False       # strike direction rule: no CE entry after the strike stepped down, no PE entry after it stepped up
     use_median: bool = False           # BUY only while the leg's intrinsic is above today's median (MIN + MAX) / 2
@@ -53,11 +55,11 @@ class Settings:
     near_max_pct: int = 80             # range table label only: "near maximum" from this % of MIN to MAX
 
 
-_BOOLS = {"allow_ce", "allow_pe", "use_top_stocks", "use_impact", "use_breadth", "use_itm", "use_median", "use_oi", "use_top20", "use_sf_open", "use_top5_move", "use_strike_dir", "order_gap_on", "intraday", "market_hours_only", "confirm_order",
+_BOOLS = {"allow_ce", "allow_pe", "use_top_stocks", "use_impact", "use_breadth", "use_itm", "use_median", "use_oi", "use_top20", "use_sf_open", "use_sectors", "use_top5_move", "use_strike_dir", "order_gap_on", "intraday", "market_hours_only", "confirm_order",
           "signal_buy_only", "signal_show_no_buy", "auto_entry", "sl_enabled",
           "signal_strike_trend"}
 _INTS = {"top_stocks": 1, "breadth_up_min": 0, "itm_steps": 1, "itm_points": 0, "lots": 1, "lot_size": 1,
-         "max_orders": 1, "signal_lookback": 1, "near_max_pct": 1, "near_min_points": 0, "auto_gap_seconds": 1, "order_gap_minutes": 1,
+         "max_orders": 1, "signal_lookback": 1, "near_max_pct": 1, "near_min_points": 0, "auto_gap_seconds": 1, "order_gap_minutes": 1, "sectors_min": 1,
          "add_step_points": 0, "oi_min_diff_lakh": 0, "sl_points": 1, "sl_gap": 0}
 _RETIRED = {"buy_streak"}   # BUY-in-a-row rule was removed; an old line in entry_rules.csv is ignored
 _YES = {"yes", "y", "true", "1", "on"}

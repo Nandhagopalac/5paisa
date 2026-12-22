@@ -182,3 +182,45 @@ class Top5MoveTests(unittest.TestCase):
         self.assertTrue(next(c for c in checks if "top-5 stock" in c.name).ok)
         off = rules.evaluate("PE", [], {"top5": self.TOP5}, 0, config.Settings(use_top_stocks=False, use_impact=False, use_breadth=False))
         self.assertFalse(any("top-5 stock" in c.name for c in off))
+
+
+class SectorsRuleTests(unittest.TestCase):
+    MIXED = {"up": 9, "down": 5, "total": 15}
+
+    def test_ce_needs_enough_sectors_up_and_pe_enough_down(self):
+        self.assertTrue(rules.sectors_check("CE", self.MIXED, 8).ok)
+        self.assertFalse(rules.sectors_check("PE", self.MIXED, 8).ok)
+        self.assertTrue(rules.sectors_check("PE", {"up": 3, "down": 12, "total": 15}, 8).ok)
+        self.assertTrue(rules.sectors_check("CE", self.MIXED, 9).ok)          # exactly the minimum counts
+        self.assertFalse(rules.sectors_check("CE", self.MIXED, 10).ok)
+        self.assertIn("9 up · 5 down of 15 sectors", rules.sectors_check("CE", self.MIXED, 8).detail)
+
+    def test_missing_data_fails_closed(self):
+        self.assertFalse(rules.sectors_check("CE", None, 8).ok)
+        self.assertFalse(rules.sectors_check("PE", {"up": 1}, 8).ok)
+
+    def test_off_by_default_and_judged_when_on(self):
+        self.assertFalse(config.Settings().use_sectors)
+        self.assertEqual(config.Settings().sectors_min, 8)
+        cfg = config.parse("use_sectors,yes\nsectors_min,10")
+        self.assertTrue(cfg.use_sectors)
+        self.assertEqual(cfg.sectors_min, 10)
+        on = config.Settings(use_sectors=True, sectors_min=8, use_top_stocks=False, use_impact=False, use_breadth=False)
+        checks = rules.evaluate("CE", [], {"sectors": self.MIXED}, 0, on)
+        self.assertTrue(next(c for c in checks if c.name.startswith("Sectors")).ok)
+        off = rules.evaluate("CE", [], {"sectors": self.MIXED}, 0, config.Settings(use_top_stocks=False, use_impact=False, use_breadth=False))
+        self.assertFalse(any(c.name.startswith("Sectors") for c in off))
+
+
+class SectorCountTests(unittest.TestCase):
+    def test_engine_counts_the_sector_headings(self):
+        try:
+            from NiceGUI_app.engine import Engine
+        except ImportError:
+            self.skipTest("nicegui is not installed here")
+        engine = Engine.__new__(Engine)
+        engine._sector_map = {"A": "Banks", "B": "Banks", "C": "IT", "D": "Auto", "E": "Metals"}
+        rows = [{"sym": "A", "wt": 5.0, "pct": 1.0, "imp": 0.05}, {"sym": "B", "wt": 5.0, "pct": 3.0, "imp": 0.15},
+                {"sym": "C", "wt": 4.0, "pct": -2.0, "imp": -0.08}, {"sym": "D", "wt": 3.0, "pct": 0.0, "imp": 0.0},
+                {"sym": "E", "wt": 2.0, "pct": -1.0, "imp": -0.02}, {"sym": "Z", "wt": 1.0, "pct": 9.0, "imp": 0.09}]
+        self.assertEqual(engine._sector_counts(rows), {"up": 1, "down": 2, "total": 4})   # Banks up; IT, Metals down; Auto flat; "Other" left out

@@ -446,6 +446,22 @@ class Engine:
         except OSError:
             pass
 
+    def _sector_counts(self, weighted):
+        """{"up", "down", "total"}: how many sectors (the heading rows of the stock table, "Other" left out) are up / down by their
+        weight-averaged Chg%. None without sector data."""
+        try:
+            if getattr(self, "_sector_map", None) is None:
+                from Option_chain import nifty_sectors
+                self._sector_map = nifty_sectors.load_sectors()
+            from Option_chain import nifty_sectors
+            groups = [g for g in nifty_sectors.group_by_sector(weighted, self._sector_map)
+                      if g["name"] != nifty_sectors.OTHER and g["pct"] is not None]
+        except Exception:   # noqa: BLE001  - a sector problem must never stop the dashboard
+            return None
+        if not groups:
+            return None
+        return {"up": sum(1 for g in groups if g["pct"] > 0), "down": sum(1 for g in groups if g["pct"] < 0), "total": len(groups)}
+
     def _share_with_trader(self, now, stocks, spot):
         """Write the numbers the rule trader / automatic trader read (Rulebased_trading/snapshot.py, the same file the Streamlit
         dashboard writes), about twice a second. Never from demo prices, never from saved (old) stock prices, never when closed."""
@@ -464,6 +480,7 @@ class Engine:
                             "losers": sum(1 for r in weighted if r["pct"] < 0),
                             "unchanged": sum(1 for r in weighted if r["pct"] == 0),
                             "top5": [{"sym": r["sym"], "pct": r["pct"], "imp": r["imp"]} for r in weighted[:5]],
+                            "sectors": self._sector_counts(weighted),
                             "oi": self._oi_for_rules(), **self._more_for_rules()})
         except Exception:   # the dashboard must go on if the file cannot be written
             pass
@@ -651,6 +668,7 @@ class Engine:
                         "gainers": sum(1 for r in weighted if r["pct"] > 0),
                         "losers": sum(1 for r in weighted if r["pct"] < 0),
                         "top5": [{"sym": r["sym"], "pct": r["pct"], "imp": r["imp"]} for r in weighted[:5]],
+                        "sectors": self._sector_counts(weighted),
                         "oi": self._oi_for_rules(), **self._more_for_rules()}
         side = rules.market_side(snapshot, cfg.breadth_up_min, cfg.top_stocks if cfg.use_top_stocks else 0)
         day = now.date().isoformat()

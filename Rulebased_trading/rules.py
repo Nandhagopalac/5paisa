@@ -84,7 +84,7 @@ def evaluate(side, rows, snapshot, now_seconds, settings=None, ranges=None):
         checks.append(median_check(side, rows, ranges) if side == "CE"
                       else Check("Median rule", True, "CE only (not used for PE)"))
     needs_data = (cfg.use_top_stocks or cfg.use_impact or cfg.use_breadth or cfg.use_oi or cfg.use_top20
-                  or cfg.use_sf_open or cfg.use_strike_dir or cfg.use_top5_move)
+                  or cfg.use_sf_open or cfg.use_strike_dir or cfg.use_top5_move or cfg.use_sectors)
     if snapshot is None and needs_data:
         checks.append(Check("Live dashboard data (< 5 s old)", False, "no fresh data - is the dashboard running?"))
         return checks
@@ -115,6 +115,8 @@ def evaluate(side, rows, snapshot, now_seconds, settings=None, ranges=None):
         checks.append(top20_check(side, snapshot.get("top20")))
     if cfg.use_sf_open:
         checks.append(sf_open_check(side, snapshot.get("sf"), snapshot.get("day_open"), snapshot.get("day_open_at")))
+    if cfg.use_sectors:
+        checks.append(sectors_check(side, snapshot.get("sectors"), cfg.sectors_min))
     if cfg.use_top5_move:
         checks.append(top5_move_check(side, snapshot.get("top5")))
     if cfg.use_strike_dir:
@@ -164,6 +166,17 @@ def top5_move_check(side, top5, limit=TOP5_MOVE_PCT):
     hits = [m for m in moves if (m[1] > limit if side == "CE" else m[1] < -limit)]
     shown = ", ".join(f"{sym} {pct:+.2f}%" for sym, pct in (hits or moves))
     return Check(name, bool(hits), shown)
+
+
+def sectors_check(side, sectors, minimum):
+    """Sector rule: CE needs at least `minimum` sectors up (Chg% above 0), PE at least `minimum` sectors down. A sector's Chg% is the
+    weight-averaged change of its stocks (the heading rows of the stock table). sectors = {"up": n, "down": n, "total": n}."""
+    name = f"Sectors: at least {minimum} up" if side == "CE" else f"Sectors: at least {minimum} down"
+    try:
+        up, down, total = int(sectors["up"]), int(sectors["down"]), int(sectors["total"])
+    except (KeyError, TypeError, ValueError):
+        return Check(name, False, "no sector data from the dashboard (is the NiceGUI app running?)")
+    return Check(name, (up if side == "CE" else down) >= minimum, f"{up} up · {down} down of {total} sectors")
 
 
 def strike_dir_check(side, direction):
