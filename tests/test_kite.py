@@ -107,3 +107,18 @@ class OrdererTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LoginListenerTests(unittest.TestCase):
+    def test_token_is_picked_up_from_the_redirect(self):
+        import threading
+        import urllib.request
+        from kite import login
+        result = {}
+        thread = threading.Thread(target=lambda: result.update(token=login.wait_for_token(port=38123, timeout=10)))
+        thread.start()
+        import time
+        time.sleep(0.5)
+        urllib.request.urlopen("http://127.0.0.1:38123/?status=success&request_token=ABC123&action=login").read()
+        thread.join(10)
+        self.assertEqual(result["token"], "ABC123")

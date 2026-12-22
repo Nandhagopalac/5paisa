@@ -14,7 +14,7 @@ only the order goes to Zerodha.
 
 ## Every trading day
 ```
-python -m kite.login          # open the link, log in, paste the address you land on (token valid until ~6 am next day)
+python -m kite.login          # opens the browser, you log in, the token is picked up by itself (redirect URL http://localhost:3003; paste fallback)
 python -m kite.place_order --side CE --strike 25400 --expiry 2026-12-29 --lots 1      # dry run: shows the order only
 python -m kite.place_order ... --confirm                                              # sends ONE real order
 python -m kite.auto                  # automatic trader, market orders
