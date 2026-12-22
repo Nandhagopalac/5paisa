@@ -1,0 +1,36 @@
+# Zerodha Kite (new, separate from the 5paisa code)
+
+Nothing outside this `kite` folder was changed. The 5paisa Streamlit / NiceGUI / traders work exactly as before.
+The automatic trader here uses the **same entry rules, safety limits and dashboard feed** as `Rulebased_trading/auto.py`;
+only the order goes to Zerodha.
+
+## One-time setup
+1. Kite Connect app at https://developers.kite.trade (needs a Kite Connect subscription). Set the app's *Redirect URL* to
+   `http://127.0.0.1` (the page will not load after login - that is fine, you only copy the address).
+2. **Static IP**: Zerodha rejects API orders from an IP that is not registered (developer console, profile, IP whitelist).
+   Same issue you had with 5paisa: use IPv4, and a fixed IP (ISP static IP or a VPS), not a hotspot.
+3. `pip install requests` (already installed). Copy `kite/kite_config.example.ini` to `kite/kite_config.ini`, fill in
+   `api_key` and `api_secret`. That file is git-ignored.
+
+## Every trading day
+```
+python -m kite.login          # open the link, log in, paste the address you land on (token valid until ~6 am next day)
+python -m kite.place_order --side CE --strike 25400 --expiry 2026-12-29 --lots 1      # dry run: shows the order only
+python -m kite.place_order ... --confirm                                              # sends ONE real order
+python -m kite.auto                  # automatic trader, market orders
+python -m kite.auto --order limit    # automatic trader, limit orders at last price + limit_buffer
+```
+Keep the NiceGUI dashboard running (it writes the numbers the trader reads), and run **only one** automatic trader
+(5paisa or Kite) at a time.
+
+## Notes
+- Market orders carry `market_protection` (default 2 %). Zerodha rejects market orders without it. Limit orders have a price
+  instead; one that does not fill stays open in Kite until you cancel it (still counts toward Max orders).
+- Product: intraday setting on the Rules page = MIS, otherwise NRML. Quantity = lots x lot size from the rules page.
+- Contracts: the rules pick the strike with the 5paisa scrip master; it is translated to the Kite tradingsymbol
+  (NIFTY<expiry><strike>CE/PE) from Kite's instrument list (downloaded once a day).
+- Real orders only while `auto_entry` is on, in market hours, within Max orders - all from the existing rules.
+- The trade log and daily order count are shared with the 5paisa trader (same `data/history` files).
+- NOT tested against the real Kite servers (written from the API docs; unit tests use a fake). First run: use
+  `place_order` with a dry run, then one small `--confirm` order.
+- Not included yet: stop-loss watcher, journal fill from Kite order book, Close All (later).
