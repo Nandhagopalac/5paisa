@@ -26,6 +26,7 @@ def main():
     def make():
         return orderer.KiteOrderer(mine.order)
 
+    client.load_config()   # stops here with a clear message when kite_config.ini is missing
     fast_order.FastOrderer = make   # auto.run builds its orderer from this name
     sys.argv = [sys.argv[0]] + rest
     print(f"KITE · {mine.order.upper()} orders")

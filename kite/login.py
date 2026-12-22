@@ -29,4 +29,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except client.KiteError as error:
+        raise SystemExit(f"Kite: {error}")
