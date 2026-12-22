@@ -34,3 +34,6 @@ Keep the NiceGUI dashboard running (it writes the numbers the trader reads), and
 - NOT tested against the real Kite servers (written from the API docs; unit tests use a fake). First run: use
   `place_order` with a dry run, then one small `--confirm` order.
 - Not included yet: stop-loss watcher, journal fill from Kite order book, Close All (later).
+
+## Double-click files (no typing)
+`start_login.cmd` (every morning), `start_auto_market.cmd`, `start_auto_limit.cmd` - each opens its own window.
