@@ -170,7 +170,7 @@ def table_html(samples, highs, seconds=60):
 
 # ---------------- the race: deep in-the-money intrinsic (CE vs PE) and deep out-of-the-money price (CE vs PE) ----------------
 RACE_OFFSET = 500        # "deep" in the money: this many points inside ATM
-OTM_OFFSET = 200         # out of the money: this many points outside ATM (500 points out is a Rs 2-4 option that hardly moves)
+OTM_OFFSET = 100         # out of the money: this many points outside ATM
 RACE_LOOKBACK = 300      # seconds: how far back the race is measured
 RACE_MIN_LEAD = 4.0      # points: below this lead nobody is winning, no signal (in the money)
 OTM_MIN_LEAD = 1.0       # out of the money prices are small, so a smaller lead already counts
