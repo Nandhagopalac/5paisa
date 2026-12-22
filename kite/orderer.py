@@ -4,11 +4,12 @@ import time
 from datetime import date
 
 from kite import client
+from Option_chain import synthetic_future as core
 from Rulebased_trading import journal
 
 
 class KiteOrderer:
-    def __init__(self, order_type="MARKET", kite=None, instruments=None):
+    def __init__(self, order_type="MARKET", kite=None, instruments=None, prewarm=True):
         self.order_type = order_type.upper()
         if self.order_type not in ("MARKET", "LIMIT"):
             raise client.KiteError("order type must be MARKET or LIMIT")
@@ -16,6 +17,22 @@ class KiteOrderer:
         self.kite.profile()   # fails clearly when today's login is missing or expired
         self.instruments = instruments if instruments is not None else self.kite.instruments()
         self.symbols = {}
+        self.index = {(r.get("instrument_type"), float(r["strike"]), r["expiry"][:10]): (r["tradingsymbol"], int(r["lot_size"]))
+                      for r in self.instruments if r.get("name") == "NIFTY" and r.get("segment") == "NFO-OPT"}
+        if prewarm:
+            self.prewarm()
+
+    def prewarm(self):
+        """Translate every NIFTY option scrip code of the next two expiries now, so the first order does not wait for it."""
+        try:
+            contracts = core.load_contracts()
+            for expiry in core.upcoming_expiries(contracts, limit=2):
+                for row in contracts[contracts["Expiry"] == expiry].itertuples():
+                    found = self.index.get((row.Type, float(row.Strike), expiry.isoformat()))
+                    if found:
+                        self.symbols[str(row.ScripCode)] = found
+        except Exception:  # noqa: BLE001 - only a speed-up; the first order then looks the code up itself
+            pass
 
     def warm(self):
         try:
@@ -30,7 +47,8 @@ class KiteOrderer:
             if not found or not found[1]:
                 raise client.KiteError(f"scrip code {code} is not in scrip_master.csv")
             side, strike, expiry = found
-            self.symbols[code] = client.option_symbol(self.instruments, side, strike, date.fromisoformat(expiry))
+            self.symbols[code] = (self.index.get((side, float(strike), expiry))
+                                  or client.option_symbol(self.instruments, side, strike, date.fromisoformat(expiry)))
         return self.symbols[code]
 
     def place(self, scrip_code, qty, intraday=False):

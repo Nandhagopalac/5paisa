@@ -71,7 +71,7 @@ class ClientTests(unittest.TestCase):
 class OrdererTests(unittest.TestCase):
     def make(self, kind="MARKET", **kw):
         kite = FakeKite(**kw)
-        o = orderer.KiteOrderer(kind, kite=kite, instruments=INSTRUMENTS)
+        o = orderer.KiteOrderer(kind, kite=kite, instruments=INSTRUMENTS, prewarm=False)
         o.symbols["555"] = ("NIFTY2612925400CE", 75)
         return o, kite
 
@@ -95,12 +95,13 @@ class OrdererTests(unittest.TestCase):
 
     def test_bad_order_type(self):
         with self.assertRaises(client.KiteError):
-            orderer.KiteOrderer("STOP", kite=FakeKite(), instruments=[])
+            orderer.KiteOrderer("STOP", kite=FakeKite(), instruments=[], prewarm=False)
 
     def test_scrip_code_is_translated_through_the_scrip_master(self):
         o, _ = self.make()
         with mock.patch("kite.orderer.journal.contracts_for", return_value={"9": ("CE", 25400.0, "2026-12-29")}):
             self.assertEqual(o.symbol_for("9")[0], "NIFTY2612925400CE")
+            self.assertEqual(o.index[("CE", 25400.0, "2026-12-29")], ("NIFTY2612925400CE", 75))
             with self.assertRaises(client.KiteError):
                 o.symbol_for("10")
 
