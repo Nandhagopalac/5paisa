@@ -40,7 +40,7 @@ Keep the NiceGUI dashboard running (it writes the numbers the trader reads), and
 
 ## Close everything (cancel entry)
 `start_close_all.cmd` (or `python -m kite.close_all`): cancels every open order (limit, market, stop-loss, AMO) and closes every
-open position with a market order, all at the same time; asks for one key (Y); `--yes` skips it. `start_close_all_practice.cmd`
+open position with a market order, all at the same time; asks for one key (any key closes, Esc or N stops); `--yes` skips it. `start_close_all_practice.cmd`
 only shows what it would do. Untested against the real Kite servers: try the practice file first.
 
 ## Manual order with questions

@@ -4,7 +4,7 @@
 2. closes every open position with a MARKET order on the opposite side (long -> SELL, short -> BUY), all at the same time
 3. checks the positions again and repeats once if something is left
 
-It asks for ONE key (Y) first; --yes skips that; --dry-run only shows what it would do. REAL orders."""
+It asks for ONE key first (any key closes, Esc or N stops); --yes skips that; --dry-run only shows what it would do. REAL orders."""
 import argparse
 import sys
 import time
@@ -84,14 +84,14 @@ def main():
             print(f"  open order: {text}")
         for e, symbol, side, qty, product in exits(kite.positions()):
             print(f"  open position: will {side} {qty} {symbol} ({product})")
-        print("CLOSE EVERYTHING above with real orders?  Press Y to go, any other key to stop: ", end="", flush=True)
+        print("CLOSE EVERYTHING above with real orders?  Press ANY key to close now (Esc or N to stop): ", end="", flush=True)
         try:
             import msvcrt
             key = msvcrt.getwch()
         except ImportError:
             key = input()[:1]
-        print(key)
-        if key.lower() != "y":
+        print()
+        if key in ("\x1b", "\x03") or key.lower() == "n":
             sys.exit("Stopped. Nothing sent.")
     sys.exit(1 if close_all(kite, args.dry_run) else 0)
 
