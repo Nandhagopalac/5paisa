@@ -1,4 +1,5 @@
-"""Place ONE test order by hand (nothing is sent unless you add --confirm):
+"""Place ONE order by hand. With no options it asks for everything (side, strike, expiry, lots, market/limit, price).
+With options nothing is sent unless you add --confirm:
 
     python -m kite.place_order --side CE --strike 25400 --expiry 2026-12-29 --lots 1
     python -m kite.place_order --side PE --strike 25400 --expiry 2026-12-29 --lots 1 --order limit --price 80 --confirm
@@ -11,11 +12,44 @@ from Rulebased_trading import journal
 from Rulebased_trading.trader import HISTORY_DIR
 
 
+def ask(text, default=None):
+    answer = input(f"{text}" + (f" [{default}]" if default not in (None, "") else "") + ": ").strip()
+    return answer or (str(default) if default is not None else "")
+
+
+def nearest_expiry(instruments):
+    today = date.today().isoformat()
+    return min(r["expiry"][:10] for r in instruments
+               if r.get("name") == "NIFTY" and r.get("segment") == "NFO-OPT" and r["expiry"][:10] >= today)
+
+
+def interactive(kite):
+    """Ask for everything (no command-line options): side, strike, expiry, lots, order type, price."""
+    instruments = kite.instruments()
+    side = ask("Side CE or PE").upper()
+    strike = float(ask("Strike (for example 25400)"))
+    expiry = date.fromisoformat(ask("Expiry (YYYY-MM-DD)", nearest_expiry(instruments)))
+    lots = int(ask("Lots", 1))
+    kind = ask("Order type market / limit", "limit").lower()
+    price = None
+    if kind == "limit":
+        symbol, _ = client.option_symbol(instruments, side, strike, expiry)
+        try:
+            suggestion = round(kite.ltp(symbol) + kite.config["limit_buffer"], 2)
+        except client.KiteError as error:
+            suggestion = None
+            print(f"(last price not available: {error})")
+        price = float(ask("Limit price", suggestion))
+    intraday = ask("Intraday MIS? y/n", "n").lower().startswith("y")
+    return argparse.Namespace(side=side, strike=strike, expiry=expiry, lots=lots, order=kind, price=price,
+                              intraday=intraday, confirm=False)
+
+
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--side", choices=("CE", "PE"), required=True)
-    p.add_argument("--strike", type=float, required=True)
-    p.add_argument("--expiry", type=date.fromisoformat, required=True)
+    p.add_argument("--side", choices=("CE", "PE"))
+    p.add_argument("--strike", type=float)
+    p.add_argument("--expiry", type=date.fromisoformat)
     p.add_argument("--lots", type=int, default=1)
     p.add_argument("--order", choices=("market", "limit"), default="market")
     p.add_argument("--price", type=float, help="limit price (default: last price + limit_buffer)")
@@ -23,6 +57,11 @@ def main():
     p.add_argument("--confirm", action="store_true", help="really send it")
     a = p.parse_args()
     kite = client.Kite(access_token=client.load_token())
+    if not (a.side and a.strike and a.expiry):   # nothing given on the command line: ask for everything
+        a = interactive(kite)
+        ask_to_send = True
+    else:
+        ask_to_send = False
     symbol, lot = client.option_symbol(kite.instruments(), a.side, a.strike, a.expiry)
     qty = lot * a.lots
     price = None
@@ -30,7 +69,11 @@ def main():
         price = a.price or kite.ltp(symbol) + kite.config["limit_buffer"]
     print(f"BUY {symbol} · {qty} qty ({a.lots} lot) · {a.order.upper()}" + (f" @ {price:.2f}" if price else "")
           + (" · intraday MIS" if a.intraday else " · NRML"))
-    if not a.confirm:
+    if ask_to_send:
+        if ask("Send this REAL order? type y to send").lower() != "y":
+            print("Nothing sent.")
+            return
+    elif not a.confirm:
         print("Dry run: nothing sent. Add --confirm to place it.")
         return
     now = journal.now_ist()

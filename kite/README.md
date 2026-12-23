@@ -42,3 +42,8 @@ Keep the NiceGUI dashboard running (it writes the numbers the trader reads), and
 `start_close_all.cmd` (or `python -m kite.close_all`): cancels every open order (limit, market, stop-loss, AMO) and closes every
 open position with a market order, all at the same time; asks for one key (Y); `--yes` skips it. `start_close_all_practice.cmd`
 only shows what it would do. Untested against the real Kite servers: try the practice file first.
+
+## Manual order with questions
+`start_manual_order.cmd` (or `python -m kite.place_order` with no options) asks side, strike, expiry, lots, market/limit and the
+limit price (suggested: last price + limit_buffer), then asks `y` before sending. The automatic trader asks nothing: it picks
+the strike itself from the rules (ITM points, live spot) using scrip_master.csv.
