@@ -78,37 +78,53 @@ def _indian(value):
     return ",".join(([head] if head else []) + groups + [tail])
 
 
+def strength(gap):
+    """Plain word for the gap between the CE and PE share (percentage points)."""
+    return "Balanced" if gap < 1 else "Slight" if gap < 3 else "Clear" if gap < 8 else "Strong"
+
+
 def card_html(data, atm=None, change=None):
     title = "NIFTY OPTIONS · VOLUME · 5PAISA WEBSOCKET"
     if not data or (data["n_ce"] + data["n_pe"] == 0):
         return (f'<div class="card"><h4>{title}</h4><div style="font-size:11px;color:#64748b">Waiting for WebSocket volume ticks '
                 '(they start when the WebSocket is connected in market hours).</div></div>')
     call, put = data["ce"], data["pe"]
-    leader = "CE" if call > put else "PE" if put > call else "Equal"
-    biggest = max(call, put, 1)
-    bars = ""
-    for label, volume, color in (("CE", call, "#16a36a"), ("PE", put, "#e34b4b")):
-        bars += ('<div style="display:grid;grid-template-columns:30px minmax(80px,1fr) 115px;align-items:center;'
-                 f'gap:8px;margin:5px 0;font-size:11px"><b>{label}</b>'
-                 '<div style="height:12px;background:#e2e8f0;border-radius:6px;overflow:hidden">'
-                 f'<div style="width:{volume / biggest * 100:.2f}%;height:100%;background:{color};border-radius:6px"></div></div>'
-                 f'<span style="text-align:right;font-variant-numeric:tabular-nums">{_indian(volume)}</span></div>')
     ce_pct = share(data)
-    wins = {"CE": ("CE WINS", "#16a36a", ce_pct), "PE": ("PE WINS", "#e34b4b", 100 - ce_pct)}.get(leader)
-    result = (f'<b style="color:{wins[1]};font-size:13px">{wins[0]} {wins[2]:.1f}%</b>'
-              f' · CE {ce_pct:.1f}% / PE {100 - ce_pct:.1f}% · lead {_indian(abs(call - put))}') if wins else "CE and PE volumes are equal (50.0%)"
+    pe_pct = 100 - ce_pct
+    gap = abs(ce_pct - pe_pct)
+    leader = "CE" if ce_pct > 50 else "PE" if ce_pct < 50 else None
+    word = strength(gap)
+    color = "#64748b" if word == "Balanced" or not leader else ("#16a36a" if leader == "CE" else "#e34b4b")
+    lean = {"CE": "leans UP (more call trading)", "PE": "leans DOWN (more put trading)"}.get(leader, "no clear lean")
+    headline = (f'<b style="color:{color};font-size:14px">{word if word != "Balanced" else "Balanced"}'
+                f'{" · " + leader + " ahead" if leader and word != "Balanced" else ""}</b>'
+                f' <span style="color:#475569">· {lean}</span>')
+    # the meter: CE left, PE right, zoomed to 40 - 60 % because the shares hardly ever leave that band
+    position = min(max((pe_pct - 40) / 20 * 100, 0), 100)
+    left, width = (50, position - 50) if position >= 50 else (position, 50 - position)
+    meter = ('<div style="margin:8px 0 2px"><div style="position:relative;height:12px;background:#e2e8f0;border-radius:6px">'
+             f'<div style="position:absolute;left:{left:.1f}%;width:{width:.1f}%;top:0;height:100%;background:{color};border-radius:6px"></div>'
+             '<div style="position:absolute;left:50%;top:-3px;width:2px;height:18px;background:#334155"></div>'
+             f'<div style="position:absolute;left:calc({position:.1f}% - 5px);top:-2px;width:10px;height:16px;border-radius:5px;background:{color};border:2px solid #fff"></div></div>'
+             '<div style="display:flex;justify-content:space-between;font-size:10px;color:#64748b;margin-top:3px">'
+             f'<span style="color:#16a36a;font-weight:700">◀ CE wins · {ce_pct:.1f}%</span><span>50 / 50</span>'
+             f'<span style="color:#e34b4b;font-weight:700">{pe_pct:.1f}% · PE wins ▶</span></div></div>')
     if change is None:
-        result += ' · <span style="color:#94a3b8">change: measuring ...</span>'
+        trend = '<span style="color:#94a3b8">last minute: measuring ...</span>'
     else:
         points, seconds = change
-        if abs(points) < 0.005:
-            result += f' · <span style="color:#64748b">■ no change in {seconds:.0f} s</span>'
+        # points = change of the CE share. If the leader's share grows the lead gets stronger, otherwise it shrinks.
+        moving = "CE" if points > 0 else "PE"
+        if abs(points) < 0.02:
+            trend = f'<span style="color:#64748b">■ last {seconds:.0f} s: no real change</span>'
+        elif leader and moving == leader:
+            trend = f'<b style="color:{color}">{"▲" if leader == "CE" else "▼"} last {seconds:.0f} s: {leader} lead getting stronger</b>'
+        elif leader:
+            trend = f'<b style="color:#b45309">last {seconds:.0f} s: {leader} lead shrinking ({moving} catching up)</b>'
         else:
-            up = points > 0   # CE share rising = CE gaining
-            result += (f' · <b style="color:{"#16a36a" if up else "#e34b4b"}">{"▲ CE gaining" if up else "▼ PE gaining"} '
-                       f'{abs(points):.2f} pt in {seconds:.0f} s</b>')
+            trend = f'<b style="color:{"#16a36a" if moving == "CE" else "#e34b4b"}">last {seconds:.0f} s: {moving} gaining</b>'
     age = f" · newest tick {data['age']:.1f} s ago" if data["age"] is not None else ""
-    return (f'<div class="card"><h4>{title}</h4>{bars}'
-            f'<div style="font-size:11px;color:#475569;margin-top:7px">{result}</div>'
-            f'<div style="font-size:10px;color:#64748b;margin-top:3px">NIFTY strikes {escape(str(atm or "ATM"))} ± {EACH_SIDE} '
-            f'({data["n_ce"]} CE / {data["n_pe"]} PE ticking){age} · information only</div></div>')
+    return (f'<div class="card"><h4>{title}</h4><div style="margin-top:4px;font-size:12px">{headline}</div>{meter}'
+            f'<div style="font-size:11px;margin-top:5px">{trend}</div>'
+            f'<div style="font-size:10px;color:#64748b;margin-top:3px">Volume today: CE {_indian(call)} · PE {_indian(put)} '
+            f'· strikes {escape(str(atm or "ATM"))} ± {EACH_SIDE} ({data["n_ce"]} CE / {data["n_pe"]} PE ticking){age} · information only</div></div>')
