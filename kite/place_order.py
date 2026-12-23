@@ -7,6 +7,8 @@ import argparse
 from datetime import date
 
 from kite import client
+from Rulebased_trading import journal
+from Rulebased_trading.trader import HISTORY_DIR
 
 
 def main():
@@ -31,7 +33,19 @@ def main():
     if not a.confirm:
         print("Dry run: nothing sent. Add --confirm to place it.")
         return
-    print("Order id:", kite.place_order(symbol, qty, a.order, price, a.intraday))
+    now = journal.now_ist()
+    record = {"date": f"{now:%Y-%m-%d}", "time": f"{now:%H:%M:%S}", "side": a.side, "strike": a.strike, "expiry": a.expiry.isoformat(),
+              "scrip_code": symbol, "qty": qty, "lots": a.lots, "product": "intraday" if a.intraday else "delivery/NRML",
+              "mode": "LIVE", "broker": "Zerodha"}
+    context = {"kind": "manual-script", "source": "kite.place_order", "decided_at": f"{now:%Y-%m-%d %H:%M:%S}",
+               "reason": f"Placed by hand with kite.place_order ({symbol}, {a.order})"}
+    try:
+        order_id = kite.place_order(symbol, qty, a.order, price, a.intraday)
+    except client.KiteError as error:
+        journal.record(dict(record, result=f"failed: {error}"), HISTORY_DIR, context)
+        raise
+    journal.record(dict(record, broker_order_id=order_id, result="sent"), HISTORY_DIR, context)
+    print("Order id:", order_id, "(saved in the journal as Zerodha)")
 
 
 if __name__ == "__main__":

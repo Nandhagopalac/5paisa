@@ -12,6 +12,7 @@ import sys
 
 from kite import client, orderer
 from Rulebased_trading import auto as rules_auto
+from Rulebased_trading import journal
 from Rulebased_trading import fast_order
 
 
@@ -27,6 +28,7 @@ def main():
         return orderer.KiteOrderer(mine.order)
 
     client.load_config()   # stops here with a clear message when kite_config.ini is missing
+    journal.BROKER = "Zerodha"   # every order of this program is journalled as Zerodha
     fast_order.FastOrderer = make   # auto.run builds its orderer from this name
     sys.argv = [sys.argv[0]] + rest
     print(f"KITE · {mine.order.upper()} orders")

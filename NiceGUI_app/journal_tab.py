@@ -31,6 +31,8 @@ CSS = """
 .jr-kind-rule{background:#dbeafe;color:#1e3a8a;border-radius:4px;padding:1px 6px;font-weight:600}
 .jr-kind-manual{background:#ffedd5;color:#9a3412;border-radius:4px;padding:1px 6px;font-weight:700}
 .jr-kind-unknown{color:#64748b}
+.jr-broker-5paisa{background:#e0f2fe;color:#075985;border-radius:4px;padding:1px 6px;font-weight:600}
+.jr-broker-Zerodha{background:#fef3c7;color:#92400e;border-radius:4px;padding:1px 6px;font-weight:600}
 .jr-scroll{max-height:calc(100vh - 330px);min-height:260px;overflow-y:auto;overflow-x:auto;border-radius:8px;box-shadow:0 1px 4px rgba(20,33,61,.08)}
 """
 
@@ -87,7 +89,7 @@ def when(row, key):
 def table_html(rows):
     if not rows:
         return '<div class="jr-dim" style="padding:12px">No orders in this period yet.</div>'
-    head = ("Date", "Time", "Side", "Strike", "Qty", "Spot", "Entry", "Filled at", "Exit", "Exit at", "P&L", "Open P&L", "Status", "Type", "What matched / why", "Note")
+    head = ("Date", "Time", "Broker", "Side", "Strike", "Qty", "Spot", "Entry", "Filled at", "Exit", "Exit at", "P&L", "Open P&L", "Status", "Type", "What matched / why", "Note")
     body = []
     for r in rows:
         status = journal.status_of(r)
@@ -101,7 +103,7 @@ def table_html(rows):
         why = html.escape(((reason_text + " | ") if reason_text else "") + trigger_line(r, ctx))
         body.append(
             f'<tr class="jr-row" onclick="emitEvent(\'journal_click\', {{id: {r["id"]}}})">'
-            f'<td>{r["date"]}</td><td>{r["time"]}</td><td class="jr-side-{html.escape(str(r["side"]))}">{html.escape(str(r["side"]))}</td>'
+            f'<td>{r["date"]}</td><td>{r["time"]}</td><td><span class="jr-broker-{html.escape(journal.broker_of(r))}">{html.escape(journal.broker_of(r))}</span></td><td class="jr-side-{html.escape(str(r["side"]))}">{html.escape(str(r["side"]))}</td>'
             f'<td class="num">{f'{r["strike"]:,.0f}' if r["strike"] else "-"}</td><td class="num">{r["qty"] or ""}</td>'
             f'<td class="num">{price(r["spot"])}</td><td class="num">{price(r["entry_price"])}</td>'
             f'<td>{when(r, "fill_time")}</td><td class="num">{price(r["exit_price"])}</td><td>{when(r, "exit_time")}</td>'
@@ -142,7 +144,7 @@ def context_html(row):
     head = ""
     if row.get("broker_status") or str(row["result"]).startswith("failed"):
         why_not = row.get("broker_reason") or str(row["result"]).partition(":")[2].strip() or ctx.get("api_message", "")
-        head += (f'<div style="margin-bottom:6px"><b>5paisa:</b> {html.escape(str(row.get("broker_status") or row["result"]))}'
+        head += (f'<div style="margin-bottom:6px"><b>{html.escape(journal.broker_of(row))}:</b> {html.escape(str(row.get("broker_status") or row["result"]))}'
                  + (f' · {html.escape(str(why_not))}' if why_not else "") + "</div>")
     head += (f'<div style="margin-bottom:6px"><b>{html.escape(journal.KINDS[journal.kind_of(row)])}</b>'
             f' · decided {html.escape(str(ctx.get("decided_at", "")))}</div>'
@@ -188,8 +190,10 @@ def build_journal(directory=None):
         every = ui.switch("Include paper / skipped / cancelled")
         which = ui.select({"all": "All entries", "rule": "Rule-based only", "manual": "Manual only"}, value="all"
                           ).props("dense outlined").classes("w-40")
-        auto = ui.switch("Auto-update from 5paisa", value=True)
-        sync_button = ui.button("Update exits and P&L from 5paisa").props("dense no-caps color=primary")
+        broker = ui.select({"all": "All brokers", "5paisa": "5paisa only", "Zerodha": "Zerodha only"}, value="all"
+                           ).props("dense outlined").classes("w-36")
+        auto = ui.switch("Auto-update from broker", value=True)
+        sync_button = ui.button("Update exits and P&L (5paisa + Zerodha)").props("dense no-caps color=primary")
         ui.button("Download CSV", on_click=lambda: ui.download.content(csv_text(state["rows"]).encode(), "journal.csv")
                   ).props("dense no-caps outline")
         ui.button("Download page", on_click=lambda: ui.download.content(report_html(state["rows"]).encode(), "journal.html")
@@ -201,6 +205,8 @@ def build_journal(directory=None):
         try:
             state["rows"] = only_kind(journal.trades(directory, start.value or None, end.value or None, include),
                                       which.value)
+            if broker.value != "all":
+                state["rows"] = [r for r in state["rows"] if journal.broker_of(r) == broker.value]
         except Exception as error:  # noqa: BLE001
             state["rows"] = []
             status.set_text(f"journal unreadable: {error}")
@@ -215,17 +221,24 @@ def build_journal(directory=None):
 
     async def sync():
         sync_button.disable()
-        status.set_text("asking 5paisa ...")
+        status.set_text("asking the brokers ...")
+        messages = []
         try:
-            count = await run.io_bound(journal.sync_from_broker, directory)
-            status.set_text(f"updated {count} order(s) from 5paisa")
+            messages.append(f"5paisa: updated {await run.io_bound(journal.sync_from_broker, directory)}")
         except Exception as error:  # noqa: BLE001
-            status.set_text(f"not updated: {error}")
+            messages.append(f"5paisa not updated: {error}")
+        try:   # Zerodha only when there are Zerodha orders and today's Kite login exists
+            if any(journal.broker_of(r) == "Zerodha" for r in state["rows"]):
+                from kite import journal_sync
+                messages.append(f"Zerodha: updated {await run.io_bound(journal_sync.sync, directory)}")
+        except Exception as error:  # noqa: BLE001
+            messages.append(f"Zerodha not updated: {error}")
+        status.set_text(" · ".join(messages))
         sync_button.enable()
         refresh()
 
     sync_button.on_click(sync)
-    for control in (start, end, every, which):
+    for control in (start, end, every, which, broker):
         control.on_value_change(lambda _: refresh())
 
     with ui.dialog() as dialog, ui.card().classes("w-[640px] max-w-full"):

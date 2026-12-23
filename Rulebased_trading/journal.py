@@ -12,10 +12,11 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 DB_NAME = "journal.sqlite"
+BROKER = "5paisa"   # the broker of the orders this program writes; kite/auto.py sets it to "Zerodha"
 INDIA = timezone(timedelta(hours=5, minutes=30))
 COLUMNS = ["id", "date", "time", "side", "strike", "points_itm", "spot", "expiry", "scrip_code", "qty", "lots",
            "product", "mode", "broker_order_id", "result", "context", "entry_price", "exit_time", "exit_price",
-           "closed_qty", "pnl", "open_pnl", "note", "synced_at", "created_at", "broker_status", "broker_reason", "fill_time"]
+           "closed_qty", "pnl", "open_pnl", "note", "synced_at", "created_at", "broker_status", "broker_reason", "fill_time", "broker"]
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS trades (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -44,7 +45,7 @@ def connect(directory):
     conn.row_factory = sqlite3.Row
     conn.execute(SCHEMA)
     have = {r["name"] for r in conn.execute("PRAGMA table_info(trades)")}
-    for name in ("broker_status", "broker_reason", "fill_time"):   # added later: older journal files get them here
+    for name in ("broker_status", "broker_reason", "fill_time", "broker"):   # added later: older journal files get them here
         if name not in have:
             conn.execute(f"ALTER TABLE trades ADD COLUMN {name} TEXT")
     return conn
@@ -59,18 +60,18 @@ def _number(value, kind=float):
 
 def add(record, directory, context=None):
     """Add one order. Returns the new row id, or None when the same order is already there."""
-    row = {key: record.get(key, "") for key in COLUMNS if key not in ("id", "context")}
+    row = {key: record.get(key, "") for key in COLUMNS if key not in ("id", "context", "broker")}
     conn = connect(directory)
     try:
         with conn:
             cursor = conn.execute(
                 "INSERT OR IGNORE INTO trades (date,time,side,strike,points_itm,spot,expiry,scrip_code,qty,lots,"
-                "product,mode,broker_order_id,result,context,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "product,mode,broker_order_id,result,context,created_at,broker) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (str(row["date"]), str(row["time"]), str(row["side"]), _number(row["strike"]), str(row["points_itm"]),
                  _number(row["spot"]), str(row["expiry"]), str(row["scrip_code"]), _number(row["qty"], int),
                  _number(row["lots"], int), str(row["product"]), str(row["mode"]), str(row["broker_order_id"] or ""),
                  str(row["result"]), json.dumps(context, default=str) if context else None,
-                 now_ist().isoformat(timespec="seconds")))
+                 now_ist().isoformat(timespec="seconds"), str(record.get("broker") or BROKER)))
         return cursor.lastrowid if cursor.rowcount else None
     finally:
         conn.close()
@@ -243,7 +244,7 @@ def _first(row, *names):
     return None
 
 
-def apply_positions(directory, positions, now=None):
+def apply_positions(directory, positions, now=None, broker="5paisa"):
     """Fill entry price, exit price and profit/loss of real (LIVE, sent) orders from 5paisa's position list.
 
     Rows with a final exit (closed quantity = quantity) are never touched again. Several entries on one contract
@@ -255,7 +256,7 @@ def apply_positions(directory, positions, now=None):
     try:
         with conn:
             rows = conn.execute("SELECT * FROM trades WHERE mode='LIVE' AND result='sent' AND scrip_code != '' "
-                                "ORDER BY date, time, id").fetchall()
+                                "AND COALESCE(NULLIF(broker,''),'5paisa')=? ORDER BY date, time, id", (broker,)).fetchall()
             sold_left = {}
             for row in rows:
                 position = by_code.get(row["scrip_code"])
@@ -279,6 +280,11 @@ def apply_positions(directory, positions, now=None):
     finally:
         conn.close()
     return updated
+
+
+def broker_of(row):
+    """Which broker took the order: '5paisa' (also for rows saved before this column existed) or 'Zerodha'."""
+    return str(row.get("broker") or "5paisa") if hasattr(row, "get") else str(row["broker"] or "5paisa")
 
 
 def context_of(row):
@@ -433,7 +439,8 @@ def apply_order_book(directory, orders, now=None):
     updated = 0
     try:
         with conn:
-            for row in conn.execute("SELECT id, broker_order_id FROM trades WHERE broker_order_id != ''").fetchall():
+            for row in conn.execute("SELECT id, broker_order_id FROM trades WHERE broker_order_id != '' "
+                                    "AND COALESCE(NULLIF(broker,''),'5paisa')='5paisa'").fetchall():
                 order = book.get(row["broker_order_id"])
                 if order is None:
                     continue

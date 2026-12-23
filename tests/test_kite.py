@@ -161,3 +161,48 @@ class CloseAllTests(unittest.TestCase):
         dry = K()
         self.assertEqual(close_all.close_all(dry, dry_run=True, out=lambda x: None), 0)
         self.assertEqual(dry.calls, [])
+
+
+class JournalBrokerTests(unittest.TestCase):
+    def setUp(self):
+        from Rulebased_trading import journal
+        self.journal, self.dir = journal, tempfile.mkdtemp()
+
+    def order(self, broker=None, **kw):
+        rec = {"date": "2026-12-23", "time": "10:00:00", "side": "CE", "strike": 25400, "expiry": "2026-12-29", "scrip_code": "555",
+               "qty": 65, "lots": 1, "product": "intraday", "mode": "LIVE", "broker_order_id": "100", "result": "sent"}
+        rec.update(kw)
+        if broker:
+            rec["broker"] = broker
+        return self.journal.add(rec, self.dir)
+
+    def test_default_is_5paisa_and_kite_rows_are_marked(self):
+        self.order()
+        self.order("Zerodha", time="10:01:00", broker_order_id="200")
+        rows = {r["broker_order_id"]: self.journal.broker_of(r) for r in self.journal.trades(self.dir)}
+        self.assertEqual(rows, {"100": "5paisa", "200": "Zerodha"})
+        with mock.patch.object(self.journal, "BROKER", "Zerodha"):
+            self.order(time="10:02:00", broker_order_id="300")
+        self.assertEqual(self.journal.broker_of(self.journal.trades(self.dir)[0]), "Zerodha")
+
+    def test_kite_sync_fills_status_price_and_pnl_and_leaves_5paisa_rows_alone(self):
+        from kite import journal_sync
+        self.order(broker_order_id="100")          # 5paisa row with the same scrip code
+        self.order("Zerodha", time="10:01:00", broker_order_id="200")
+        symbols = journal_sync.apply_orders(self.dir, [{"order_id": "200", "status": "COMPLETE", "average_price": 80.5,
+                                                         "tradingsymbol": "NIFTY26DEC25400CE", "exchange_timestamp": "2026-12-23 10:01:02"}])
+        self.assertEqual(symbols, {"200": "NIFTY26DEC25400CE"})
+        updated = journal_sync.apply_positions(self.dir, [{"tradingsymbol": "NIFTY26DEC25400CE", "buy_price": 80.5, "sell_price": 90.5,
+                                                           "last_price": 90.5, "sell_quantity": 65}], symbols)
+        self.assertEqual(updated, 1)
+        rows = {r["broker_order_id"]: r for r in self.journal.trades(self.dir)}
+        self.assertEqual((rows["200"]["pnl"], rows["200"]["entry_price"], rows["200"]["broker_status"]), (650.0, 80.5, "COMPLETE"))
+        self.assertIsNone(rows["100"]["pnl"])      # untouched
+        self.assertEqual(rows["200"]["fill_time"], "2026-12-23 10:01:02")
+
+    def test_rejected_kite_order_keeps_the_reason(self):
+        from kite import journal_sync
+        self.order("Zerodha", broker_order_id="200")
+        journal_sync.apply_orders(self.dir, [{"order_id": "200", "status": "REJECTED", "status_message": "Margin exceeded"}])
+        row = self.journal.trades(self.dir)[0]
+        self.assertEqual((row["broker_status"], row["broker_reason"]), ("REJECTED", "Margin exceeded"))
