@@ -28,7 +28,7 @@ from Option_chain import quiet_py5paisa
 from Option_chain import synthetic_future as sf
 from Option_chain import synthetic_future_panel as sp
 from Option_chain import synthetic_future_cum_intrinsic as ci
-from NiceGUI_app import closes, legacy, panel_extra, profile, race_log, views
+from NiceGUI_app import closes, legacy, panel_extra, profile, race_log, views, ws_volume
 from Rulebased_trading import config as rules_config
 from Rulebased_trading import rules
 
@@ -715,6 +715,11 @@ class Engine:
         with self._nse_lock:
             data, error = self._nse["data"], self._nse["error"]
         html["nse"] = views.nse_card(data, error)
+        try:   # the WebSocket volume box beside it (information only, never stops the page)
+            atm = ((self._panel.get("data") or {}).get("atm")) if self._panel else None
+            html["wsvol"] = ws_volume.card_html(ws_volume.totals(self.contracts, self.expiry, atm), atm) if atm else ws_volume.card_html(None)
+        except Exception:  # noqa: BLE001
+            html["wsvol"] = ws_volume.card_html(None)
         day = now.date().isoformat()
         stale = ""
         if not ci.log_path(day).is_file():   # nothing recorded yet today: show the last recorded day so the strip is usable

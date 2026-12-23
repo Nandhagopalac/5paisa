@@ -218,3 +218,24 @@ class OiProbeTests(unittest.TestCase):
         text = oi_probe.summarize([(1, "oi", 100), (2, "oi", 100), (4, "oi", 120), (5, "volume", 7)])
         self.assertIn("OI     3 messages, 2 different values", text)
         self.assertIn("min 3.0s", text)
+
+
+class WsVolumeTests(unittest.TestCase):
+    def test_sums_ce_and_pe_volume_of_the_ticking_strikes(self):
+        import pandas as pd
+        from Option_chain import live_prices
+        from NiceGUI_app import ws_volume
+        rows = [{"Expiry": date(2026, 12, 29), "Strike": s, "Type": t, "ScripCode": c}
+                for s, ce, pe in ((25400.0, 1, 2), (25450.0, 3, 4)) for t, c in (("CE", ce), ("PE", pe))]
+        contracts = pd.DataFrame(rows)
+        live_prices._ticks.clear()
+        for code, qty in ((1, 1000), (2, 3000), (3, 500)):   # strike 25450 PE (code 4) has no tick yet
+            live_prices._ticks[("D", code)] = (100.0, {"TotalQty": qty, "LastRate": 10})
+        out = ws_volume.totals(contracts, date(2026, 12, 29), 25400, each_side=1, now=102.0)
+        self.assertEqual((out["ce"], out["pe"], out["n_ce"], out["n_pe"]), (1500.0, 3000.0, 2, 1))
+        self.assertAlmostEqual(out["age"], 2.0)
+        self.assertEqual(ws_volume.totals(contracts, date(2026, 12, 29), 25400, 1, now=200.0)["n_ce"], 0)   # too old
+        html = ws_volume.card_html(out, 25400)
+        self.assertIn("PE leads by 1,500 contracts", html)
+        self.assertIn("Waiting for WebSocket", ws_volume.card_html(None))
+        live_prices._ticks.clear()

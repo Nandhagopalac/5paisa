@@ -41,7 +41,9 @@ def build_live(engine, active):
         status = ui.label("").classes("text-xs text-slate-500 b-status")
         decision = ui.html("").classes("card decide w-full b-decide")
         nifty = ui.html("").classes("w-full b-nifty")
-        nse = ui.html("").classes("w-full b-nse")
+        with ui.element("div").classes("w-full b-nse").style("display:flex;flex-wrap:wrap;gap:10px;align-items:flex-start"):
+            nse = ui.html("").style("flex:1 1 360px;min-width:0")   # old: NSE website, Top 20 contracts
+            wsvol = ui.html("").style("flex:1 1 360px;min-width:0")  # new: 5paisa WebSocket volume of the NIFTY options
         card = ui.html("").classes("w-full b-card")
         glance = ui.html("").classes("w-full b-glance")
         with ui.element("div").classes("w-full b-pair").style("display:flex;flex-wrap:wrap;gap:10px;align-items:flex-start"):
@@ -114,6 +116,7 @@ def build_live(engine, active):
         put("decision", decision, decision_html(snap.get("decision")))
         put("nifty", nifty, blocks.get("nifty", '<div class="card">Waiting for stock prices...</div>'))
         put("nse", nse, blocks.get("nse", ""))
+        put("wsvol", wsvol, blocks.get("wsvol", ""))
         put("glance", glance, blocks.get("glance", ""))
         put("strip", strip, blocks.get("strip", ""))
         put("card", card, blocks.get("card", '<div class="card">Waiting for prices...</div>'))
