@@ -123,3 +123,41 @@ class LoginListenerTests(unittest.TestCase):
         urllib.request.urlopen("http://127.0.0.1:38123/?status=success&request_token=ABC123&action=login").read()
         thread.join(10)
         self.assertEqual(result["token"], "ABC123")
+
+
+class CloseAllTests(unittest.TestCase):
+    def test_picks_live_orders_and_opposite_side_exits(self):
+        from kite import close_all
+        orders = [{"order_id": "1", "status": "OPEN", "variety": "regular", "tradingsymbol": "A"},
+                  {"order_id": "2", "status": "COMPLETE"}, {"order_id": "3", "status": "AMO REQ RECEIVED", "variety": "amo"},
+                  {"order_id": "4", "status": "REJECTED"}]
+        self.assertEqual([(v, i) for v, i, _ in close_all.open_orders(orders)], [("regular", "1"), ("amo", "3")])
+        positions = [{"exchange": "NFO", "tradingsymbol": "L", "quantity": 65, "product": "NRML"},
+                     {"exchange": "NFO", "tradingsymbol": "S", "quantity": -130, "product": "MIS"},
+                     {"exchange": "NFO", "tradingsymbol": "Z", "quantity": 0, "product": "MIS"}]
+        self.assertEqual(close_all.exits(positions), [("NFO", "L", "SELL", 65, "NRML"), ("NFO", "S", "BUY", 130, "MIS")])
+
+    def test_cancels_then_closes_and_reports_failures(self):
+        from kite import close_all
+
+        class K:
+            def __init__(self):
+                self.calls, self.round = [], 0
+            def orders(self):
+                return [{"order_id": "1", "status": "OPEN", "variety": "regular", "tradingsymbol": "A"}] if self.round == 0 else []
+            def positions(self):
+                return [{"exchange": "NFO", "tradingsymbol": "L", "quantity": 65, "product": "NRML"}] if self.round == 0 else []
+            def cancel_order(self, variety, order_id):
+                self.calls.append(("cancel", variety, order_id)); return order_id
+            def place_order(self, symbol, qty, order_type, side, exchange, product, tag, **kw):
+                self.calls.append(("order", symbol, qty, order_type, side, exchange, product)); self.round = 1; return "9"
+        k, lines = K(), []
+        with mock.patch("kite.close_all.time.sleep"):
+            failed = close_all.close_all(k, out=lines.append)
+        self.assertEqual(failed, 0)
+        self.assertEqual(k.calls[0], ("cancel", "regular", "1"))
+        self.assertEqual(k.calls[1], ("order", "L", 65, "MARKET", "SELL", "NFO", "NRML"))
+        self.assertTrue(any("Everything is closed" in x for x in lines))
+        dry = K()
+        self.assertEqual(close_all.close_all(dry, dry_run=True, out=lambda x: None), 0)
+        self.assertEqual(dry.calls, [])

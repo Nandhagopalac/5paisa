@@ -114,11 +114,18 @@ class Kite:
         return list(csv.DictReader(io.StringIO(text)))
 
     # --- orders ------------------------------------------------------------------------------------------------------
-    def place_order(self, symbol, qty, order_type="MARKET", price=None, intraday=False, side="BUY", tag="fp"):
+    def positions(self):
+        return self._send("GET", "/portfolio/positions")["net"]
+
+    def cancel_order(self, variety, order_id):
+        return str(self._send("DELETE", f"/orders/{variety}/{order_id}")["order_id"])
+
+    def place_order(self, symbol, qty, order_type="MARKET", price=None, intraday=False, side="BUY", tag="fp",
+                    exchange="NFO", product=None):
         """Send one regular order on NFO. MARKET carries the market protection Zerodha requires; LIMIT needs a price."""
         order_type = order_type.upper()
-        body = {"exchange": "NFO", "tradingsymbol": symbol, "transaction_type": side, "quantity": int(qty),
-                "product": "MIS" if intraday else "NRML", "order_type": order_type, "validity": "DAY", "tag": tag[:20]}
+        body = {"exchange": exchange, "tradingsymbol": symbol, "transaction_type": side, "quantity": int(qty),
+                "product": product or ("MIS" if intraday else "NRML"), "order_type": order_type, "validity": "DAY", "tag": tag[:20]}
         if order_type == "LIMIT":
             if not price or price <= 0:
                 raise KiteError("a limit order needs a price")

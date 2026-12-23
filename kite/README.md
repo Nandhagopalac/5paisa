@@ -37,3 +37,8 @@ Keep the NiceGUI dashboard running (it writes the numbers the trader reads), and
 
 ## Double-click files (no typing)
 `start_login.cmd` (every morning), `start_auto_market.cmd`, `start_auto_limit.cmd` - each opens its own window.
+
+## Close everything (cancel entry)
+`start_close_all.cmd` (or `python -m kite.close_all`): cancels every open order (limit, market, stop-loss, AMO) and closes every
+open position with a market order, all at the same time; asks for one key (Y); `--yes` skips it. `start_close_all_practice.cmd`
+only shows what it would do. Untested against the real Kite servers: try the practice file first.
