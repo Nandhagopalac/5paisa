@@ -260,3 +260,24 @@ class WsVolumeTests(unittest.TestCase):
         self.assertIn("Balanced", ws_volume.card_html(data(50, 50), 25400, (0.0, 60.0)))
         self.assertIn("no real change", ws_volume.card_html(data(50.2, 49.8), 25400, (0.0, 60.0)))
         ws_volume._history.clear()
+
+
+    def test_rolling_minute_volume_and_chart(self):
+        from NiceGUI_app import ws_volume
+        ws_volume._samples.clear(); ws_volume._rolling.clear()
+
+        def reading(ce, pe, extra=False):
+            by = {1: ("ce", ce), 2: ("pe", pe)}
+            if extra:
+                by[3] = ("ce", 9_000_000)   # a strike that starts ticking later: must not count as 9 million traded
+            return {"by_code": by, "ce": ce, "pe": pe}
+        for second in range(0, 130, 2):
+            ws_volume.sample(reading(1000 + 10 * second, 2000 + 30 * second, extra=second >= 90), now=float(second))
+        last = ws_volume._rolling[-1]
+        self.assertEqual((last[1], last[2]), (600.0, 1800.0))     # 60 s x 10 and 60 s x 30
+        svg = ws_volume.chart_html(now=128.0)
+        self.assertIn("polyline", svg)
+        self.assertIn("CE 600", svg)
+        self.assertIn("PE 1.8k", svg)
+        ws_volume._samples.clear(); ws_volume._rolling.clear()
+        self.assertIn("starts about a minute", ws_volume.chart_html())

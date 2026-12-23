@@ -17,7 +17,7 @@ MAX_AGE = 15.0   # a strike's volume counts while its last tick is not older tha
 def totals(contracts, expiry, atm, each_side=EACH_SIDE, now=None):
     """{'ce','pe' (contracts traded today), 'n_ce','n_pe' (strikes with a tick), 'strikes' (asked), 'age' (seconds since the newest tick)}."""
     now = time.monotonic() if now is None else now
-    out = {"ce": 0.0, "pe": 0.0, "n_ce": 0, "n_pe": 0, "strikes": 0, "age": None}
+    out = {"ce": 0.0, "pe": 0.0, "n_ce": 0, "n_pe": 0, "strikes": 0, "age": None, "by_code": {}}
     for k in range(-each_side, each_side + 1):
         codes = sf.option_codes(contracts, expiry, atm + sf.STRIKE_STEP * k)
         if codes is None:
@@ -32,6 +32,7 @@ def totals(contracts, expiry, atm, each_side=EACH_SIDE, now=None):
             except (TypeError, ValueError):
                 continue
             if volume > 0:
+                out["by_code"][code] = (kind, volume)
                 out[kind] += volume
                 out["n_" + kind] += 1
                 age = now - found[0]
@@ -41,6 +42,73 @@ def totals(contracts, expiry, atm, each_side=EACH_SIDE, now=None):
 
 _history = collections.deque()   # (time, CE share in %) once a second, the last 5 minutes
 CHANGE_WINDOW = 60.0
+
+
+_samples = collections.deque()   # (time, {code: (kind, day volume)}) about once a second, the last 2 minutes
+_rolling = collections.deque()   # (time, CE traded in the last 60 s, PE traded in the last 60 s), the last 10 minutes
+ROLL = 60.0
+
+
+def sample(data, now=None):
+    """Keep this reading (once a second) and the volume traded in the last 60 s by each side. Only strikes present in both
+    readings are compared, so a strike that starts ticking, or the ATM window moving, never shows up as a jump."""
+    now = time.monotonic() if now is None else now
+    if not data or not data.get("by_code") or (_samples and now - _samples[-1][0] < 1.0):
+        return
+    _samples.append((now, data["by_code"]))
+    while _samples and now - _samples[0][0] > ROLL + 60:
+        _samples.popleft()
+    older = [item for item in _samples if now - item[0] >= ROLL]
+    if older:
+        before = older[-1][1]
+        delta = {"ce": 0.0, "pe": 0.0}
+        for code, (kind, volume) in data["by_code"].items():
+            if code in before:
+                delta[kind] += max(volume - before[code][1], 0.0)
+        _rolling.append((now, delta["ce"], delta["pe"]))
+    while _rolling and now - _rolling[0][0] > 600:
+        _rolling.popleft()
+
+
+def chart_html(now=None):
+    """Two lines (CE green, PE red): contracts traded in the last minute, over the last 10 minutes."""
+    now = time.monotonic() if now is None else now
+    rows = [r for r in _rolling if now - r[0] <= 600]
+    title = '<div style="font-size:11px;font-weight:700;color:#334155">Traded in the last minute · live</div>'
+    if len(rows) < 3:
+        return (title + '<div style="font-size:11px;color:#64748b;margin-top:8px">The chart starts about a minute after the '
+                'dashboard has volume ticks.</div>')
+    width, height, left, right, top, bottom = 400, 118, 4, 70, 8, 16
+    top_value = max(max(r[1], r[2]) for r in rows) * 1.1 or 1.0
+    span = max(now - rows[0][0], 60.0)
+
+    def point(r, k):
+        x = left + (width - left - right) * (1 - (now - r[0]) / span)
+        y = top + (height - top - bottom) * (1 - r[k] / top_value)
+        return f"{x:.1f},{y:.1f}"
+    lines = "".join(f'<polyline fill="none" stroke="{color}" stroke-width="2" stroke-linejoin="round" points="{" ".join(point(r, k) for r in rows)}"/>'
+                    for k, color in ((1, "#16a36a"), (2, "#e34b4b")))
+    last = rows[-1]
+
+    def y_of(k):
+        return float(point(last, k).split(",")[1])
+
+    ys = {1: y_of(1), 2: y_of(2)}
+    if abs(ys[1] - ys[2]) < 11:   # the two end labels would overlap: push the lower one down
+        lower = 1 if ys[1] >= ys[2] else 2
+        ys[lower] = max(ys[1], ys[2]) + (11 - abs(ys[1] - ys[2]))
+    labels = "".join(f'<text x="{width - right + 4}" y="{ys[k] + 3:.1f}" font-size="10" font-weight="700" fill="{color}">'
+                     f'{name} {_short(last[k])}</text>' for k, color, name in ((1, "#16a36a", "CE"), (2, "#e34b4b", "PE")))
+    grid = (f'<line x1="{left}" y1="{height - bottom}" x2="{width - right}" y2="{height - bottom}" stroke="#cbd5e1"/>'
+            f'<text x="{left}" y="{height - 3}" font-size="9" fill="#94a3b8">{span / 60:.0f} min ago</text>'
+            f'<text x="{width - right - 18}" y="{height - 3}" font-size="9" fill="#94a3b8">now</text>'
+            f'<text x="{left}" y="{top + 8}" font-size="9" fill="#94a3b8">{_short(top_value)}</text>')
+    return (title + f'<svg viewBox="0 0 {width} {height}" style="width:100%;height:auto;display:block;margin-top:4px">{grid}{lines}{labels}</svg>')
+
+
+def _short(value):
+    value = float(value)
+    return f"{value / 1e5:.1f}L" if value >= 1e5 else f"{value / 1e3:.1f}k" if value >= 1e3 else f"{value:.0f}"
 
 
 def share(data):
@@ -83,7 +151,7 @@ def strength(gap):
     return "Balanced" if gap < 1 else "Slight" if gap < 3 else "Clear" if gap < 8 else "Strong"
 
 
-def card_html(data, atm=None, change=None):
+def card_html(data, atm=None, change=None, chart=""):
     title = "NIFTY OPTIONS · VOLUME · 5PAISA WEBSOCKET"
     if not data or (data["n_ce"] + data["n_pe"] == 0):
         return (f'<div class="card"><h4>{title}</h4><div style="font-size:11px;color:#64748b">Waiting for WebSocket volume ticks '
@@ -124,7 +192,11 @@ def card_html(data, atm=None, change=None):
         else:
             trend = f'<b style="color:{"#16a36a" if moving == "CE" else "#e34b4b"}">last {seconds:.0f} s: {moving} gaining</b>'
     age = f" · newest tick {data['age']:.1f} s ago" if data["age"] is not None else ""
-    return (f'<div class="card"><h4>{title}</h4><div style="margin-top:4px;font-size:12px">{headline}</div>{meter}'
-            f'<div style="font-size:11px;margin-top:5px">{trend}</div>'
-            f'<div style="font-size:10px;color:#64748b;margin-top:3px">Volume today: CE {_indian(call)} · PE {_indian(put)} '
-            f'· strikes {escape(str(atm or "ATM"))} ± {EACH_SIDE} ({data["n_ce"]} CE / {data["n_pe"]} PE ticking){age} · information only</div></div>')
+    left_half = (f'<div style="margin-top:4px;font-size:12px">{headline}</div>{meter}'
+                 f'<div style="font-size:11px;margin-top:5px">{trend}</div>'
+                 f'<div style="font-size:10px;color:#64748b;margin-top:3px">Volume today: CE {_indian(call)} · PE {_indian(put)}</div>')
+    footer = (f'<div style="font-size:10px;color:#64748b;margin-top:6px">strikes {escape(str(atm or "ATM"))} ± {EACH_SIDE} '
+              f'({data["n_ce"]} CE / {data["n_pe"]} PE ticking){age} · information only</div>')
+    return (f'<div class="card"><h4>{title}</h4><div style="display:flex;flex-wrap:wrap;gap:18px;align-items:flex-start">'
+            f'<div style="flex:1 1 240px;min-width:0">{left_half}</div>'
+            f'<div style="flex:1 1 240px;min-width:0">{chart}</div></div>{footer}</div>')
