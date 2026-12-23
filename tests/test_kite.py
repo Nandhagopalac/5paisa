@@ -206,3 +206,15 @@ class JournalBrokerTests(unittest.TestCase):
         journal_sync.apply_orders(self.dir, [{"order_id": "200", "status": "REJECTED", "status_message": "Margin exceeded"}])
         row = self.journal.trades(self.dir)[0]
         self.assertEqual((row["broker_status"], row["broker_reason"]), ("REJECTED", "Margin exceeded"))
+
+
+class OiProbeTests(unittest.TestCase):
+    def test_messages_and_summary(self):
+        import json as j
+        from Streaming import oi_probe
+        sent = [j.loads(m) for m in oi_probe.subscribe_messages("C1", 64019)]
+        self.assertEqual([m["Method"] for m in sent], ["MarketFeedV3", "GetScripInfoForFuture"])
+        self.assertEqual(sent[0]["MarketFeedData"][0]["ScripCode"], 64019)
+        text = oi_probe.summarize([(1, "oi", 100), (2, "oi", 100), (4, "oi", 120), (5, "volume", 7)])
+        self.assertIn("OI     3 messages, 2 different values", text)
+        self.assertIn("min 3.0s", text)
