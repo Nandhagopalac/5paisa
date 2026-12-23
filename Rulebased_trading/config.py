@@ -24,6 +24,7 @@ class Settings:
     use_sf_open: bool = False          # synthetic future rule: CE entry needs it above the day's open, PE entry below it
     use_sectors: bool = False          # sector rule: CE needs at least sectors_min sectors up, PE at least sectors_min sectors down
     sectors_min: int = 8               # how many of the sectors (the grouped rows of the stock table) must agree
+    use_ws_volume: bool = False        # WebSocket volume rule: CE needs more CE than PE contracts traded in the last minute, PE the opposite
     use_top5_move: bool = False        # any one of the TOP 5 NOW stocks moved more than 1%: above +1% for CE, below -1% for PE
     use_strike_dir: bool = False       # strike direction rule: no CE entry after the strike stepped down, no PE entry after it stepped up
     use_median: bool = False           # BUY only while the leg's intrinsic is above today's median (MIN + MAX) / 2
@@ -55,7 +56,7 @@ class Settings:
     near_max_pct: int = 80             # range table label only: "near maximum" from this % of MIN to MAX
 
 
-_BOOLS = {"allow_ce", "allow_pe", "use_top_stocks", "use_impact", "use_breadth", "use_itm", "use_median", "use_oi", "use_top20", "use_sf_open", "use_sectors", "use_top5_move", "use_strike_dir", "order_gap_on", "intraday", "market_hours_only", "confirm_order",
+_BOOLS = {"allow_ce", "allow_pe", "use_top_stocks", "use_impact", "use_breadth", "use_itm", "use_median", "use_oi", "use_top20", "use_sf_open", "use_sectors", "use_ws_volume", "use_top5_move", "use_strike_dir", "order_gap_on", "intraday", "market_hours_only", "confirm_order",
           "signal_buy_only", "signal_show_no_buy", "auto_entry", "sl_enabled",
           "signal_strike_trend"}
 _INTS = {"top_stocks": 1, "breadth_up_min": 0, "itm_steps": 1, "itm_points": 0, "lots": 1, "lot_size": 1,

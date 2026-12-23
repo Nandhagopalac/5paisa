@@ -520,7 +520,7 @@ class Engine:
     def _more_for_rules(self):
         """The Top-20 contracts CE / PE volume (NSE, refreshed every ~15 s) and the synthetic future with NIFTY's open of the
         day (strike table, about every second). A value is None when it is missing or too old, so its rule fails closed."""
-        out = {"top20": None, "sf": None, "day_open": None, "day_open_at": None, "strike_dir": None}
+        out = {"top20": None, "sf": None, "day_open": None, "day_open_at": None, "strike_dir": None, "ws_volume": ws_volume.latest()}
         try:
             with self._nse_lock:
                 data, failures, last = self._nse.get("data"), self._nse.get("failures", 0), self._nse.get("last", 0.0)

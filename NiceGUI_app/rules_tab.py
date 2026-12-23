@@ -114,18 +114,22 @@ core.LABELS.setdefault("use_top20", "Top-20 contracts must agree")
 core.LABELS.setdefault("use_strike_dir", "Follow strike direction")
 core.LABELS.setdefault("use_sectors", "Sectors must agree")
 core.LABELS.setdefault("sectors_min", "How many sectors")
+core.LABELS.setdefault("use_ws_volume", "WebSocket volume must agree (last minute)")
 core.LABELS.setdefault("use_top5_move", "Any top-5 stock moves more than 1%")
 core.LABELS.setdefault("use_sf_open", "Synthetic future vs its day-open value")
 core.SHORT_LABELS.setdefault("use_top20", "Top-20 CE/PE must agree")
 core.SHORT_LABELS.setdefault("use_strike_dir", "Follow strike direction")
 core.SHORT_LABELS.setdefault("use_sectors", "Sectors up / down")
 core.SHORT_LABELS.setdefault("sectors_min", "Sectors needed")
+core.SHORT_LABELS.setdefault("use_ws_volume", "WebSocket volume CE/PE")
 core.SHORT_LABELS.setdefault("use_top5_move", "Any top-5 stock over 1%")
 core.SHORT_LABELS.setdefault("use_sf_open", "SF vs day open")
 core.HELP.setdefault("use_top20", "NSE Top-20 contracts volume (the TOP 20 CONTRACTS bars on the Live tab): a CE entry needs more CALL volume than "
                                   "PUT volume, a PE entry needs more PUT volume than CALL volume. Needs the NiceGUI app running.")
 core.HELP.setdefault("use_sf_open", "The NIFTY synthetic future (ATM strike + CE - PE) against its own first value of the day (saved by the NiceGUI app from 09:15): a CE "
                                     "entry needs it ABOVE that value, a PE entry needs it BELOW. If the app is started late, the first value it saw is used. Needs the NiceGUI app running.")
+core.HELP.setdefault("use_ws_volume", "The new WebSocket volume box on the Live tab: how many contracts the NIFTY options ATM +- 3 traded in the LAST MINUTE, CE side against PE side "
+                                        "(the live chart). A CE entry needs more CALL contracts traded than PUT, a PE entry more PUT than CALL. Needs the NiceGUI app running and the WebSocket connected.")
 core.HELP.setdefault("use_top5_move", "Looks at the five stocks in TOP 5 NOW (Chg%): a CE entry needs at least ONE of them above +1%, a PE entry needs at least ONE "
                                       "below -1%. The others do not matter. Separate from 'Top stocks agree' (all must move the same way). Needs the NiceGUI app running.")
 core.HELP.setdefault("use_sectors", "Counts the sectors in the stock table (the coloured heading rows, each one a weight-averaged Chg%). A CE entry needs at least "
@@ -166,7 +170,8 @@ _checks.insert(_checks.index("oi_min_diff_lakh") + 1, "use_top20")
 _checks.insert(_checks.index("use_top20") + 1, "use_sf_open")
 _checks.insert(_checks.index("use_sf_open") + 1, "use_sectors")
 _checks.insert(_checks.index("use_sectors") + 1, "sectors_min")
-_checks.insert(_checks.index("sectors_min") + 1, "use_top5_move")
+_checks.insert(_checks.index("sectors_min") + 1, "use_ws_volume")
+_checks.insert(_checks.index("use_ws_volume") + 1, "use_top5_move")
 _checks.insert(_checks.index("use_top5_move") + 1, "use_strike_dir")
 CARDS["checks"] = (CARDS["checks"][0], _checks, "Every enabled check must pass for an entry")
 CARDS["signal"] = (*CARDS["signal"][:2], "Drives the BUY / NO BUY badges on the Live tab only, not the orders")
@@ -228,6 +233,8 @@ def rules_table(values, saved=None):
         rows.append(("Synthetic future vs its day open" + star("use_sf_open"), "above", "below"))
     if v["use_sectors"]:
         rows.append((f"Sectors must agree ({v['sectors_min']})" + star("use_sectors"), f"{v['sectors_min']}+ sectors up", f"{v['sectors_min']}+ sectors down"))
+    if v["use_ws_volume"]:
+        rows.append(("WebSocket volume (last minute)" + star("use_ws_volume"), "CE traded above PE", "PE traded above CE"))
     if v["use_top5_move"]:
         rows.append(("Any top-5 stock moves over 1%" + star("use_top5_move"), "one above +1%", "one below -1%"))
     if v["use_strike_dir"]:
@@ -240,7 +247,7 @@ def rules_table(values, saved=None):
     cell = 'style="padding:3px 28px 3px 0;text-align:left;font-size:13px;white-space:nowrap"'
     body = "".join(f"<tr><td {cell}>{a}</td><td {cell}>{b}</td><td {cell}>{c}</td></tr>" for a, b, c in rows)
     off = [label for key, label in (("use_top_stocks", "Top stocks"), ("use_impact", "Impact"), ("use_breadth", "Breadth"),
-                                   ("use_oi", "OI"), ("use_top20", "Top-20"), ("use_sf_open", "Synthetic future"), ("use_sectors", "Sectors"), ("use_top5_move", "Top-5 mover"), ("use_strike_dir", "Strike direction"),
+                                   ("use_oi", "OI"), ("use_top20", "Top-20"), ("use_sf_open", "Synthetic future"), ("use_sectors", "Sectors"), ("use_ws_volume", "WebSocket volume"), ("use_top5_move", "Top-5 mover"), ("use_strike_dir", "Strike direction"),
                                    ("use_median", "Median")) if not v[key]]
     strike = ("ATM" if not v["use_itm"] else f"{v['itm_points']} pts ITM" if v["itm_points"] else f"{v['itm_steps']} ITM")
     facts = [("Automatic entry", "ON" if v["auto_entry"] else "OFF", "auto_entry"), ("Strike", strike, "use_itm itm_points itm_steps"),

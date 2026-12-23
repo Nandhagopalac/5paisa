@@ -196,6 +196,7 @@ def describe_lines(cfg, expiry):
             + (["Top-20 rule ON: CE needs more CE than PE volume, PE needs more PE than CE"] if cfg.use_top20 else []) \
             + (["Synthetic-future rule ON: CE needs SF above its first value of the day, PE needs SF below it"] if cfg.use_sf_open else []) \
             + ([f"Sector rule ON: CE needs {cfg.sectors_min}+ sectors up, PE needs {cfg.sectors_min}+ sectors down"] if cfg.use_sectors else []) \
+            + (["WebSocket volume rule ON: CE needs more CE than PE contracts traded in the last minute, PE the opposite"] if cfg.use_ws_volume else []) \
             + (["Top-5 mover rule ON: CE needs one of the top 5 stocks above +1%, PE needs one below -1%"] if cfg.use_top5_move else []) \
             + (["Strike-direction rule ON: no CE after the strike stepped down, no PE after it stepped up"] if cfg.use_strike_dir else [])
 

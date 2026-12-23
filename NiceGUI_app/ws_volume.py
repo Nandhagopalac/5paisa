@@ -70,6 +70,15 @@ def sample(data, now=None):
         _rolling.popleft()
 
 
+def latest(now=None, max_age=10.0):
+    """{"ce", "pe"}: contracts traded in the last minute (the newest point of the chart), or None while there is none or it is
+    older than max_age seconds. This is what the trading rule reads."""
+    now = time.monotonic() if now is None else now
+    if not _rolling or now - _rolling[-1][0] > max_age:
+        return None
+    return {"ce": _rolling[-1][1], "pe": _rolling[-1][2]}
+
+
 def chart_html(now=None):
     """Two lines (CE green, PE red): contracts traded in the last minute, over the last 10 minutes."""
     now = time.monotonic() if now is None else now

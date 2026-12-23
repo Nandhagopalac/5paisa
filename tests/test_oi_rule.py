@@ -224,3 +224,39 @@ class SectorCountTests(unittest.TestCase):
                 {"sym": "C", "wt": 4.0, "pct": -2.0, "imp": -0.08}, {"sym": "D", "wt": 3.0, "pct": 0.0, "imp": 0.0},
                 {"sym": "E", "wt": 2.0, "pct": -1.0, "imp": -0.02}, {"sym": "Z", "wt": 1.0, "pct": 9.0, "imp": 0.09}]
         self.assertEqual(engine._sector_counts(rows), {"up": 1, "down": 2, "total": 4})   # Banks up; IT, Metals down; Auto flat; "Other" left out
+
+
+class WsVolumeRuleTests(unittest.TestCase):
+    def test_each_side_needs_its_own_volume_ahead(self):
+        data = {"ce": 1_000_000.0, "pe": 1_800_000.0}
+        self.assertFalse(rules.ws_volume_check("CE", data).ok)
+        self.assertTrue(rules.ws_volume_check("PE", data).ok)
+        self.assertTrue(rules.ws_volume_check("CE", {"ce": 5.0, "pe": 4.0}).ok)
+        tie = {"ce": 7.0, "pe": 7.0}
+        self.assertFalse(rules.ws_volume_check("CE", tie).ok)
+        self.assertFalse(rules.ws_volume_check("PE", tie).ok)
+
+    def test_missing_data_fails_closed(self):
+        for bad in (None, {}, {"ce": "x", "pe": 1}):
+            self.assertFalse(rules.ws_volume_check("CE", bad).ok)
+            self.assertFalse(rules.ws_volume_check("PE", bad).ok)
+
+    def test_off_by_default_and_judged_when_on(self):
+        self.assertFalse(config.Settings().use_ws_volume)
+        self.assertTrue(config.parse("use_ws_volume,yes").use_ws_volume)
+        cfg = config.Settings(use_ws_volume=True, use_top_stocks=False, use_impact=False, use_breadth=False)
+        snap = {"ws_volume": {"ce": 1.0, "pe": 3.0}}
+        self.assertTrue(next(c for c in rules.evaluate("PE", [], snap, 0, cfg) if "WebSocket volume" in c.name).ok)
+        self.assertFalse(next(c for c in rules.evaluate("CE", [], snap, 0, cfg) if "WebSocket volume" in c.name).ok)
+        self.assertFalse(rules.evaluate("PE", [], None, 0, cfg)[-1].ok)    # no dashboard data at all: nothing passes
+        off = rules.evaluate("PE", [], snap, 0, config.Settings(use_top_stocks=False, use_impact=False, use_breadth=False))
+        self.assertFalse(any("WebSocket volume" in c.name for c in off))
+
+    def test_latest_is_the_chart_point_and_goes_stale(self):
+        from NiceGUI_app import ws_volume
+        ws_volume._rolling.clear()
+        self.assertIsNone(ws_volume.latest(now=100.0))
+        ws_volume._rolling.append((100.0, 5.0, 9.0))
+        self.assertEqual(ws_volume.latest(now=105.0), {"ce": 5.0, "pe": 9.0})
+        self.assertIsNone(ws_volume.latest(now=120.0))
+        ws_volume._rolling.clear()

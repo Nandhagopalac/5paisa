@@ -84,7 +84,7 @@ def evaluate(side, rows, snapshot, now_seconds, settings=None, ranges=None):
         checks.append(median_check(side, rows, ranges) if side == "CE"
                       else Check("Median rule", True, "CE only (not used for PE)"))
     needs_data = (cfg.use_top_stocks or cfg.use_impact or cfg.use_breadth or cfg.use_oi or cfg.use_top20
-                  or cfg.use_sf_open or cfg.use_strike_dir or cfg.use_top5_move or cfg.use_sectors)
+                  or cfg.use_sf_open or cfg.use_strike_dir or cfg.use_top5_move or cfg.use_sectors or cfg.use_ws_volume)
     if snapshot is None and needs_data:
         checks.append(Check("Live dashboard data (< 5 s old)", False, "no fresh data - is the dashboard running?"))
         return checks
@@ -117,6 +117,8 @@ def evaluate(side, rows, snapshot, now_seconds, settings=None, ranges=None):
         checks.append(sf_open_check(side, snapshot.get("sf"), snapshot.get("day_open"), snapshot.get("day_open_at")))
     if cfg.use_sectors:
         checks.append(sectors_check(side, snapshot.get("sectors"), cfg.sectors_min))
+    if cfg.use_ws_volume:
+        checks.append(ws_volume_check(side, snapshot.get("ws_volume")))
     if cfg.use_top5_move:
         checks.append(top5_move_check(side, snapshot.get("top5")))
     if cfg.use_strike_dir:
@@ -148,6 +150,18 @@ def sf_open_check(side, sf, day_open, opened_at=None):
     gap = future - opened
     late = f" (first seen {opened_at}: app started late)" if opened_at and str(opened_at) > "09:20:00" else ""
     return Check(name, (gap > 0) if side == "CE" else (gap < 0), f"SF {future:,.2f} · open {opened:,.2f} · {gap:+,.2f}{late}")
+
+
+def ws_volume_check(side, volume):
+    """The WebSocket volume box on the Live tab: contracts traded in the LAST MINUTE by the NIFTY options ATM +- 3 (live, from the
+    5paisa WebSocket). A CE entry needs more CALL contracts traded than PUT, a PE entry more PUT than CALL. volume = {"ce", "pe"}."""
+    name = "WebSocket volume: CE traded above PE (last minute)" if side == "CE" else "WebSocket volume: PE traded above CE (last minute)"
+    try:
+        ce, pe = float(volume["ce"]), float(volume["pe"])
+    except (KeyError, TypeError, ValueError):
+        return Check(name, False, "no live volume from the dashboard (is the NiceGUI app running and the WebSocket connected?)")
+    lead = (ce - pe) if side == "CE" else (pe - ce)
+    return Check(name, lead > 0, f"CE {ce:,.0f} · PE {pe:,.0f} traded in the last minute")
 
 
 TOP5_MOVE_PCT = 1.0   # percent: one big mover among the TOP 5 NOW stocks is enough
