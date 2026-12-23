@@ -717,7 +717,8 @@ class Engine:
         html["nse"] = views.nse_card(data, error)
         try:   # the WebSocket volume box beside it (information only, never stops the page)
             atm = ((self._panel.get("data") or {}).get("atm")) if self._panel else None
-            html["wsvol"] = ws_volume.card_html(ws_volume.totals(self.contracts, self.expiry, atm), atm) if atm else ws_volume.card_html(None)
+            vol = ws_volume.totals(self.contracts, self.expiry, atm) if atm else None
+            html["wsvol"] = ws_volume.card_html(vol, atm, ws_volume.track(vol)) if vol else ws_volume.card_html(None)
         except Exception:  # noqa: BLE001
             html["wsvol"] = ws_volume.card_html(None)
         day = now.date().isoformat()

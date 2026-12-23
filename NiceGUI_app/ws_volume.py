@@ -3,6 +3,7 @@
 A second box beside the NSE "Top 20 contracts" one (which stays as it is). Different data: NSE's box is the 20 most active
 equity-derivative contracts, refreshed every 15 s from the NSE website; this one is the NIFTY strikes ATM +- 3 that the
 dashboard already follows on the WebSocket (no extra subscription). Information only: no rule reads it."""
+import collections
 import time
 from html import escape
 
@@ -38,6 +39,33 @@ def totals(contracts, expiry, atm, each_side=EACH_SIDE, now=None):
     return out
 
 
+_history = collections.deque()   # (time, CE share in %) once a second, the last 5 minutes
+CHANGE_WINDOW = 60.0
+
+
+def share(data):
+    """CE share of the CE + PE volume in percent, or None when there is no volume."""
+    total = (data["ce"] + data["pe"]) if data else 0
+    return data["ce"] / total * 100 if total else None
+
+
+def track(data, now=None):
+    """Remember the CE share (at most once a second) and return its change in percentage points over the last minute:
+    (points, seconds covered) or None while less than 15 s of history exists."""
+    now = time.monotonic() if now is None else now
+    current = share(data)
+    if current is None:
+        return None
+    if not _history or now - _history[-1][0] >= 1.0:
+        _history.append((now, current))
+    while _history and now - _history[0][0] > 300:
+        _history.popleft()
+    older = [item for item in _history if now - item[0] >= CHANGE_WINDOW]
+    base = older[-1] if older else _history[0]
+    seconds = now - base[0]
+    return (current - base[1], seconds) if seconds >= 15 else None
+
+
 def _indian(value):
     text = f"{int(round(value))}"
     if len(text) <= 3:
@@ -50,7 +78,7 @@ def _indian(value):
     return ",".join(([head] if head else []) + groups + [tail])
 
 
-def card_html(data, atm=None):
+def card_html(data, atm=None, change=None):
     title = "NIFTY OPTIONS · VOLUME · 5PAISA WEBSOCKET"
     if not data or (data["n_ce"] + data["n_pe"] == 0):
         return (f'<div class="card"><h4>{title}</h4><div style="font-size:11px;color:#64748b">Waiting for WebSocket volume ticks '
@@ -65,9 +93,22 @@ def card_html(data, atm=None):
                  '<div style="height:12px;background:#e2e8f0;border-radius:6px;overflow:hidden">'
                  f'<div style="width:{volume / biggest * 100:.2f}%;height:100%;background:{color};border-radius:6px"></div></div>'
                  f'<span style="text-align:right;font-variant-numeric:tabular-nums">{_indian(volume)}</span></div>')
-    result = f"{leader} leads by {_indian(abs(call - put))} contracts" if call != put else "CE and PE volumes are equal"
+    ce_pct = share(data)
+    wins = {"CE": ("CE WINS", "#16a36a", ce_pct), "PE": ("PE WINS", "#e34b4b", 100 - ce_pct)}.get(leader)
+    result = (f'<b style="color:{wins[1]};font-size:13px">{wins[0]} {wins[2]:.1f}%</b>'
+              f' · CE {ce_pct:.1f}% / PE {100 - ce_pct:.1f}% · lead {_indian(abs(call - put))}') if wins else "CE and PE volumes are equal (50.0%)"
+    if change is None:
+        result += ' · <span style="color:#94a3b8">change: measuring ...</span>'
+    else:
+        points, seconds = change
+        if abs(points) < 0.005:
+            result += f' · <span style="color:#64748b">■ no change in {seconds:.0f} s</span>'
+        else:
+            up = points > 0   # CE share rising = CE gaining
+            result += (f' · <b style="color:{"#16a36a" if up else "#e34b4b"}">{"▲ CE gaining" if up else "▼ PE gaining"} '
+                       f'{abs(points):.2f} pt in {seconds:.0f} s</b>')
     age = f" · newest tick {data['age']:.1f} s ago" if data["age"] is not None else ""
     return (f'<div class="card"><h4>{title}</h4>{bars}'
-            f'<div style="font-size:11px;color:#475569;margin-top:7px">{result} · {data["n_ce"]} CE / {data["n_pe"]} PE strikes</div>'
+            f'<div style="font-size:11px;color:#475569;margin-top:7px">{result}</div>'
             f'<div style="font-size:10px;color:#64748b;margin-top:3px">NIFTY strikes {escape(str(atm or "ATM"))} ± {EACH_SIDE} '
-            f'· every tick (about 1.6 s){age} · information only</div></div>')
+            f'({data["n_ce"]} CE / {data["n_pe"]} PE ticking){age} · information only</div></div>')

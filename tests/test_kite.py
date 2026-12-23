@@ -236,6 +236,23 @@ class WsVolumeTests(unittest.TestCase):
         self.assertAlmostEqual(out["age"], 2.0)
         self.assertEqual(ws_volume.totals(contracts, date(2026, 12, 29), 25400, 1, now=200.0)["n_ce"], 0)   # too old
         html = ws_volume.card_html(out, 25400)
-        self.assertIn("PE leads by 1,500 contracts", html)
+        self.assertIn("PE WINS 66.7%", html)
+        self.assertIn("CE 33.3% / PE 66.7%", html)
+        self.assertIn("measuring", html)
         self.assertIn("Waiting for WebSocket", ws_volume.card_html(None))
         live_prices._ticks.clear()
+
+
+    def test_change_over_the_last_minute(self):
+        from NiceGUI_app import ws_volume
+        ws_volume._history.clear()
+        data = lambda ce, pe: {"ce": ce, "pe": pe, "n_ce": 1, "n_pe": 1, "strikes": 1, "age": 0.5}
+        self.assertIsNone(ws_volume.track(data(50, 50), now=0.0))
+        self.assertIsNone(ws_volume.track(data(50, 50), now=10.0))          # under 15 s of history
+        points, seconds = ws_volume.track(data(55, 45), now=70.0)           # compared with the reading 60 s ago
+        self.assertAlmostEqual(points, 5.0)
+        html = ws_volume.card_html(data(55, 45), 25400, (points, seconds))
+        self.assertIn("CE WINS 55.0%", html)
+        self.assertIn("▲ CE gaining 5.00 pt in 60 s", html)
+        self.assertIn("▼ PE gaining", ws_volume.card_html(data(45, 55), 25400, (-5.0, 60.0)))
+        ws_volume._history.clear()
