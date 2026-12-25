@@ -1,9 +1,9 @@
 """Automatic BSE SENSEX option trader on Zerodha Kite. It follows the BSE rules of the Trading Rules page (blue box) and sends
 REAL BUY orders by itself - only while the blue "TRADING ON · BSE" switch is ON.
 
-    python -m kite.login                 (once a day)
-    python -m kite.bse_auto              REAL orders
-    python -m kite.bse_auto --practice   everything except the order: prints what it would buy
+    python -m kite.authentication.login                 (once a day)
+    python -m kite.bse.auto              REAL orders
+    python -m kite.bse.auto --practice   everything except the order: prints what it would buy
 
 It reads the Sensex prices that the NiceGUI app writes (data/history/live_bse.json, ignored when older than 5 seconds), so the
 NiceGUI app must be running with live prices. One entry needs: BSE trading ON, inside the window (and 09:15-15:30), every
@@ -148,7 +148,7 @@ class BseTrader:
                   "lots": cfg["lots"], "product": "intraday" if cfg["intraday"] else "delivery/NRML",
                   "mode": "PRACTICE" if self.practice else "LIVE", "broker": "Zerodha"}
         net = sum(r["imp"] for r in rows)
-        context = {"kind": "bse-auto", "source": "kite.bse_auto", "decided_at": f"{now:%Y-%m-%d %H:%M:%S}",
+        context = {"kind": "bse-auto", "source": "kite.bse.auto", "decided_at": f"{now:%Y-%m-%d %H:%M:%S}",
                    "reason": f"All BSE rules passed for {side} (Sensex move est. {net:+.3f} pp)",
                    "rules": [[n, ok, str(d)] for n, ok, d in bse_rules.checks_for(side, rows, cfg)]}
         try:

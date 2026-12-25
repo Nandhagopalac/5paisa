@@ -1,5 +1,16 @@
 # Zerodha Kite (new, separate from the 5paisa code)
 
+## Folder map
+```
+kite/
+  authentication/   login.py, start_login.cmd            (log in once a day)
+  nifty/            auto.py, orderer.py, place_order.py   + start_auto_market.cmd, start_auto_limit.cmd, start_manual_order.cmd
+  bse/              auto.py (BSE Sensex trader)           + start_auto.cmd, start_auto_practice.cmd
+  client.py         shared Kite REST client               (kite_config.ini and kite_token.json stay here, git-ignored)
+  close_all.py, journal_sync.py                           shared tools + start_close_all.cmd, start_close_all_practice.cmd
+```
+Commands: `python -m kite.authentication.login`, `python -m kite.nifty.auto`, `python -m kite.bse.auto [--practice]`, `python -m kite.close_all`.
+
 Nothing outside this `kite` folder was changed. The 5paisa Streamlit / NiceGUI / traders work exactly as before.
 The automatic trader here uses the **same entry rules, safety limits and dashboard feed** as `Rulebased_trading/auto.py`;
 only the order goes to Zerodha.
@@ -14,11 +25,11 @@ only the order goes to Zerodha.
 
 ## Every trading day
 ```
-python -m kite.login          # opens the browser, you log in, the token is picked up by itself (redirect URL http://localhost:3003; paste fallback)
-python -m kite.place_order --side CE --strike 25400 --expiry 2026-12-29 --lots 1      # dry run: shows the order only
-python -m kite.place_order ... --confirm                                              # sends ONE real order
-python -m kite.auto                  # automatic trader, market orders
-python -m kite.auto --order limit    # automatic trader, limit orders at last price + limit_buffer
+python -m kite.authentication.login          # opens the browser, you log in, the token is picked up by itself (redirect URL http://localhost:3003; paste fallback)
+python -m kite.nifty.place_order --side CE --strike 25400 --expiry 2026-12-29 --lots 1      # dry run: shows the order only
+python -m kite.nifty.place_order ... --confirm                                              # sends ONE real order
+python -m kite.nifty.auto                  # automatic trader, market orders
+python -m kite.nifty.auto --order limit    # automatic trader, limit orders at last price + limit_buffer
 ```
 Keep the NiceGUI dashboard running (it writes the numbers the trader reads), and run **only one** automatic trader
 (5paisa or Kite) at a time.
@@ -44,13 +55,13 @@ open position with a market order, all at the same time; asks for one key (any k
 only shows what it would do. Untested against the real Kite servers: try the practice file first.
 
 ## Manual order with questions
-`start_manual_order.cmd` (or `python -m kite.place_order` with no options) asks side, strike, expiry, lots, market/limit and the
+`start_manual_order.cmd` (or `python -m kite.nifty.place_order` with no options) asks side, strike, expiry, lots, market/limit and the
 limit price (suggested: last price + limit_buffer), then asks `y` before sending. The automatic trader asks nothing: it picks
 the strike itself from the rules (ITM points, live spot) using scrip_master.csv.
 
-## BSE Sensex automatic trader (`start_bse_auto.cmd`, practice: `start_bse_auto_practice.cmd`)
+## BSE Sensex automatic trader (`bse/start_auto.cmd`, practice: `bse/start_auto_practice.cmd`)
 Follows the BSE rules in the blue box of the Trading Rules page (settings: rules, strike distance, lots, max orders, window,
 wait, MIS/NRML; every change asks Yes / No). Sends real BUY orders on BFO only while the blue "TRADING ON · BSE" switch is ON,
 inside the window and 09:15-15:30, after the same side passed all rules 3 looks in a row. Needs the NiceGUI app running with live
 prices (it writes `data/history/live_bse.json`; older than 5 s is ignored). Never retries, never sells (use close_all). Try
-`start_bse_auto_practice.cmd` first: it prints what it would buy and sends nothing.
+`bse/start_auto_practice.cmd` first: it prints what it would buy and sends nothing.

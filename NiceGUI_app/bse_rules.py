@@ -12,7 +12,7 @@ DEFAULTS = {
     "use_top_move": True, "top_move_pct": 0.50,  # 2. and each of them moved more than this % the same way
     "use_sensex_move": True,                     # 3. Sensex move (est.) above 0 = CE, below 0 = PE
     "use_breadth": True, "breadth_up_min": 5,    # 4. advancing stocks > N for CE, <= N for PE
-    # the orders (used by kite/bse_auto.py)
+    # the orders (used by kite/bse/auto.py)
     "itm_points": 500,        # strike distance in-the-money from the Sensex (a multiple of 100)
     "lots": 1,
     "max_orders": 2,          # per day (a failed order counts too)

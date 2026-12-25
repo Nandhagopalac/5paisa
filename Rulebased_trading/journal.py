@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 DB_NAME = "journal.sqlite"
-BROKER = "5paisa"   # the broker of the orders this program writes; kite/auto.py sets it to "Zerodha"
+BROKER = "5paisa"   # the broker of the orders this program writes; kite/nifty/auto.py sets it to "Zerodha"
 INDIA = timezone(timedelta(hours=5, minutes=30))
 COLUMNS = ["id", "date", "time", "side", "strike", "points_itm", "spot", "expiry", "scrip_code", "qty", "lots",
            "product", "mode", "broker_order_id", "result", "context", "entry_price", "exit_time", "exit_price",

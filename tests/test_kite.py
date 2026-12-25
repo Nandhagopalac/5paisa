@@ -5,7 +5,8 @@ from datetime import date
 from pathlib import Path
 from unittest import mock
 
-from kite import client, orderer
+from kite import client
+from kite.nifty import orderer
 
 CONFIG = {"api_key": "KEY", "api_secret": "SECRET", "market_protection": 2.0, "limit_buffer": 0.5}
 INSTRUMENTS = [{"name": "NIFTY", "instrument_type": "CE", "segment": "NFO-OPT", "strike": "25400", "expiry": "2026-12-29",
@@ -99,7 +100,7 @@ class OrdererTests(unittest.TestCase):
 
     def test_scrip_code_is_translated_through_the_scrip_master(self):
         o, _ = self.make()
-        with mock.patch("kite.orderer.journal.contracts_for", return_value={"9": ("CE", 25400.0, "2026-12-29")}):
+        with mock.patch("kite.nifty.orderer.journal.contracts_for", return_value={"9": ("CE", 25400.0, "2026-12-29")}):
             self.assertEqual(o.symbol_for("9")[0], "NIFTY2612925400CE")
             self.assertEqual(o.index[("CE", 25400.0, "2026-12-29")], ("NIFTY2612925400CE", 75))
             with self.assertRaises(client.KiteError):
@@ -114,7 +115,7 @@ class LoginListenerTests(unittest.TestCase):
     def test_token_is_picked_up_from_the_redirect(self):
         import threading
         import urllib.request
-        from kite import login
+        from kite.authentication import login
         result = {}
         thread = threading.Thread(target=lambda: result.update(token=login.wait_for_token(port=38123, timeout=10)))
         thread.start()

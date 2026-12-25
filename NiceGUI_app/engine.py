@@ -491,7 +491,7 @@ class Engine:
             pass
 
     def _share_bse(self, now, stocks):
-        """Write the 30 Sensex stocks for the BSE trader (kite/bse_auto.py), about twice a second. Same guards as the NIFTY
+        """Write the 30 Sensex stocks for the BSE trader (kite/bse/auto.py), about twice a second. Same guards as the NIFTY
         file: never demo prices, never saved (old) prices, never when the market is closed."""
         if self.feed == "demo" or self.stocks_asof or time.monotonic() - getattr(self, "_bse_shared_at", 0.0) < 0.5:
             return

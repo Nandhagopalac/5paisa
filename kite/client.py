@@ -78,7 +78,7 @@ class Kite:
 
     def _headers(self):
         if not self.access_token:
-            raise KiteError("Not logged in: run  python -m kite.login  first.")
+            raise KiteError("Not logged in: run  python -m kite.authentication.login  first.")
         return {"Authorization": f"token {self.config['api_key']}:{self.access_token}"}
 
     def _send(self, method, path, auth=True, **kwargs):

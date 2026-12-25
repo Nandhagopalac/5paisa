@@ -1,4 +1,4 @@
-"""Log in to Kite once a day:   python -m kite.login
+"""Log in to Kite once a day:   python -m kite.authentication.login
 
 1. It prints a login link. Open it, log in to Zerodha (user id, password, 2FA).
 2. Zerodha sends your browser to your app's redirect URL (the page may not load - that is fine). Copy the whole address
@@ -56,8 +56,8 @@ def main():
         except client.KiteError:
             kite.access_token = None
     print("Opening the Zerodha login in your browser. Log in there; this window then continues by itself.\n"
-          "(If it does not open, use this link:  " + kite.login_url() + ")\n")
-    webbrowser.open(kite.login_url())
+          "(If it does not open, use this link:  " + kite.authentication.login_url() + ")\n")
+    webbrowser.open(kite.authentication.login_url())
     token = wait_for_token()
     if not token:   # port busy or nothing came back: the old way
         pasted = input("Paste the address you were sent to (or just the request_token): ")

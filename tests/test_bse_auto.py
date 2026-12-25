@@ -4,7 +4,8 @@ import unittest
 from datetime import date, datetime
 from pathlib import Path
 
-from kite import bse_auto, client
+from kite import client
+from kite.bse import auto as bse_auto
 from NiceGUI_app import bse_rules
 
 INSTR = [{"name": "SENSEX", "instrument_type": t, "segment": "BFO-OPT", "strike": str(k), "expiry": e,

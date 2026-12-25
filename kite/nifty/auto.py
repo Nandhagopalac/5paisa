@@ -1,16 +1,17 @@
 """Automatic LIVE trader on Zerodha Kite. Exactly the same rules, limits and screen as the 5paisa automatic trader
 (Rulebased_trading/auto.py, entry_rules.csv, the NiceGUI dashboard feeding it) - only the order goes to Kite.
 
-    python -m kite.login                      (once a day)
-    python -m kite.auto                       market orders (with market protection)
-    python -m kite.auto --order limit         limit orders at last price + limit_buffer
+    python -m kite.authentication.login                      (once a day)
+    python -m kite.nifty.auto                       market orders (with market protection)
+    python -m kite.nifty.auto --order limit         limit orders at last price + limit_buffer
 
 It sends REAL orders by itself, only while auto_entry is "yes" on the Trading Rules page, only in market hours.
 The 5paisa trader must not run at the same time (both would send orders)."""
 import argparse
 import sys
 
-from kite import client, orderer
+from kite import client
+from kite.nifty import orderer
 from Rulebased_trading import auto as rules_auto
 from Rulebased_trading import journal
 from Rulebased_trading import fast_order

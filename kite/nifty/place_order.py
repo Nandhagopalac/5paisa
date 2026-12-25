@@ -1,8 +1,8 @@
 """Place ONE order by hand. With no options it asks for everything (side, strike, expiry, lots, market/limit, price).
 With options nothing is sent unless you add --confirm:
 
-    python -m kite.place_order --side CE --strike 25400 --expiry 2026-12-29 --lots 1
-    python -m kite.place_order --side PE --strike 25400 --expiry 2026-12-29 --lots 1 --order limit --price 80 --confirm
+    python -m kite.nifty.place_order --side CE --strike 25400 --expiry 2026-12-29 --lots 1
+    python -m kite.nifty.place_order --side PE --strike 25400 --expiry 2026-12-29 --lots 1 --order limit --price 80 --confirm
 """
 import argparse
 from datetime import date
@@ -80,8 +80,8 @@ def main():
     record = {"date": f"{now:%Y-%m-%d}", "time": f"{now:%H:%M:%S}", "side": a.side, "strike": a.strike, "expiry": a.expiry.isoformat(),
               "scrip_code": symbol, "qty": qty, "lots": a.lots, "product": "intraday" if a.intraday else "delivery/NRML",
               "mode": "LIVE", "broker": "Zerodha"}
-    context = {"kind": "manual-script", "source": "kite.place_order", "decided_at": f"{now:%Y-%m-%d %H:%M:%S}",
-               "reason": f"Placed by hand with kite.place_order ({symbol}, {a.order})"}
+    context = {"kind": "manual-script", "source": "kite.nifty.place_order", "decided_at": f"{now:%Y-%m-%d %H:%M:%S}",
+               "reason": f"Placed by hand with kite.nifty.place_order ({symbol}, {a.order})"}
     try:
         order_id = kite.place_order(symbol, qty, a.order, price, a.intraday)
     except client.KiteError as error:
