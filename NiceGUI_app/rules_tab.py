@@ -140,7 +140,7 @@ core.HELP.setdefault("use_strike_dir", "After the strike steps DOWN (25900 to 25
                                        "until it steps down. Before the first step of the day both sides are allowed. Needs the NiceGUI app running.")
 core.LABELS.setdefault("use_bse", "BSE Sensex rules on / off")
 core.SHORT_LABELS.setdefault("use_bse", "BSE Sensex rules")
-core.HELP.setdefault("use_bse", "Master switch of the BSE Sensex rules, kept apart from the NIFTY checks above. No BSE rule is defined yet, so for now this switch changes nothing; the rules will be added here one by one, each with its own on / off.")
+core.HELP.setdefault("use_bse", "Master switch of the BSE Sensex rules, kept apart from the NIFTY checks above. The BSE rules and their settings are on the BSE Sensex tab. This switch sends no order yet.")
 core.LABELS.setdefault("sl_enabled", "Place a stop-loss for every buy")
 core.LABELS.setdefault("sl_points", "Stop trigger: points below entry")
 core.LABELS.setdefault("sl_gap", "Limit price: points below trigger")
@@ -182,7 +182,6 @@ CARDS["signal"] = (*CARDS["signal"][:2], "Drives the BUY / NO BUY badges on the 
 _safety = [row for item in CARDS["safety"][1] for row in (item if isinstance(item, tuple) else (item,))]
 _safety.insert(_safety.index("last_entry"), "start_at")
 CARDS["safety"] = (CARDS["safety"][0], _safety, "Limits that apply to every real order")
-CARDS["bse"] = ("🏛️ BSE Sensex rules", [], "Separate from the NIFTY rules. No BSE rule yet: they will be added here, each with its own on / off. The blue bar at the bottom switches them all.")
 CARDS["stoploss"] = ("🛑 Stop loss", ["sl_enabled", "sl_points", "sl_gap"],
                      "Entry 260 with 20 / 2 gives trigger 240 and limit price 238")
 # The cards, grouped the way a trader thinks: when to buy, what to buy, and the limits and protection around it.
@@ -190,8 +189,7 @@ CARDS["stoploss"] = ("🛑 Stop loss", ["sl_enabled", "sl_points", "sl_gap"],
 SECTIONS = [("1 · When to buy", ["checks"]),
             ("2 · What to buy", ["entry", "order"]),
             ("3 · Limits", ["safety", "auto"]),
-            ("4 · Protection", ["stoploss"]),
-            ("5 · BSE Sensex rules", ["bse"])]
+            ("4 · Protection", ["stoploss"])]
 ORDER = [key for _, keys in SECTIONS for key in keys]
 
 
@@ -286,9 +284,9 @@ def bse_master_html(on):
     """The blue bar at the bottom: the switch of the separate BSE Sensex rules."""
     if on:
         return ('<div class="rules-master bse-on"><span class="big">TRADING ON · BSE</span><span class="small">The BSE Sensex rules are switched on. '
-                'No BSE rule is defined yet, so nothing is sent from the BSE side.</span></div>')
+                'Its rules (and their settings) are on the BSE Sensex tab; nothing is sent from the BSE side yet.</span></div>')
     return ('<div class="rules-master bse-off"><span class="big">TRADING OFF · BSE</span><span class="small">The BSE Sensex rules are switched off '
-            '(none is defined yet; they will be added in section 5).</span></div>')
+            '(its rules are on the BSE Sensex tab).</span></div>')
 
 
 PRESETS = {"Safe test (1 lot, 1 order)": {"lots": 1, "max_orders": 1}}

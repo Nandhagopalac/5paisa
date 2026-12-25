@@ -71,3 +71,43 @@ class SensexUpdateTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BseRulesTests(unittest.TestCase):
+    def rows(self, pcts, imps=None):
+        syms = ["RELIANCE", "HDFCBANK", "BHARTIARTL", "ICICIBANK", "SBIN", "TCS"]
+        imps = imps or [p / 10 for p in pcts]
+        return [{"sym": s, "wt": 5.0, "ltp": 100.0, "pct": p, "imp": i} for s, p, i in zip(syms, pcts, imps)]
+
+    def test_ce_needs_top_three_green_and_above_the_limit(self):
+        from NiceGUI_app import bse_rules as br
+        cfg = dict(br.DEFAULTS)
+        rows = self.rows([0.8, 0.6, 0.6, 0.1, 0.2, 0.1])
+        self.assertTrue(all(ok for _, ok, _ in br.checks_for("CE", rows, cfg)[:3]))
+        weak = self.rows([0.8, 0.4, 0.6, 0.1, 0.2, 0.1])      # one top-3 stock under +0.50%
+        names = {n: ok for n, ok, _ in br.checks_for("CE", weak, cfg)}
+        self.assertTrue(names["Top 3 of TOP 5 NOW green"])
+        self.assertFalse(names["Top 3 each > +0.50%"])
+
+    def test_pe_mirrors_and_limits_are_configurable(self):
+        from NiceGUI_app import bse_rules as br
+        rows = self.rows([-0.9, -0.7, -0.6, -0.1, 0.2, -0.1])
+        cfg = dict(br.DEFAULTS, top_move_pct=0.8, breadth_up_min=0)
+        got = {n: ok for n, ok, _ in br.checks_for("PE", rows, cfg)}
+        self.assertTrue(got["Top 3 of TOP 5 NOW red"])
+        self.assertFalse(got["Top 3 each < -0.80%"])
+        self.assertFalse(got["Market breadth: up <= 0"])       # one stock is up
+        self.assertEqual(br.decision(rows, cfg, True)["side"], "PE")
+
+    def test_settings_roundtrip_and_a_switched_off_rule_is_not_listed(self):
+        import tempfile
+        from pathlib import Path
+        from NiceGUI_app import bse_rules as br
+        path = Path(tempfile.mkdtemp()) / "r.json"
+        cfg = dict(br.DEFAULTS, top_n=2, use_breadth=False)
+        br.save(cfg, path)
+        back = br.load(path)
+        self.assertEqual(back["top_n"], 2)
+        self.assertFalse(back["use_breadth"])
+        self.assertEqual(len(br.checks_for("CE", self.rows([1] * 6), back)), 3)
+        self.assertEqual(br.load(path.with_name("missing.json")), br.DEFAULTS)
