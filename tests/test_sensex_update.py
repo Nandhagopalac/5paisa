@@ -111,3 +111,11 @@ class BseRulesTests(unittest.TestCase):
         self.assertFalse(back["use_breadth"])
         self.assertEqual(len(br.checks_for("CE", self.rows([1] * 6), back)), 3)
         self.assertEqual(br.load(path.with_name("missing.json")), br.DEFAULTS)
+
+    def test_table_lists_only_the_rules_that_are_on(self):
+        from NiceGUI_app import bse_rules as br
+        html = br.table_html(dict(br.DEFAULTS, use_breadth=False, top_move_pct=0.75))
+        self.assertIn("all 3 green", html)
+        self.assertIn("each below -0.75%", html)
+        self.assertNotIn("Market breadth (stocks up)", html)
+        self.assertIn("Switched off: Breadth", html)

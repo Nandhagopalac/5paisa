@@ -77,3 +77,26 @@ def decision(rows, cfg, market_open):
                 else "CE" if up > cfg["breadth_up_min"] else "PE")
     return {"side": side, "checks": {s: checks_for(s, rows, cfg) for s in ("CE", "PE")}, "market_open": market_open,
             "top_stocks": cfg["top_n"], "top": [(r["sym"], r["pct"]) for r in rows[:cfg["top_n"]]]}
+
+
+def table_html(cfg):
+    """'BSE rules in force right now': what each switched-on rule needs for a CE and for a PE."""
+    n, lim, m = cfg["top_n"], cfg["top_move_pct"], cfg["breadth_up_min"]
+    rows = []
+    if cfg["use_top_green"]:
+        rows.append((f"Top {n} of TOP 5 NOW agree", f"all {n} green", f"all {n} red"))
+    if cfg["use_top_move"]:
+        rows.append((f"Top {n} move size", f"each above +{lim:.2f}%", f"each below -{lim:.2f}%"))
+    if cfg["use_sensex_move"]:
+        rows.append(("Sensex move (est.)", "positive", "negative"))
+    if cfg["use_breadth"]:
+        rows.append(("Market breadth (stocks up)", f"more than {m}", f"{m} or fewer"))
+    cell = 'style="padding:3px 28px 3px 0;text-align:left;font-size:13px;white-space:nowrap"'
+    head = ('<tr><th style="padding:3px 28px 3px 0;text-align:left;font-size:12px;color:#64748b">Entry rule (enabled)</th>'
+            '<th style="text-align:left;font-size:12px;color:#16a34a">CE needs</th>'
+            '<th style="text-align:left;font-size:12px;color:#dc2626">PE needs</th></tr>')
+    body = "".join(f"<tr><td {cell}>{a}</td><td {cell}>{b}</td><td {cell}>{c}</td></tr>" for a, b, c in rows)
+    off = [label for key, label in (("use_top_green", "Top stocks"), ("use_top_move", "Move size"),
+                                   ("use_sensex_move", "Sensex move"), ("use_breadth", "Breadth")) if not cfg[key]]
+    tail = f'<div style="font-size:12px;color:#94a3b8;margin-top:4px">Switched off: {", ".join(off)}</div>' if off else ""
+    return f"<table>{head}{body}</table>{tail}" if rows else '<i style="font-size:12px;color:#64748b">every BSE rule is switched off</i>'
