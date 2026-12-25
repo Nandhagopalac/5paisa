@@ -284,9 +284,9 @@ def bse_master_html(on):
     """The blue bar at the bottom: the switch of the separate BSE Sensex rules."""
     if on:
         return ('<div class="rules-master bse-on"><span class="big">TRADING ON · BSE</span><span class="small">The BSE Sensex rules are switched on. '
-                'Its rules are in the blue box above; the live check is on the BSE Sensex tab. Nothing is sent from the BSE side yet.</span></div>')
+                'Its rules are in the blue box below; the live check is on the BSE Sensex tab. Nothing is sent from the BSE side yet.</span></div>')
     return ('<div class="rules-master bse-off"><span class="big">TRADING OFF · BSE</span><span class="small">The BSE Sensex rules are switched off '
-            '(its rules are in the blue box above).</span></div>')
+            '(its rules are in the blue box below).</span></div>')
 
 
 PRESETS = {"Safe test (1 lot, 1 order)": {"lots": 1, "max_orders": 1}}
@@ -566,33 +566,6 @@ def build_rules(engine=None):
             ui.label("Rules in force right now").style("font-weight:700;color:#14213d")
             refs["table"] = ui.html(rules_table(new, current))
         refs["review"] = ui.column().classes("w-full gap-1")
-        bse_cfg = bse_rules.load()
-        with ui.column().classes("w-full rules-box gap-0").style("padding:8px 12px;border-left:4px solid #1d4ed8"):
-            ui.label("🏛️ BSE Sensex rules (saved at once)").style("font-weight:700;color:#1e3a8a")
-            bse_view = ui.html(bse_rules.table_html(bse_cfg))
-
-            def bse_changed(key, cast):
-                def handler(event):
-                    if event.value is None or not allowed:
-                        return
-                    bse_cfg[key] = cast(event.value)
-                    bse_rules.save(bse_cfg)
-                    bse_cfg.update(bse_rules.load())
-                    bse_view.set_content(bse_rules.table_html(bse_cfg))
-                return handler
-
-            for on, text, number in (
-                    ("use_top_green", "Top stocks of TOP 5 NOW all green (CE) / all red (PE)", ("top_n", "How many (1-5)", int, 1, 5, 1)),
-                    ("use_top_move", "Each of them moved more than (%)", ("top_move_pct", "% (e.g. 0.50)", float, 0, 20, 0.05)),
-                    ("use_sensex_move", "Sensex move (est.): positive = CE, negative = PE", None),
-                    ("use_breadth", "Market breadth: stocks up more than (CE) / at most (PE)", ("breadth_up_min", "Stocks (of 30)", int, 0, 30, 1))):
-                with ui.row().classes("items-center gap-3 no-wrap w-full").style("min-height:40px"):
-                    ui.switch(value=bse_cfg[on], on_change=bse_changed(on, bool)).props("dense color=blue")
-                    ui.label(text).style("font-size:13px;flex:1 1 auto")
-                    if number:
-                        key, label, cast, low, high, step = number
-                        ui.number(label=label, value=bse_cfg[key], min=low, max=high, step=step, on_change=bse_changed(key, cast)
-                                  ).props("dense outlined").style("width:140px")
         bse_row = ui.row().classes("items-center gap-4 w-full no-wrap")
         with bse_row:
             ui.html(bse_master_html(current["use_bse"])).classes("grow")
@@ -624,6 +597,33 @@ def build_rules(engine=None):
                 with ui.column().classes("items-center gap-0"):
                     bse_switch = ui.switch(value=bool(current["use_bse"]), on_change=switch_bse).props("size=lg color=blue dense")
                     ui.label("saved at once").classes("text-xs text-slate-500")
+        bse_cfg = bse_rules.load()
+        with ui.column().classes("w-full rules-box gap-0").style("padding:8px 12px;border-left:4px solid #1d4ed8"):
+            ui.label("🏛️ BSE Sensex rules (saved at once)").style("font-weight:700;color:#1e3a8a")
+            bse_view = ui.html(bse_rules.table_html(bse_cfg))
+
+            def bse_changed(key, cast):
+                def handler(event):
+                    if event.value is None or not allowed:
+                        return
+                    bse_cfg[key] = cast(event.value)
+                    bse_rules.save(bse_cfg)
+                    bse_cfg.update(bse_rules.load())
+                    bse_view.set_content(bse_rules.table_html(bse_cfg))
+                return handler
+
+            for on, text, number in (
+                    ("use_top_green", "Top stocks of TOP 5 NOW all green (CE) / all red (PE)", ("top_n", "How many (1-5)", int, 1, 5, 1)),
+                    ("use_top_move", "Each of them moved more than (%)", ("top_move_pct", "% (e.g. 0.50)", float, 0, 20, 0.05)),
+                    ("use_sensex_move", "Sensex move (est.): positive = CE, negative = PE", None),
+                    ("use_breadth", "Market breadth: stocks up more than (CE) / at most (PE)", ("breadth_up_min", "Stocks (of 30)", int, 0, 30, 1))):
+                with ui.row().classes("items-center gap-3 no-wrap w-full").style("min-height:40px"):
+                    ui.switch(value=bse_cfg[on], on_change=bse_changed(on, bool)).props("dense color=blue")
+                    ui.label(text).style("font-size:13px;flex:1 1 auto")
+                    if number:
+                        key, label, cast, low, high, step = number
+                        ui.number(label=label, value=bse_cfg[key], min=low, max=high, step=step, on_change=bse_changed(key, cast)
+                                  ).props("dense outlined").style("width:140px")
         ui.element("div").style("height:70px")   # room under the fixed save bar
         refresh_state()
 
