@@ -298,7 +298,7 @@ class Engine:
             self._snap = {"rows": rows, "stocks": stocks, "spot": spot, "updated": time.time(),
                           "cycle_ms": old.get("cycle_ms"), "version": old["version"] + 1,
                           "signals": signals, "decision": decision, "html": self._html, "ws": self.ws_status, "feed": self.feed, "stocks_asof": self.stocks_asof, "stocks_time": self.stocks_time,
-                          "expiry": str(self.expiry), "record": self.record, "error": None,
+                          "expiry": str(self.expiry), "record": self.record, "error": None, "market": self._market(now),
                           "ws_counts": live_prices.stats() if hasattr(live_prices, "stats") else {}}
 
     def _real_rows(self, now):

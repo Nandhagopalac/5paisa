@@ -1,0 +1,33 @@
+# BSE SENSEX 30: NSE symbol, weight in percent. Edit this file to change the weights (the BSE tab reads it every few seconds).
+# as_of: 2026-12-23 | source: smart-investing.in (market-cap based ESTIMATE, not BSE's own free-float weights)
+Symbol,Weight,Company
+RELIANCE,10.16,Reliance Industries
+HDFCBANK,8.12,HDFC Bank
+BHARTIARTL,7.55,Bharti Airtel
+ICICIBANK,7.15,ICICI Bank
+SBIN,6.13,State Bank of India
+TCS,5.49,Tata Consultancy Services
+BAJFINANCE,4.19,Bajaj Finance
+LT,3.58,Larsen & Toubro
+SUNPHARMA,3.15,Sun Pharmaceutical
+HINDUNILVR,3.12,Hindustan Unilever
+KOTAKBANK,3.09,Kotak Mahindra Bank
+INFY,2.73,Infosys
+AXISBANK,2.65,Axis Bank
+M&M,2.65,Mahindra & Mahindra
+TITAN,2.62,Titan Company
+MARUTI,2.57,Maruti Suzuki
+ADANIPORTS,2.55,Adani Ports and SEZ
+ETERNAL,2.40,Eternal
+HCLTECH,2.35,HCL Technologies
+ITC,2.32,ITC
+ULTRACEMCO,2.12,UltraTech Cement
+BEL,1.88,Bharat Electronics
+NTPC,1.87,NTPC
+BAJAJFINSV,1.77,Bajaj Finserv
+POWERGRID,1.51,Power Grid
+ASIANPAINT,1.46,Asian Paints
+INDIGO,1.27,InterGlobe Aviation (IndiGo)
+SHRIRAMFIN,1.24,Shriram Finance
+TATASTEEL,1.21,Tata Steel
+TECHM,1.10,Tech Mahindra

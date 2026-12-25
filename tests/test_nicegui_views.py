@@ -192,3 +192,40 @@ class EveryModuleImportsTests(unittest.TestCase):
         for name in ("app", "global_tab", "global_markets", "gift_nifty", "history_tab", "journal_tab", "live_tab", "rules_tab",
                      "race_log", "race_study", "profile", "views", "engine"):
             importlib.import_module(f"NiceGUI_app.{name}")
+
+
+class BseTabTests(unittest.TestCase):
+    def setUp(self):
+        try:
+            from NiceGUI_app import bse_tab
+        except ImportError:
+            self.skipTest("nicegui is not installed")
+        self.bse = bse_tab
+
+    def test_weights_file_is_30_stocks_adding_to_100_and_all_in_the_dashboard_feed(self):
+        import pandas as pd
+        from Option_chain import nifty_sectors
+        weights, note = self.bse.load_weights()
+        self.assertEqual(len(weights), 30)
+        self.assertAlmostEqual(sum(weights.values()), 100.0, places=1)
+        self.assertIn("2026-12-23", note)
+        feed = set(pd.read_csv(self.bse.WEIGHTS_PATH.parent / "nifty50_trading_data.csv")["tradingsymbol"].str.strip())
+        self.assertEqual(sorted(set(weights) - feed), [])      # prices come from the NIFTY 50 feed
+        sector_map = nifty_sectors.load_sectors()
+        self.assertEqual(sorted(s for s in weights if s not in sector_map), [])
+
+    def test_rows_are_reweighted_and_grouped_by_sector(self):
+        weights = {"HDFCBANK": 8.0, "SBIN": 6.0, "TCS": 5.0}
+        stocks = [{"sym": "SBIN", "wt": 2.0, "ltp": 800.0, "pct": 1.0, "imp": 0.02},
+                  {"sym": "TCS", "wt": 4.0, "ltp": 3000.0, "pct": -1.0, "imp": -0.04},
+                  {"sym": "HDFCBANK", "wt": 10.0, "ltp": 900.0, "pct": 2.0, "imp": 0.2},
+                  {"sym": "WIPRO", "wt": 1.0, "ltp": 200.0, "pct": 5.0, "imp": 0.05}]   # not in the Sensex
+        rows = self.bse.sensex_rows(stocks, weights)
+        self.assertEqual([r["sym"] for r in rows], ["HDFCBANK", "SBIN", "TCS"])
+        self.assertAlmostEqual(rows[0]["imp"], 0.16)
+        html = self.bse.page_html(rows, (True, "Open"), "Live", "as_of: test")
+        self.assertIn("BSE SENSEX 30", html)
+        self.assertIn("Financial Services", html)
+        self.assertIn("Information Technology", html)
+        self.assertIn("+0.170 pp", html)          # 0.16 + 0.06 - 0.05
+        self.assertNotIn("WIPRO", html)
