@@ -137,6 +137,9 @@ core.HELP.setdefault("use_sectors", "Counts the sectors in the stock table (the 
 core.HELP.setdefault("sectors_min", "How many sectors must be up (CE) or down (PE). There are about 15 sectors, so 8 means a simple majority.")
 core.HELP.setdefault("use_strike_dir", "After the strike steps DOWN (25900 to 25850) there is no CE entry until it steps up again. After a step UP there is no PE entry "
                                        "until it steps down. Before the first step of the day both sides are allowed. Needs the NiceGUI app running.")
+core.LABELS.setdefault("use_bse", "BSE Sensex rules on / off")
+core.SHORT_LABELS.setdefault("use_bse", "BSE Sensex rules")
+core.HELP.setdefault("use_bse", "Master switch of the BSE Sensex rules, kept apart from the NIFTY checks above. No BSE rule is defined yet, so for now this switch changes nothing; the rules will be added here one by one, each with its own on / off.")
 core.LABELS.setdefault("sl_enabled", "Place a stop-loss for every buy")
 core.LABELS.setdefault("sl_points", "Stop trigger: points below entry")
 core.LABELS.setdefault("sl_gap", "Limit price: points below trigger")
@@ -178,6 +181,7 @@ CARDS["signal"] = (*CARDS["signal"][:2], "Drives the BUY / NO BUY badges on the 
 _safety = [row for item in CARDS["safety"][1] for row in (item if isinstance(item, tuple) else (item,))]
 _safety.insert(_safety.index("last_entry"), "start_at")
 CARDS["safety"] = (CARDS["safety"][0], _safety, "Limits that apply to every real order")
+CARDS["bse"] = ("🏛️ BSE Sensex rules", ["use_bse"], "Separate from the NIFTY rules · no BSE rule yet, rules will be added here")
 CARDS["stoploss"] = ("🛑 Stop loss", ["sl_enabled", "sl_points", "sl_gap"],
                      "Entry 260 with 20 / 2 gives trigger 240 and limit price 238")
 # The cards, grouped the way a trader thinks: when to buy, what to buy, and the limits and protection around it.
@@ -185,7 +189,8 @@ CARDS["stoploss"] = ("🛑 Stop loss", ["sl_enabled", "sl_points", "sl_gap"],
 SECTIONS = [("1 · When to buy", ["checks"]),
             ("2 · What to buy", ["entry", "order"]),
             ("3 · Limits", ["safety", "auto"]),
-            ("4 · Protection", ["stoploss"])]
+            ("4 · Protection", ["stoploss"]),
+            ("5 · BSE Sensex rules", ["bse"])]
 ORDER = [key for _, keys in SECTIONS for key in keys]
 
 
