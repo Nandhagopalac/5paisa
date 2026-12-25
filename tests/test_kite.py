@@ -282,3 +282,44 @@ class WsVolumeTests(unittest.TestCase):
         self.assertIn("PE 1.8k", svg)
         ws_volume._samples.clear(); ws_volume._rolling.clear()
         self.assertIn("starts about a minute", ws_volume.chart_html())
+
+
+class UpdateIpTests(unittest.TestCase):
+    def run_script(self, answers, current="1.2.3.4", saved=None, argv=None):
+        import tempfile
+        from pathlib import Path
+        from types import SimpleNamespace
+        from kite.authentication import update_ip as u
+        path = Path(tempfile.mkdtemp()) / "ip.txt"
+        if saved:
+            path.write_text(saved)
+        said, opened, it = [], [], iter(answers)
+        get = lambda url, timeout=0: SimpleNamespace(text=current + "\n")
+        u.main(argv or [], get=get, ask=lambda text: next(it), say=said.append, open_page=opened.append,
+               clip=lambda text: True, path=path)
+        return said, opened, u.registered_ip(path)
+
+    def test_new_ip_is_proposed_page_opened_and_remembered(self):
+        said, opened, saved = self.run_script(["", ""], current="223.236.155.225", saved="223.239.56.157")
+        text = "\n".join(said)
+        self.assertIn("223.236.155.225", text)
+        self.assertIn("instead of 223.239.56.157", text)
+        self.assertEqual(opened, ["https://developers.kite.trade/apps"])
+        self.assertEqual(saved, "223.236.155.225")
+
+    def test_same_ip_needs_nothing(self):
+        said, opened, saved = self.run_script([], current="1.2.3.4", saved="1.2.3.4")
+        self.assertIn("nothing to update", "\n".join(said))
+        self.assertEqual(opened, [])
+
+    def test_declining_does_not_remember_and_set_works(self):
+        _said, _opened, saved = self.run_script(["n", "n"], current="5.6.7.8", saved="1.1.1.1")
+        self.assertEqual(saved, "1.1.1.1")
+        _said, _opened, saved = self.run_script([], argv=["--set", "9.9.9.9"])
+        self.assertEqual(saved, "9.9.9.9")
+
+    def test_only_real_ipv4_addresses_count(self):
+        from kite.authentication import update_ip as u
+        self.assertTrue(u.valid("223.236.155.225"))
+        for bad in ("", "1.2.3", "999.1.1.1", "2001:db8::1", "<html>"):
+            self.assertFalse(u.valid(bad))

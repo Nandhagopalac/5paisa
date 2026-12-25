@@ -3,7 +3,7 @@
 ## Folder map
 ```
 kite/
-  authentication/   login.py, start_login.cmd            (log in once a day)
+  authentication/   login.py, start_login.cmd (log in once a day); update_ip.py, start_update_ip.cmd (new public IP)
   nifty/            auto.py, orderer.py, place_order.py   + start_auto_market.cmd, start_auto_limit.cmd, start_manual_order.cmd
   bse/              auto.py (BSE Sensex trader)           + start_auto.cmd, start_auto_practice.cmd
   bse/manual_order/ place_order.py + start_manual_order.cmd  (one BSE market order by hand)
