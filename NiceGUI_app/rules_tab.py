@@ -443,6 +443,7 @@ def build_rules(engine=None):
         help_texts = {**core.HELP, **core.descriptions(text)}
         widgets = {}
         refs = {}
+        bulk = {"on": False}
         sentence = ui.html("").classes("rules-sentence w-full")
         warns = ui.html("").classes("w-full")
         if engine is not None:
@@ -489,7 +490,12 @@ def build_rules(engine=None):
             def changed(event, name=name, number=isinstance(value, int) and not isinstance(value, bool)):
                 new[name] = int(event.value) if number and event.value is not None else \
                     (event.value.strip() if isinstance(event.value, str) else event.value)
-                refresh_state()
+                if isinstance(value, bool) and not bulk["on"]:   # a switch asks at once; a number or text asks when you leave the box
+                    ask_changes(core.changed_values(current, new))
+
+            def finished(event=None, name=name):
+                if not bulk["on"]:
+                    ask_changes({n: pair for n, pair in core.changed_values(current, new).items() if n == name})
 
             with ui.element("div").classes("rules-line") as line:
                 ui.label(label).classes("rules-name")
@@ -499,27 +505,39 @@ def build_rules(engine=None):
                     widget = ui.number(value=value, min=config._INTS[name],
                                        max=(max(core.MAXIMUMS[name], value) if name in core.MAXIMUMS else None),
                                        step=1, precision=0, format="%d", on_change=changed).props("outlined dense").classes("rules-field")
+                    for ev in ("blur", "keydown.enter"):
+                        widget.on(ev, finished)
                 else:
                     widget = ui.input(value=value, on_change=changed).props("outlined dense").classes("rules-field")
+                    for ev in ("blur", "keydown.enter"):
+                        widget.on(ev, finished)
             if help_texts.get(name):
                 line.tooltip(help_texts[name]).style("max-width:420px")
             widgets[name] = widget
 
         def review(changes):
-            if not allowed:
+            """No review bar: every change asks Yes / No on its own (ask_changes)."""
+            return
+
+        nifty_asking = {"on": False}
+
+        def ask_changes(changes):
+            """Yes / No for the change(s) just made. Yes saves them at once, No puts the screen back."""
+            if not changes or nifty_asking["on"] or not allowed:
                 return
-            if not changes:
-                ui.label("No unsaved changes.").classes("text-xs text-slate-500")
-                return
-            ui.html(f'<b>● {len(changes)} unsaved change{"s" if len(changes) != 1 else ""}</b> (review, then save)')
-            rows = "".join(f"<tr><td>{core.LABELS[n]}</td><td>{core.show(o)}</td><td><b>{core.show(v)}</b></td></tr>"
-                           for n, (o, v) in changes.items())
-            ui.html(f'<table class="rules-review" style="border-collapse:collapse"><tr><th>Rule</th><th>Now</th><th>New</th></tr>{rows}</table>')
-            confirm = ui.checkbox("I checked these values and understand they apply immediately")
-            with ui.row():
-                save_button = ui.button("💾 Save", on_click=lambda: save(changes)).props("color=primary").classes("normal-case")
-                save_button.bind_enabled_from(confirm, "value")
-                ui.button("Undo all", on_click=lambda: rebuild()).props("flat").classes("normal-case")
+            nifty_asking["on"] = True
+            lines = "; ".join(f"{core.LABELS[n]}: {core.show(o)} → {core.show(v)}" for n, (o, v) in changes.items())
+
+            def yes():
+                nifty_asking["on"] = False
+                save(changes)
+
+            def no():
+                nifty_asking["on"] = False
+                rebuild()
+
+            confirm("Change this NIFTY rule?" if len(changes) == 1 else f"Change these {len(changes)} NIFTY rules?",
+                    lines + ". It applies to live trading at once.", yes, no)
 
         def save(changes):
             try:
@@ -568,12 +586,17 @@ def build_rules(engine=None):
                                 card_rows()
         if allowed:
             with ui.element("div").classes("rules-presets"):
-                ui.label("Quick fill (you still review and save):")
+                ui.label("Quick fill (you confirm with Yes / No):")
                 for label, values in PRESETS.items():
                     def apply(values=values):
-                        for name, value in values.items():
-                            if name in widgets:
-                                widgets[name].set_value(value)
+                        bulk["on"] = True
+                        try:
+                            for name, value in values.items():
+                                if name in widgets:
+                                    widgets[name].set_value(value)
+                        finally:
+                            bulk["on"] = False
+                        ask_changes(core.changed_values(current, new))
                     ui.button(label, on_click=apply).props("dense no-caps outline")
         with ui.column().classes("w-full rules-box gap-0").style("padding:8px 12px"):
             ui.label("Rules in force right now").style("font-weight:700;color:#14213d")
