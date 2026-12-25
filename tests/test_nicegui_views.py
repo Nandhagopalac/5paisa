@@ -254,3 +254,30 @@ class SensexSideCardsTests(unittest.TestCase):
         empty = sv.side_cards(rows, now=10_000.0)        # all history older than 5 minutes
         self.assertIn("fills in", empty)
         sv._history.clear()
+
+
+class BseBarTests(unittest.TestCase):
+    def setUp(self):
+        try:
+            import nicegui  # noqa: F401
+        except ImportError:
+            self.skipTest("nicegui is not installed")
+
+    def test_banners_name_their_side_and_the_bse_one_is_blue(self):
+        from NiceGUI_app import rules_tab
+        self.assertIn("TRADING ON · NIFTY", rules_tab.master_html(True))
+        self.assertIn("TRADING OFF · NIFTY", rules_tab.master_html(False))
+        self.assertIn("bse-on", rules_tab.bse_master_html(True))
+        self.assertIn("TRADING ON · BSE", rules_tab.bse_master_html(True))
+        self.assertIn("TRADING OFF · BSE", rules_tab.bse_master_html(False))
+
+    def test_the_bse_switch_is_saved_like_any_other_rule(self):
+        import tempfile
+        from pathlib import Path
+        from Rulebased_trading import config, rules_tab as core
+        folder = Path(tempfile.mkdtemp())
+        path = folder / "entry_rules.csv"
+        original = Path(config.RULES_PATH).read_text(encoding="utf-8")
+        path.write_text(original, encoding="utf-8")
+        core.save({"use_bse": True}, original, path=path, backup_dir=folder / "b")
+        self.assertTrue(config.parse(path.read_text(encoding="utf-8")).use_bse)

@@ -177,3 +177,4 @@ class RulesTableTests(unittest.TestCase):
         self.assertNotIn("OI (sellers)", html)
         self.assertIn("Switched off", html)
         self.assertNotIn("not saved yet", rules_tab.rules_table(saved, saved))
+

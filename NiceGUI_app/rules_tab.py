@@ -40,6 +40,7 @@ CSS = "".join(rule + "}" for rule in core.STYLE.replace("<style>", "").replace("
 .rules-chip.auto-on{background:#b91c1c;color:#fff}.rules-chip.auto-off{background:#e2e8f0;color:#334155}
 .rules-chip.plain{background:#475569;color:#fff}
 .rules-master{display:flex;align-items:center;gap:16px;border-radius:10px;padding:10px 16px;margin:4px 0}
+.rules-master.bse-on{background:#1d4ed8;color:#fff}.rules-master.bse-off{background:#dbeafe;color:#1e3a8a}
 .rules-master.on{background:#b91c1c;color:#fff}.rules-master.off{background:#e2e8f0;color:#1e293b}
 .rules-master .big{font-size:22px;font-weight:800;letter-spacing:.5px}.rules-master .small{font-size:13px;opacity:.95}
 .rules-warn{border-left:4px solid #b91c1c;background:#fef2f2;color:#7f1d1d;border-radius:6px;padding:7px 12px;font-size:14px}
@@ -181,7 +182,7 @@ CARDS["signal"] = (*CARDS["signal"][:2], "Drives the BUY / NO BUY badges on the 
 _safety = [row for item in CARDS["safety"][1] for row in (item if isinstance(item, tuple) else (item,))]
 _safety.insert(_safety.index("last_entry"), "start_at")
 CARDS["safety"] = (CARDS["safety"][0], _safety, "Limits that apply to every real order")
-CARDS["bse"] = ("🏛️ BSE Sensex rules", ["use_bse"], "Separate from the NIFTY rules · no BSE rule yet, rules will be added here")
+CARDS["bse"] = ("🏛️ BSE Sensex rules", [], "Separate from the NIFTY rules. No BSE rule yet: they will be added here, each with its own on / off. The blue bar at the bottom switches them all.")
 CARDS["stoploss"] = ("🛑 Stop loss", ["sl_enabled", "sl_points", "sl_gap"],
                      "Entry 260 with 20 / 2 gives trigger 240 and limit price 238")
 # The cards, grouped the way a trader thinks: when to buy, what to buy, and the limits and protection around it.
@@ -275,10 +276,19 @@ def rules_table(values, saved=None):
 def master_html(on):
     """The big bar that says whether the whole system may place orders."""
     if on:
-        return ('<div class="rules-master on"><span class="big">TRADING ON</span><span class="small">The automatic trader sends real BUY orders '
-                'by itself when every rule below passes.</span></div>')
-    return ('<div class="rules-master off"><span class="big">TRADING OFF</span><span class="small">Nothing is sent by itself. '
+        return ('<div class="rules-master on"><span class="big">TRADING ON · NIFTY</span><span class="small">The automatic NIFTY trader sends real BUY orders '
+                'by itself when every NIFTY rule passes.</span></div>')
+    return ('<div class="rules-master off"><span class="big">TRADING OFF · NIFTY</span><span class="small">Nothing is sent by itself. '
             'The live window only watches and lists the conditions.</span></div>')
+
+
+def bse_master_html(on):
+    """The blue bar at the bottom: the switch of the separate BSE Sensex rules."""
+    if on:
+        return ('<div class="rules-master bse-on"><span class="big">TRADING ON · BSE</span><span class="small">The BSE Sensex rules are switched on. '
+                'No BSE rule is defined yet, so nothing is sent from the BSE side.</span></div>')
+    return ('<div class="rules-master bse-off"><span class="big">TRADING OFF · BSE</span><span class="small">The BSE Sensex rules are switched off '
+            '(none is defined yet; they will be added in section 5).</span></div>')
 
 
 PRESETS = {"Safe test (1 lot, 1 order)": {"lots": 1, "max_orders": 1}}
@@ -516,7 +526,7 @@ def build_rules(engine=None):
                 with ui.element("div").classes("rules-stack"):
                     for key in keys:
                         title, rows, subtitle = CARDS[key]
-                        if set(rows) <= HIDDEN_ROWS:   # settings this page no longer uses (the Streamlit page still shows them)
+                        if rows and set(rows) <= HIDDEN_ROWS:   # settings this page no longer uses (the Streamlit page still shows them)
                             continue
 
                         def card_rows(rows=rows):
@@ -558,6 +568,37 @@ def build_rules(engine=None):
             ui.label("Rules in force right now").style("font-weight:700;color:#14213d")
             refs["table"] = ui.html(rules_table(new, current))
         refs["review"] = ui.column().classes("w-full gap-1")
+        bse_row = ui.row().classes("items-center gap-4 w-full no-wrap")
+        with bse_row:
+            ui.html(bse_master_html(current["use_bse"])).classes("grow")
+        if allowed:
+            def switch_bse(event):
+                if bool(event.value) == bool(current["use_bse"]) or bse["busy"]:
+                    return
+
+                def revert():
+                    bse["busy"] = True
+                    bse_switch.set_value(bool(current["use_bse"]))
+                    bse["busy"] = False
+
+                if {n: pair for n, pair in core.changed_values(current, new).items() if n != "use_bse"}:
+                    ui.notify("Save or undo your other unsaved changes first, then switch BSE.", type="warning")
+                    revert()
+                    return
+                try:
+                    core.save({"use_bse": bool(event.value)}, state["text"])
+                except (ValueError, OSError) as error:
+                    ui.notify(f"Not changed: {error}", type="negative")
+                    revert()
+                    return
+                rules_log.log({"use_bse": (current["use_bse"], bool(event.value))})
+                rebuild(f"BSE trading switched {'ON' if event.value else 'OFF'} at {datetime.now(trader.core.INDIA_TIME):%H:%M:%S} IST.")
+
+            bse = {"busy": False}
+            with bse_row:
+                with ui.column().classes("items-center gap-0"):
+                    bse_switch = ui.switch(value=bool(current["use_bse"]), on_change=switch_bse).props("size=lg color=blue dense")
+                    ui.label("saved at once").classes("text-xs text-slate-500")
         ui.element("div").style("height:70px")   # room under the fixed save bar
         refresh_state()
 
