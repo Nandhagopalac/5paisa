@@ -133,3 +133,7 @@ class BseRulesTests(unittest.TestCase):
         self.assertIn("BUY CALL SIGNAL", html)
         self.assertNotIn("blink", br.decision_html(br.decision(down, cfg, False)))          # market closed
         self.assertNotIn("blink", br.decision_html(br.decision(self.rows([-0.9, 0.8, -0.7, -0.1, -0.2, -0.1]), cfg, True)))
+
+    def test_table_shows_lots_as_quantity(self):
+        from NiceGUI_app import bse_rules as br
+        self.assertIn("3 lot (60 qty)", br.table_html(dict(br.DEFAULTS, lots=3)))

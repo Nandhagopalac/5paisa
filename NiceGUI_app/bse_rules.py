@@ -4,6 +4,7 @@ These rules only show what the Sensex says right now (CE or PE, and which rule p
 import json
 from pathlib import Path
 
+LOT_SIZE = 20   # SENSEX option lot (display only: the order uses the lot size Kite gives)
 PATH = Path(__file__).resolve().parent.parent / "data" / "history" / "bse_rules.json"
 
 DEFAULTS = {
@@ -122,7 +123,7 @@ def table_html(cfg):
     off = [label for key, label in (("use_top_green", "Top stocks"), ("use_top_move", "Move size"),
                                    ("use_sensex_move", "Sensex move"), ("use_breadth", "Breadth")) if not cfg[key]]
     orders = (f'<div style="font-size:12px;color:#475569;margin-top:6px">Strike {cfg["itm_points"]} pts ITM · '
-              f'{cfg["lots"]} lot · max {cfg["max_orders"]} orders a day · window {cfg["start_at"]} - {cfg["end_at"]} · '
+              f'{cfg["lots"]} lot ({cfg["lots"] * LOT_SIZE} qty) · max {cfg["max_orders"]} orders a day · window {cfg["start_at"]} - {cfg["end_at"]} · '
               f'wait {cfg["wait_minutes"]} min between entries · {"intraday (MIS)" if cfg["intraday"] else "NRML"}</div>')
     tail = orders + (f'<div style="font-size:12px;color:#94a3b8;margin-top:4px">Switched off: {", ".join(off)}</div>' if off else "")
     return f"<table>{head}{body}</table>{tail}" if rows else '<i style="font-size:12px;color:#64748b">every BSE rule is switched off</i>'

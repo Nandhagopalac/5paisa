@@ -140,7 +140,7 @@ core.HELP.setdefault("use_strike_dir", "After the strike steps DOWN (25900 to 25
                                        "until it steps down. Before the first step of the day both sides are allowed. Needs the NiceGUI app running.")
 core.LABELS.setdefault("use_bse", "BSE Sensex rules on / off")
 core.SHORT_LABELS.setdefault("use_bse", "BSE Sensex rules")
-core.HELP.setdefault("use_bse", "Master switch of the BSE Sensex rules, kept apart from the NIFTY checks above. The BSE rules are in the blue box on this page and their live check is on the BSE Sensex tab. This switch sends no order yet.")
+core.HELP.setdefault("use_bse", "Master switch of the BSE Sensex rules, kept apart from the NIFTY checks above. The BSE rules are in the blue box on this page and their live check is on the BSE Sensex tab. While this is ON, kite/bse_auto.py sends real Kite orders.")
 core.LABELS.setdefault("sl_enabled", "Place a stop-loss for every buy")
 core.LABELS.setdefault("sl_points", "Stop trigger: points below entry")
 core.LABELS.setdefault("sl_gap", "Limit price: points below trigger")
@@ -297,7 +297,7 @@ def bse_master_html(on):
     """The blue bar at the bottom: the switch of the separate BSE Sensex rules."""
     if on:
         return ('<div class="rules-master bse-on"><span class="big">TRADING ON · BSE</span><span class="small">The BSE Sensex rules are switched on. '
-                'Its rules are in the blue box below; the live check is on the BSE Sensex tab. Nothing is sent from the BSE side yet.</span></div>')
+                'Its rules are in the blue box below; the live check is on the BSE Sensex tab. kite/bse_auto.py sends real Kite orders while this is ON.</span></div>')
     return ('<div class="rules-master bse-off"><span class="big">TRADING OFF · BSE</span><span class="small">The BSE Sensex rules are switched off '
             '(its rules are in the blue box below).</span></div>')
 
@@ -607,7 +607,7 @@ def build_rules(engine=None):
                     rebuild(f"BSE trading switched {'ON' if event.value else 'OFF'} at {datetime.now(trader.core.INDIA_TIME):%H:%M:%S} IST.")
 
                 confirm(f"Switch BSE trading {'ON' if event.value else 'OFF'}?",
-                        "The BSE Sensex rules will be switched on (they only show the BSE signal for now; no order is sent)." if event.value else "The BSE Sensex rules will stop being used.",
+                        "The BSE Sensex rules will be switched on (kite/bse_auto.py then sends real Kite orders)." if event.value else "The BSE Sensex rules will stop being used.",
                         commit, revert)
 
             bse = {"busy": False}
@@ -652,7 +652,8 @@ def build_rules(engine=None):
                         ui.notify("BSE rule saved.", type="positive")
 
                     shown = (lambda v: ("ON" if v else "OFF") if isinstance(v, bool) else v)
-                    confirm("Change this BSE rule?", f"{text}: {shown(old)} → {shown(value)}. The BSE signal uses it at once.",
+                    confirm("Change this BSE rule?", f"{text}: {shown(old)} → {shown(value)}." + (f" That is {value * bse_rules.LOT_SIZE} quantity per order." if key == "lots" else "")
+                    + " The BSE trader uses it at once.",
                             commit, put_back)
                 return handler
 
@@ -675,7 +676,7 @@ def build_rules(engine=None):
                 "font-weight:600;color:#1e3a8a;font-size:13px;margin-top:10px")
             for key, text, kind in (
                     ("itm_points", "Strike: points in the money (multiple of 100)", "int"),
-                    ("lots", "Lots per order", "int"),
+                    ("lots", f"Lots per order (1 lot = {bse_rules.LOT_SIZE} quantity)", "int"),
                     ("max_orders", "Max orders a day (a failed one counts)", "int"),
                     ("start_at", "Start at (HH:MM)", "text"),
                     ("end_at", "Stop at (HH:MM)", "text"),
