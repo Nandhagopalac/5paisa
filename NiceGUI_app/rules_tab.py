@@ -280,6 +280,19 @@ def master_html(on):
             'The live window only watches and lists the conditions.</span></div>')
 
 
+def confirm(title, text, on_yes, on_no):
+    """Yes / No dialog. Closing it any other way counts as No."""
+    decided = {"yes": False}
+    with ui.dialog() as dialog, ui.card():
+        ui.label(title).classes("text-lg font-bold")
+        ui.label(text)
+        with ui.row():
+            ui.button("No", on_click=dialog.close).props("flat")
+            ui.button("Yes", on_click=lambda: (decided.update(yes=True), dialog.close(), on_yes())).props("color=primary")
+    dialog.on("hide", lambda: None if decided["yes"] else on_no())
+    dialog.open()
+
+
 def bse_master_html(on):
     """The blue bar at the bottom: the switch of the separate BSE Sensex rules."""
     if on:
@@ -583,14 +596,19 @@ def build_rules(engine=None):
                     ui.notify("Save or undo your other unsaved changes first, then switch BSE.", type="warning")
                     revert()
                     return
-                try:
-                    core.save({"use_bse": bool(event.value)}, state["text"])
-                except (ValueError, OSError) as error:
-                    ui.notify(f"Not changed: {error}", type="negative")
-                    revert()
-                    return
-                rules_log.log({"use_bse": (current["use_bse"], bool(event.value))})
-                rebuild(f"BSE trading switched {'ON' if event.value else 'OFF'} at {datetime.now(trader.core.INDIA_TIME):%H:%M:%S} IST.")
+                def commit():
+                    try:
+                        core.save({"use_bse": bool(event.value)}, state["text"])
+                    except (ValueError, OSError) as error:
+                        ui.notify(f"Not changed: {error}", type="negative")
+                        revert()
+                        return
+                    rules_log.log({"use_bse": (current["use_bse"], bool(event.value))})
+                    rebuild(f"BSE trading switched {'ON' if event.value else 'OFF'} at {datetime.now(trader.core.INDIA_TIME):%H:%M:%S} IST.")
+
+                confirm(f"Switch BSE trading {'ON' if event.value else 'OFF'}?",
+                        "The BSE Sensex rules will be switched on (they only show the BSE signal for now; no order is sent)." if event.value else "The BSE Sensex rules will stop being used.",
+                        commit, revert)
 
             bse = {"busy": False}
             with bse_row:
@@ -602,14 +620,36 @@ def build_rules(engine=None):
             ui.label("🏛️ BSE Sensex rules (saved at once)").style("font-weight:700;color:#1e3a8a")
             bse_view = ui.html(bse_rules.table_html(bse_cfg))
 
-            def bse_changed(key, cast):
-                def handler(event):
-                    if event.value is None or not allowed:
+            asking = {"on": False}
+            controls = {}
+
+            def bse_changed(key, cast, text):
+                def handler(event=None):
+                    widget = controls[key]
+                    if asking["on"] or widget.value is None or not allowed:
                         return
-                    bse_cfg[key] = cast(event.value)
-                    bse_rules.save(bse_cfg)
-                    bse_cfg.update(bse_rules.load())
-                    bse_view.set_content(bse_rules.table_html(bse_cfg))
+                    value = cast(widget.value)
+                    old = bse_cfg[key]
+                    if value == old:
+                        return
+                    asking["on"] = True
+
+                    def put_back():
+                        widget.set_value(old)
+                        asking["on"] = False
+
+                    def commit():
+                        bse_cfg[key] = value
+                        bse_rules.save(bse_cfg)
+                        bse_cfg.update(bse_rules.load())
+                        bse_view.set_content(bse_rules.table_html(bse_cfg))
+                        rules_log.log({"bse_" + key: (old, value)})
+                        asking["on"] = False
+                        ui.notify("BSE rule saved.", type="positive")
+
+                    shown = (lambda v: ("ON" if v else "OFF") if isinstance(v, bool) else v)
+                    confirm("Change this BSE rule?", f"{text}: {shown(old)} → {shown(value)}. The BSE signal uses it at once.",
+                            commit, put_back)
                 return handler
 
             for on, text, number in (
@@ -618,12 +658,15 @@ def build_rules(engine=None):
                     ("use_sensex_move", "Sensex move (est.): positive = CE, negative = PE", None),
                     ("use_breadth", "Market breadth: stocks up more than (CE) / at most (PE)", ("breadth_up_min", "Stocks (of 30)", int, 0, 30, 1))):
                 with ui.row().classes("items-center gap-3 no-wrap w-full").style("min-height:40px"):
-                    ui.switch(value=bse_cfg[on], on_change=bse_changed(on, bool)).props("dense color=blue")
+                    controls[on] = ui.switch(value=bse_cfg[on]).props("dense color=blue")
+                    controls[on].on_value_change(bse_changed(on, bool, text))
                     ui.label(text).style("font-size:13px;flex:1 1 auto")
                     if number:
                         key, label, cast, low, high, step = number
-                        ui.number(label=label, value=bse_cfg[key], min=low, max=high, step=step, on_change=bse_changed(key, cast)
-                                  ).props("dense outlined").style("width:140px")
+                        controls[key] = ui.number(label=label, value=bse_cfg[key], min=low, max=high, step=step
+                                                  ).props("dense outlined").style("width:140px")
+                        for ev in ("blur", "keydown.enter"):
+                            controls[key].on(ev, bse_changed(key, cast, text))
         ui.element("div").style("height:70px")   # room under the fixed save bar
         refresh_state()
 
