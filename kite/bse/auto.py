@@ -46,7 +46,7 @@ def read_feed(path=FEED, now=None):
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return None, "no Sensex prices yet (is the NiceGUI app running with live prices?)"
+        return None, "no live Sensex prices: the NiceGUI app must be running (restarted after the latest update) while the market is open"
     age = (now if now is not None else time.time()) - float(data.get("ts") or 0)
     if age > MAX_AGE or age < -MAX_AGE:
         return None, f"Sensex prices are {age:.0f} s old (NiceGUI app stopped, or market closed)"
@@ -91,10 +91,10 @@ class BseTrader:
         self.streak = (None, 0)
         self.last_line = ""
 
-    def _say(self, line):
-        if line != self.last_line:    # only when something changed
-            self.last_line = line
-            self.say(line)
+    def _say(self, text):
+        if text != self.last_line:    # print only when something changed
+            self.last_line = text
+            self.say(f"{datetime.now(INDIA):%H:%M:%S} · {text}")
 
     def step(self, now=None, stamp=None):
         """One look. Returns the text of what it did or why it waits."""
@@ -135,7 +135,7 @@ class BseTrader:
     def _wait(self, text):
         if not text.startswith(("CE: all", "PE: all")):
             self.streak = (None, 0)
-        self._say(f"{datetime.now(INDIA):%H:%M:%S} · {text}")
+        self._say(text)
         return text
 
     def _order(self, side, cfg, rows, state, now):

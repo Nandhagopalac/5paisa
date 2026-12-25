@@ -133,3 +133,30 @@ class BseAutoTests(unittest.TestCase):
         self.assertEqual(bse_auto.read_feed(self.dir / "missing.json", 1.0)[0], None)
         self.write_feed(self.DOWN)
         self.assertEqual(len(bse_auto.read_feed(self.feed, self.stamp)[0]), 6)
+
+
+class FeedWriterTests(unittest.TestCase):
+    def test_engine_writes_the_feed_only_for_live_open_market_prices(self):
+        from types import SimpleNamespace
+        import time as _t
+        from NiceGUI_app import sensex_view
+        try:
+            from NiceGUI_app import engine
+        except ImportError:
+            self.skipTest("nicegui not installed")
+        weights, _ = sensex_view.load_weights()
+        stocks = [{"sym": s, "wt": 1.0, "ltp": 100.0, "pct": 0.5, "imp": 0.005} for s in weights]
+        path = Path(tempfile.mkdtemp()) / "live_bse.json"
+        orig = sensex_view.FEED_PATH
+        sensex_view.FEED_PATH = path
+        try:
+            def fake(feed="websocket", asof=None, open_=True):
+                return SimpleNamespace(feed=feed, stocks_asof=asof, _market=lambda now: (open_, "Open"))
+            run = lambda e: engine.Engine._share_bse(e, None, stocks)
+            for e in (fake("demo"), fake(asof="24-Dec"), fake(open_=False)):
+                run(e)
+                self.assertFalse(path.exists())
+            run(fake())
+            self.assertEqual(len(json.loads(path.read_text())["rows"]), 30)
+        finally:
+            sensex_view.FEED_PATH = orig
