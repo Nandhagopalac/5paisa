@@ -20,7 +20,7 @@ quiet_py5paisa.quiet_streamlit()   # before the modules below import streamlit's
 
 from nicegui import Client, app, background_tasks, ui
 
-from NiceGUI_app import autoreload, bse_tab, global_tab, history_tab, journal_tab, legacy, live_tab, rules_tab, theme
+from NiceGUI_app import autoreload, bse_tab, global_tab, sensex_update, history_tab, journal_tab, legacy, live_tab, rules_tab, theme
 from NiceGUI_app.engine import Engine
 
 PORT = 8081
@@ -120,6 +120,8 @@ def main():
 
     app.on_startup(quiet_resets)
     app.on_startup(engine.start)
+    if args.feed != "demo":
+        app.on_startup(lambda: background_tasks.create(sensex_update.daily_loop()))   # Sensex weights, once a day
     app.on_shutdown(engine.stop)
     if args.auto_restart:
         app.on_startup(lambda: background_tasks.create(autoreload.hot_reload_loop(engine.stop, refresh_pages)))
