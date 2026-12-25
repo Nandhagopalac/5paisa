@@ -28,7 +28,7 @@ from Option_chain import quiet_py5paisa
 from Option_chain import synthetic_future as sf
 from Option_chain import synthetic_future_panel as sp
 from Option_chain import synthetic_future_cum_intrinsic as ci
-from NiceGUI_app import closes, legacy, panel_extra, profile, race_log, views, ws_volume
+from NiceGUI_app import closes, legacy, panel_extra, profile, race_log, sensex_view, views, ws_volume
 from Rulebased_trading import config as rules_config
 from Rulebased_trading import rules
 
@@ -293,6 +293,10 @@ class Engine:
         decision = self._decision(now, stocks, signals)
         self._share_with_trader(now, stocks, spot)
         self._build_html(now, rows, stocks)
+        try:   # the Sensex page's 5-minute impact history (needs no viewer)
+            sensex_view.sample(stocks)
+        except Exception:  # noqa: BLE001
+            pass
         with self._lock:
             old = self._snap
             self._snap = {"rows": rows, "stocks": stocks, "spot": spot, "updated": time.time(),

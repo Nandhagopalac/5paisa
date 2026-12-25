@@ -229,3 +229,28 @@ class BseTabTests(unittest.TestCase):
         self.assertIn("Information Technology", html)
         self.assertIn("+0.170 pp", html)          # 0.16 + 0.06 - 0.05
         self.assertNotIn("WIPRO", html)
+
+
+class SensexSideCardsTests(unittest.TestCase):
+    def test_top5_card_breadth_and_a_chart_that_grows_with_samples(self):
+        from NiceGUI_app import sensex_view as sv
+        sv._history.clear()
+        weights = {"HDFCBANK": 8.0, "SBIN": 6.0, "TCS": 5.0, "INFY": 3.0, "ITC": 2.0, "LT": 1.0}
+        pct = {"HDFCBANK": 1.0, "SBIN": -2.0, "TCS": 0.0, "INFY": 0.5, "ITC": -0.5, "LT": 0.2}
+        for second in range(0, 10):
+            stocks = [{"sym": s, "wt": 1.0, "ltp": 100.0, "pct": pct[s] + second * 0.01, "imp": 0.0} for s in weights]
+            sv.sample(stocks, now=float(second))
+        self.assertEqual(len(sv._history), 10)
+        sv.sample(stocks, now=9.5)                        # less than a second later: not kept again
+        self.assertEqual(len(sv._history), 10)
+        rows = sv.sensex_rows(stocks, weights)
+        html = sv.side_cards(rows, now=10.0)
+        self.assertIn("TOP 5 BY WEIGHT", html)
+        self.assertIn("<svg", html)                      # the chart exists once there is history
+        self.assertIn("HDFCBANK", html)
+        self.assertNotIn(">LT<", html)                   # 6th by weight is not in the top 5
+        self.assertIn("▲ 4", html)                       # HDFC, INFY, LT, TCS (+0.09) up; SBIN, ITC down
+        self.assertIn("▼ 2", html)
+        empty = sv.side_cards(rows, now=10_000.0)        # all history older than 5 minutes
+        self.assertIn("fills in", empty)
+        sv._history.clear()
