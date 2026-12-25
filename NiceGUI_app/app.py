@@ -33,7 +33,7 @@ def build_page():
     ui.add_head_html(RELOAD_SCRIPT)
     ui.add_css(legacy.page_css() + theme.EXTRA_CSS)
     with ui.tabs(value="live").props("dense no-caps") as tabs:
-        live = ui.tab("live", label="📊 Live")
+        live = ui.tab("live", label="📊 Nifty")
         bse = ui.tab("bse", label="🏛️ BSE Sensex")
         rules = ui.tab("rules", label="⚙️ Trading Rules")
         hist = ui.tab("history", label="🕘 History details")

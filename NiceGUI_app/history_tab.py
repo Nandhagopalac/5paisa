@@ -580,6 +580,23 @@ def oi_section():
     return (lambda: compute({"day": day_pick.value})), apply
 
 
+def bse_section(engine):
+    heading("BSE Sensex · sectors and about the weights")
+    box = ui.html("").classes("w-full")
+
+    def compute():
+        from NiceGUI_app import sensex_view
+        weights, note = sensex_view.load_weights()
+        rows = sensex_view.sensex_rows(engine.snapshot().get("stocks"), weights)
+        return sensex_view.weights_cards(rows, note) if rows else info("Waiting for stock prices...")
+
+    def apply(out):
+        if box.content != out:
+            box.set_content(out)
+
+    return compute, apply
+
+
 # ============ the tab ============
 def build_history(engine, active):
     sections = []
@@ -594,6 +611,8 @@ def build_history(engine, active):
         sections.append(nse_section())
         ui.separator()
         sections.append(oi_section())
+        ui.separator()
+        sections.append(bse_section(engine))
     busy = {"on": False}
 
     async def refresh():

@@ -229,6 +229,11 @@ class BseTabTests(unittest.TestCase):
         self.assertIn("Information Technology", html)
         self.assertIn("+0.170 pp", html)          # 0.16 + 0.06 - 0.05
         self.assertNotIn("WIPRO", html)
+        self.assertNotIn("ABOUT THE WEIGHTS", html)      # moved to the History tab
+        from NiceGUI_app import sensex_view as sv
+        cards = sv.weights_cards(rows, "as_of: test")
+        self.assertIn("SECTORS", cards)
+        self.assertIn("ABOUT THE WEIGHTS", cards)
 
 
 class SensexSideCardsTests(unittest.TestCase):

@@ -112,6 +112,14 @@ def side_cards(rows, now=None):
             f'<div class="card"><h4>MARKET BREADTH</h4>{breadth}</div>')
 
 
+def weights_cards(rows, note):
+    """Sector summary and the note about the weights (shown on the History tab)."""
+    return ('<div style="max-width:640px">' + sector_card(rows, sectors.load_sectors())
+            + f'<div class="card"><h4>ABOUT THE WEIGHTS</h4><div style="font-size:11px;color:#475569">{escape(note) or "no note"}.<br>'
+            'Estimate: Sensex move = sum of weight x change. Edit sensex_weights.csv to use BSE\'s own numbers. '
+            'Prices are the NSE prices of the same 30 companies.</div></div></div>')
+
+
 def page_html(rows, market, source, note, now=None):
     now = now or datetime.now()
     is_open, status = market
@@ -125,10 +133,7 @@ def page_html(rows, market, source, note, now=None):
            + legacy.chip("Stocks", f"{len(rows)}/30")
            + legacy.chip("▲", gainers, "green") + legacy.chip("▼", losers, "red") + legacy.chip("●", len(rows) - gainers - losers)
            + legacy.chip("Sensex move (est.)", f"{net:+.3f} pp", "green" if net > 0 else "red" if net < 0 else "") + '</div>')
-    side = '<div class="side">' + side_cards(rows) + sector_card(rows, sectors.load_sectors()) + (
-        f'<div class="card"><h4>ABOUT THE WEIGHTS</h4><div style="font-size:11px;color:#475569">{escape(note) or "no note"}.<br>'
-        'Estimate: Sensex move = sum of weight x change. Edit sensex_weights.csv to use BSE\'s own numbers. '
-        'Prices are the NSE prices of the same 30 companies.</div></div>') + '</div>'
+    side = '<div class="side">' + side_cards(rows) + '</div>'
     return bar + '<div class="wrap">' + legacy.render_tables_html(rows) + side + '</div>'
 
 
