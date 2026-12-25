@@ -248,7 +248,7 @@ def rules_table(values, saved=None):
     on = lambda key: (' style="color:#16a34a;font-weight:700"' if v[key] else ' style="color:#94a3b8"')
     rows.insert(0, ("Entries switched on" + star("allow_ce", "allow_pe"), f'<span{on("allow_ce")}>{"ON" if v["allow_ce"] else "OFF"}</span>',
                     f'<span{on("allow_pe")}>{"ON" if v["allow_pe"] else "OFF"}</span>'))
-    cell = 'style="padding:3px 28px 3px 0;text-align:left;font-size:13px;white-space:nowrap"'
+    cell = 'style="padding:1px 28px 1px 0;text-align:left;font-size:13px;white-space:nowrap"'
     body = "".join(f"<tr><td {cell}>{a}</td><td {cell}>{b}</td><td {cell}>{c}</td></tr>" for a, b, c in rows)
     off = [label for key, label in (("use_top_stocks", "Top stocks"), ("use_impact", "Impact"), ("use_breadth", "Breadth"),
                                    ("use_oi", "OI"), ("use_top20", "Top-20"), ("use_sf_open", "Synthetic future"), ("use_sectors", "Sectors"), ("use_ws_volume", "WebSocket volume"), ("use_top5_move", "Top-5 mover"), ("use_strike_dir", "Strike direction"),
@@ -263,7 +263,7 @@ def rules_table(values, saved=None):
              ("Stop-loss", f"{v['sl_points']} / {v['sl_gap']} pts" if v["sl_enabled"] else "OFF", "sl_enabled sl_points sl_gap")]
     chips = "".join(f'<span style="display:inline-block;margin:2px 18px 2px 0;font-size:13px;color:#475569">{k} <b>{val}</b>{star(*keys.split())}</span>'
                     for k, val, keys in facts)
-    head = 'style="padding:3px 28px 3px 0;text-align:left;font-size:12px;color:#64748b;font-weight:600"'
+    head = 'style="padding:1px 28px 1px 0;text-align:left;font-size:12px;color:#64748b;font-weight:600"'
     return (
             f'<table style="border-collapse:collapse"><tr><th {head}>Entry rule (enabled)</th><th {head.replace("#64748b", "#16a34a")}>CE needs</th>'
             f'<th {head.replace("#64748b", "#dc2626")}>PE needs</th></tr>{body}</table>'
@@ -274,10 +274,10 @@ def rules_table(values, saved=None):
 def master_html(on):
     """The big bar that says whether the whole system may place orders."""
     if on:
-        return ('<div class="rules-master on"><span class="big">TRADING ON · NIFTY</span><span class="small">The automatic NIFTY trader sends real BUY orders '
-                'by itself when every NIFTY rule passes.</span></div>')
-    return ('<div class="rules-master off"><span class="big">TRADING OFF · NIFTY</span><span class="small">Nothing is sent by itself. '
-            'The live window only watches and lists the conditions.</span></div>')
+        return ('<div class="rules-master on"><span class="big">TRADING ON · NIFTY</span><span class="small">Real BUY orders are sent by itself '
+                'when every NIFTY rule passes.</span></div>')
+    return ('<div class="rules-master off"><span class="big">TRADING OFF · NIFTY</span><span class="small">Nothing is sent by itself; '
+            'the Nifty tab only watches.</span></div>')
 
 
 def confirm(title, text, on_yes, on_no):
@@ -296,10 +296,10 @@ def confirm(title, text, on_yes, on_no):
 def bse_master_html(on):
     """The blue bar at the bottom: the switch of the separate BSE Sensex rules."""
     if on:
-        return ('<div class="rules-master bse-on"><span class="big">TRADING ON · BSE</span><span class="small">The BSE Sensex rules are switched on. '
-                'Its rules are in the blue box below; the live check is on the BSE Sensex tab. kite/bse/auto.py sends real Kite orders while this is ON.</span></div>')
-    return ('<div class="rules-master bse-off"><span class="big">TRADING OFF · BSE</span><span class="small">The BSE Sensex rules are switched off '
-            '(its rules are in the blue box below).</span></div>')
+        return ('<div class="rules-master bse-on"><span class="big">TRADING ON · BSE</span><span class="small">Real Kite orders are sent by '
+                'kite/bse/auto.py while this is ON. Rules: blue box below.</span></div>')
+    return ('<div class="rules-master bse-off"><span class="big">TRADING OFF · BSE</span><span class="small">Nothing is sent from BSE. '
+            'Rules: blue box below.</span></div>')
 
 
 PRESETS = {"Safe test (1 lot, 1 order)": {"lots": 1, "max_orders": 1}}
@@ -388,6 +388,9 @@ def build_rules(engine=None):
         headers = request_headers()
         allowed, reason = core.editing_allowed(headers) if headers is not None else (False, "could not tell where this page was opened from")
         new = dict(current)
+        with ui.row().classes("w-full justify-end").style("margin:-4px 0 -6px"):
+            ui.button("BSE rules ↓", on_click=lambda: ui.run_javascript(
+                "document.getElementById('bse-rules').scrollIntoView({behavior:'smooth'})")).props("flat dense no-caps size=sm color=blue")
         master_row = ui.row().classes("items-center gap-4 w-full no-wrap")
         with master_row:
             ui.html(master_html(current["auto_entry"])).classes("grow")
@@ -602,7 +605,7 @@ def build_rules(engine=None):
             ui.label("Rules in force right now").style("font-weight:700;color:#14213d")
             refs["table"] = ui.html(rules_table(new, current))
         refs["review"] = ui.column().classes("w-full gap-1")
-        bse_row = ui.row().classes("items-center gap-4 w-full no-wrap")
+        bse_row = ui.row().classes("items-center gap-4 w-full no-wrap").props("id=bse-rules")
         with bse_row:
             ui.html(bse_master_html(current["use_bse"])).classes("grow")
         if allowed:
@@ -640,7 +643,7 @@ def build_rules(engine=None):
                     ui.label("saved at once").classes("text-xs text-slate-500")
         bse_cfg = bse_rules.load()
         with ui.column().classes("w-full rules-box gap-0").style("padding:8px 12px;border-left:4px solid #1d4ed8"):
-            ui.label("🏛️ BSE Sensex rules (saved at once)").style("font-weight:700;color:#1e3a8a")
+            ui.label("🏛️ BSE Sensex rules · every change asks Yes / No").style("font-weight:700;color:#1e3a8a")
             bse_view = ui.html(bse_rules.table_html(bse_cfg))
 
             asking = {"on": False}
@@ -680,47 +683,50 @@ def build_rules(engine=None):
                             commit, put_back)
                 return handler
 
-            for on, text, number in (
-                    ("use_top_green", "Top stocks of TOP 5 NOW all green (CE) / all red (PE)", ("top_n", "How many (1-5)", int, 1, 5, 1)),
-                    ("use_top_move", "Each of them moved more than (%)", ("top_move_pct", "% (e.g. 0.50)", float, 0, 20, 0.05)),
-                    ("use_sensex_move", "Sensex move (est.): positive = CE, negative = PE", None),
-                    ("use_breadth", "Market breadth: stocks up more than (CE) / at most (PE)", ("breadth_up_min", "Stocks (of 30)", int, 0, 30, 1))):
-                with ui.row().classes("items-center gap-3 no-wrap w-full").style("min-height:40px"):
-                    controls[on] = ui.switch(value=bse_cfg[on]).props("dense color=blue")
-                    controls[on].on_value_change(bse_changed(on, bool, text))
-                    ui.label(text).style("font-size:13px;flex:1 1 auto")
-                    if number:
-                        key, label, cast, low, high, step = number
-                        controls[key] = ui.number(label=label, value=bse_cfg[key], min=low, max=high, step=step
-                                                  ).props("dense outlined").style("width:140px")
-                        for ev in ("blur", "keydown.enter"):
-                            controls[key].on(ev, bse_changed(key, cast, text))
-            ui.label("Orders (real BUY orders on Zerodha Kite, sent by kite/bse/auto.py while the blue BSE switch is ON)").style(
-                "font-weight:600;color:#1e3a8a;font-size:13px;margin-top:10px")
-            for key, text, kind in (
-                    ("itm_points", "Strike: points in the money (multiple of 100)", "int"),
-                    ("lots", f"Lots per order (1 lot = {bse_rules.LOT_SIZE} quantity)", "int"),
-                    ("max_orders", "Max orders a day (a failed one counts)", "int"),
-                    ("start_at", "Start at (HH:MM)", "text"),
-                    ("end_at", "Stop at (HH:MM)", "text"),
-                    ("wait_minutes", "Wait between two entries (minutes)", "int"),
-                    ("intraday", "Intraday (MIS) - off means NRML", "switch")):
-                with ui.row().classes("items-center gap-3 no-wrap w-full").style("min-height:40px"):
-                    if kind == "switch":
-                        controls[key] = ui.switch(value=bse_cfg[key]).props("dense color=blue")
-                        controls[key].on_value_change(bse_changed(key, bool, text))
-                        ui.label(text).style("font-size:13px;flex:1 1 auto")
-                        continue
-                    ui.label(text).style("font-size:13px;flex:1 1 auto")
-                    if kind == "int":
-                        controls[key] = ui.number(value=bse_cfg[key], min=0, step=100 if key == "itm_points" else 1
-                                                  ).props("dense outlined").style("width:140px")
-                        cast = int
-                    else:
-                        controls[key] = ui.input(value=bse_cfg[key]).props("dense outlined").style("width:140px")
-                        cast = str
-                    for ev in ("blur", "keydown.enter"):
-                        controls[key].on(ev, bse_changed(key, cast, text))
+            with ui.element("div").classes("rules-sections").style("margin-top:6px"):
+                with ui.element("div").classes("rules-col"):
+                    ui.html('<div class="rules-card" style="color:#1e3a8a">Entry rules</div>')
+                    for on, text, number in (
+                            ("use_top_green", "Top stocks all green / all red", ("top_n", int, 1, 5, 1)),
+                            ("use_top_move", "Each moved more than %", ("top_move_pct", float, 0, 20, 0.05)),
+                            ("use_sensex_move", "Sensex move (est.) positive / negative", None),
+                            ("use_breadth", "Breadth: stocks up (of 30)", ("breadth_up_min", int, 0, 30, 1))):
+                        with ui.element("div").classes("rules-line"):
+                            ui.label(text).classes("rules-name")
+                            with ui.row().classes("items-center gap-2 no-wrap"):
+                                if number:
+                                    key, cast, low, high, step = number
+                                    controls[key] = ui.number(value=bse_cfg[key], min=low, max=high, step=step
+                                                              ).props("outlined dense").classes("rules-field")
+                                    for ev in ("blur", "keydown.enter"):
+                                        controls[key].on(ev, bse_changed(key, cast, text))
+                                controls[on] = ui.switch(value=bse_cfg[on]).props("dense color=blue")
+                                controls[on].on_value_change(bse_changed(on, bool, text))
+                with ui.element("div").classes("rules-col"):
+                    ui.html('<div class="rules-card" style="color:#1e3a8a">Orders (Zerodha Kite)</div>')
+                    for key, text, kind in (
+                            ("itm_points", "Strike: points ITM (x100)", "int"),
+                            ("lots", f"Lots (1 lot = {bse_rules.LOT_SIZE} qty)", "int"),
+                            ("max_orders", "Max orders a day", "int"),
+                            ("start_at", "Start at", "text"),
+                            ("end_at", "Stop at", "text"),
+                            ("wait_minutes", "Wait between entries (min)", "int"),
+                            ("intraday", "Intraday (MIS), off = NRML", "switch")):
+                        with ui.element("div").classes("rules-line"):
+                            ui.label(text).classes("rules-name")
+                            if kind == "switch":
+                                controls[key] = ui.switch(value=bse_cfg[key]).props("dense color=blue")
+                                controls[key].on_value_change(bse_changed(key, bool, text))
+                                continue
+                            if kind == "int":
+                                controls[key] = ui.number(value=bse_cfg[key], min=0, step=100 if key == "itm_points" else 1
+                                                          ).props("outlined dense").classes("rules-field")
+                                cast = int
+                            else:
+                                controls[key] = ui.input(value=bse_cfg[key]).props("outlined dense").classes("rules-field")
+                                cast = str
+                            for ev in ("blur", "keydown.enter"):
+                                controls[key].on(ev, bse_changed(key, cast, text))
         ui.element("div").style("height:70px")   # room under the fixed save bar
         refresh_state()
 
