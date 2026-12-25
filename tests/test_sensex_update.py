@@ -37,7 +37,10 @@ class SensexUpdateTests(unittest.TestCase):
         path = Path(tempfile.mkdtemp()) / "w.csv"
         ok, message = su.update(fetch=page, path=path, today=date(2026, 12, 25))
         self.assertTrue(ok, message)
-        from NiceGUI_app import bse_tab
+        try:
+            from NiceGUI_app import bse_tab
+        except ImportError:
+            self.skipTest("nicegui is not installed")
         weights, note = bse_tab.load_weights(path)
         self.assertEqual(len(weights), 30)
         self.assertEqual(weights["RELIANCE"], 10.16)
