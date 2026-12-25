@@ -26,14 +26,15 @@ HISTORY_DIR = Path(__file__).resolve().parents[1] / "data" / "history"
 INDIA = timezone(timedelta(hours=5, minutes=30))
 MAX_AGE = 5.0          # seconds: older Sensex prices are ignored
 LOOKS_IN_A_ROW = 3
-LOCK_PORT = 48124
+LOCK_PORT = 48124          # the real trader (only one at a time)
+PRACTICE_LOCK_PORT = 48125  # practice has its own, so it can run beside the real one
 _LOCK = []
 
 
-def single_instance():
+def single_instance(practice=False):
     sock = socket.socket()
     try:
-        sock.bind(("127.0.0.1", LOCK_PORT))
+        sock.bind(("127.0.0.1", PRACTICE_LOCK_PORT if practice else LOCK_PORT))
     except OSError:
         sock.close()
         return False
@@ -179,8 +180,8 @@ def main():
     args = parser.parse_args()
     journal.BROKER = "Zerodha"
     client.load_config()
-    if not single_instance():
-        raise SystemExit("The BSE trader is already running in another window.")
+    if not single_instance(args.practice):
+        raise SystemExit(f"The BSE {'practice ' if args.practice else ''}trader is already running in another window.")
     kite = client.Kite(access_token=client.load_token())
     kite.profile()   # fails clearly when today's login is missing or expired
     instruments = kite.instruments("BFO")
