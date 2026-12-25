@@ -1,3 +1,4 @@
 kite_config.ini
 kite_token.json
 instruments_cache.csv
+instruments_cache_*.csv

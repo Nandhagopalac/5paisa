@@ -292,6 +292,7 @@ class Engine:
         signals = self._signals(now)
         decision = self._decision(now, stocks, signals)
         self._share_with_trader(now, stocks, spot)
+        self._share_bse(now, stocks)
         self._build_html(now, rows, stocks)
         try:   # the Sensex page's 5-minute impact history (needs no viewer)
             sensex_view.sample(stocks)
@@ -487,6 +488,25 @@ class Engine:
                             "sectors": self._sector_counts(weighted),
                             "oi": self._oi_for_rules(), **self._more_for_rules()})
         except Exception:   # the dashboard must go on if the file cannot be written
+            pass
+
+    def _share_bse(self, now, stocks):
+        """Write the 30 Sensex stocks for the BSE trader (kite/bse_auto.py), about twice a second. Same guards as the NIFTY
+        file: never demo prices, never saved (old) prices, never when the market is closed."""
+        if self.feed == "demo" or self.stocks_asof or time.monotonic() - getattr(self, "_bse_shared_at", 0.0) < 0.5:
+            return
+        if not self._market(now)[0]:
+            return
+        self._bse_shared_at = time.monotonic()
+        try:
+            if time.monotonic() - getattr(self, "_bse_weights_at", -999.0) > 30:
+                self._bse_weights, _ = sensex_view.load_weights()
+                self._bse_weights_at = time.monotonic()
+            rows = sensex_view.sensex_rows(stocks, self._bse_weights)
+            if len(rows) < 28:   # too few prices to judge the Sensex
+                return
+            sensex_view.write_feed(rows, time.time())
+        except Exception:  # noqa: BLE001 - the dashboard must go on
             pass
 
     SF_OPEN_PATH = Path(__file__).resolve().parents[1] / "data" / "history" / "sf_day_open.json"

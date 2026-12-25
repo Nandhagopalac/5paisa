@@ -107,10 +107,11 @@ class Kite:
     def instruments(self, exchange="NFO", refresh=False, today=None):
         """Instrument list (cached once per day, it is large)."""
         today = today or date.today()
-        if not refresh and INSTRUMENTS.exists() and date.fromtimestamp(INSTRUMENTS.stat().st_mtime) == today:
-            return list(csv.DictReader(io.StringIO(INSTRUMENTS.read_text(encoding="utf-8"))))
+        cache = INSTRUMENTS if exchange == "NFO" else INSTRUMENTS.with_name(f"instruments_cache_{exchange}.csv")
+        if not refresh and cache.exists() and date.fromtimestamp(cache.stat().st_mtime) == today:
+            return list(csv.DictReader(io.StringIO(cache.read_text(encoding="utf-8"))))
         text = self._send("GET", f"/instruments/{exchange}")
-        INSTRUMENTS.write_text(text, encoding="utf-8")
+        cache.write_text(text, encoding="utf-8")
         return list(csv.DictReader(io.StringIO(text)))
 
     # --- orders ------------------------------------------------------------------------------------------------------
@@ -144,3 +145,20 @@ def option_symbol(instruments, side, strike, expiry):
                 and float(row["strike"]) == float(strike) and row["expiry"][:10] == expiry.isoformat()):
             return row["tradingsymbol"], int(row["lot_size"])
     raise KiteError(f"No NIFTY {strike:g} {side} expiring {expiry} in Kite's instrument list")
+
+
+def sensex_expiries(instruments, today=None):
+    """Upcoming expiries (dates, nearest first, today included) of the SENSEX options on BFO."""
+    today = today or date.today()
+    found = {date.fromisoformat(r["expiry"][:10]) for r in instruments
+             if r.get("name") == "SENSEX" and r.get("segment") == "BFO-OPT" and r.get("expiry")}
+    return sorted(d for d in found if d >= today)
+
+
+def sensex_option(instruments, side, strike, expiry):
+    """(tradingsymbol, lot size) of a SENSEX option on BFO (expiry: date)."""
+    for row in instruments:
+        if (row.get("name") == "SENSEX" and row.get("instrument_type") == side and row.get("segment") == "BFO-OPT"
+                and float(row["strike"]) == float(strike) and row["expiry"][:10] == expiry.isoformat()):
+            return row["tradingsymbol"], int(row["lot_size"])
+    raise KiteError(f"No SENSEX {strike:g} {side} expiring {expiry} in Kite's BFO instrument list")

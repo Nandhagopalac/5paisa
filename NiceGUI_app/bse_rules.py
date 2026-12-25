@@ -11,7 +11,22 @@ DEFAULTS = {
     "use_top_move": True, "top_move_pct": 0.50,  # 2. and each of them moved more than this % the same way
     "use_sensex_move": True,                     # 3. Sensex move (est.) above 0 = CE, below 0 = PE
     "use_breadth": True, "breadth_up_min": 5,    # 4. advancing stocks > N for CE, <= N for PE
+    # the orders (used by kite/bse_auto.py)
+    "itm_points": 500,        # strike distance in-the-money from the Sensex (a multiple of 100)
+    "lots": 1,
+    "max_orders": 2,          # per day (a failed order counts too)
+    "start_at": "09:20", "end_at": "15:15",
+    "wait_minutes": 1,        # between two entries
+    "intraday": True,         # MIS (closes by itself at the broker's cut-off) instead of NRML
 }
+
+
+def valid_time(text):
+    try:
+        hour, minute = (int(x) for x in str(text).split(":"))
+        return 0 <= hour < 24 and 0 <= minute < 60 and len(str(text)) == 5
+    except ValueError:
+        return False
 
 
 def load(path=None):
@@ -24,12 +39,20 @@ def load(path=None):
         if key in saved:
             try:
                 cfg[key] = (bool(saved[key]) if isinstance(default, bool)
-                            else int(saved[key]) if isinstance(default, int) else float(saved[key]))
+                            else int(saved[key]) if isinstance(default, int)
+                            else str(saved[key]) if isinstance(default, str) else float(saved[key]))
             except (TypeError, ValueError):
                 pass
     cfg["top_n"] = min(max(int(cfg["top_n"]), 1), 5)
     cfg["top_move_pct"] = max(float(cfg["top_move_pct"]), 0.0)
     cfg["breadth_up_min"] = min(max(int(cfg["breadth_up_min"]), 0), 30)
+    cfg["itm_points"] = min(max(int(round(cfg["itm_points"] / 100.0)) * 100, 0), 5000)
+    cfg["lots"] = min(max(int(cfg["lots"]), 1), 50)
+    cfg["max_orders"] = min(max(int(cfg["max_orders"]), 1), 50)
+    cfg["wait_minutes"] = min(max(int(cfg["wait_minutes"]), 0), 120)
+    for key in ("start_at", "end_at"):
+        if not valid_time(cfg[key]):
+            cfg[key] = DEFAULTS[key]
     return cfg
 
 
@@ -98,7 +121,10 @@ def table_html(cfg):
     body = "".join(f"<tr><td {cell}>{a}</td><td {cell}>{b}</td><td {cell}>{c}</td></tr>" for a, b, c in rows)
     off = [label for key, label in (("use_top_green", "Top stocks"), ("use_top_move", "Move size"),
                                    ("use_sensex_move", "Sensex move"), ("use_breadth", "Breadth")) if not cfg[key]]
-    tail = f'<div style="font-size:12px;color:#94a3b8;margin-top:4px">Switched off: {", ".join(off)}</div>' if off else ""
+    orders = (f'<div style="font-size:12px;color:#475569;margin-top:6px">Strike {cfg["itm_points"]} pts ITM · '
+              f'{cfg["lots"]} lot · max {cfg["max_orders"]} orders a day · window {cfg["start_at"]} - {cfg["end_at"]} · '
+              f'wait {cfg["wait_minutes"]} min between entries · {"intraday (MIS)" if cfg["intraday"] else "NRML"}</div>')
+    tail = orders + (f'<div style="font-size:12px;color:#94a3b8;margin-top:4px">Switched off: {", ".join(off)}</div>' if off else "")
     return f"<table>{head}{body}</table>{tail}" if rows else '<i style="font-size:12px;color:#64748b">every BSE rule is switched off</i>'
 
 

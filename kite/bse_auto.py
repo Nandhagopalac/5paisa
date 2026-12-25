@@ -1,0 +1,205 @@
+"""Automatic BSE SENSEX option trader on Zerodha Kite. It follows the BSE rules of the Trading Rules page (blue box) and sends
+REAL BUY orders by itself - only while the blue "TRADING ON · BSE" switch is ON.
+
+    python -m kite.login                 (once a day)
+    python -m kite.bse_auto              REAL orders
+    python -m kite.bse_auto --practice   everything except the order: prints what it would buy
+
+It reads the Sensex prices that the NiceGUI app writes (data/history/live_bse.json, ignored when older than 5 seconds), so the
+NiceGUI app must be running with live prices. One entry needs: BSE trading ON, inside the window (and 09:15-15:30), every
+switched-on BSE rule passing for the same side for 3 looks in a row, fewer than "max orders" today (a failed order counts),
+and the wait since the last entry over. Orders are never retried. It never sells: use kite.close_all to get out."""
+import argparse
+import json
+import socket
+import time
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
+from kite import client
+from NiceGUI_app import bse_rules
+from Rulebased_trading import config, journal
+
+FEED = Path(__file__).resolve().parents[1] / "data" / "history" / "live_bse.json"
+STATE = Path(__file__).resolve().parents[1] / "data" / "history" / "bse_orders_today.json"
+HISTORY_DIR = Path(__file__).resolve().parents[1] / "data" / "history"
+INDIA = timezone(timedelta(hours=5, minutes=30))
+MAX_AGE = 5.0          # seconds: older Sensex prices are ignored
+LOOKS_IN_A_ROW = 3
+LOCK_PORT = 48124
+_LOCK = []
+
+
+def single_instance():
+    sock = socket.socket()
+    try:
+        sock.bind(("127.0.0.1", LOCK_PORT))
+    except OSError:
+        sock.close()
+        return False
+    _LOCK.append(sock)
+    return True
+
+
+def read_feed(path=FEED, now=None):
+    """(rows, reason). rows is None when the file is missing, old, or not from an open market."""
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None, "no Sensex prices yet (is the NiceGUI app running with live prices?)"
+    age = (now if now is not None else time.time()) - float(data.get("ts") or 0)
+    if age > MAX_AGE or age < -MAX_AGE:
+        return None, f"Sensex prices are {age:.0f} s old (NiceGUI app stopped, or market closed)"
+    if not data.get("market_open"):
+        return None, "market closed"
+    return data.get("rows") or None, "no rows"
+
+
+def load_state(day, path=STATE):
+    try:
+        saved = json.loads(Path(path).read_text(encoding="utf-8"))
+        if saved.get("day") == day:
+            return saved
+    except (OSError, ValueError):
+        pass
+    return {"day": day, "count": 0, "last": None}
+
+
+def save_state(state, path=STATE):
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    Path(path).write_text(json.dumps(state), encoding="utf-8")
+
+
+def pick_contract(instruments, side, spot, cfg, today):
+    """(symbol, lot size, strike, expiry) of the Sensex option to buy: spot rounded to 100, itm_points in the money."""
+    atm = int(round(spot / 100.0)) * 100
+    strike = atm - cfg["itm_points"] if side == "CE" else atm + cfg["itm_points"]
+    expiries = client.sensex_expiries(instruments, today)
+    if not expiries:
+        raise client.KiteError("no upcoming SENSEX expiry in Kite's BFO instrument list")
+    symbol, lot = client.sensex_option(instruments, side, strike, expiries[0])
+    return symbol, lot, strike, expiries[0]
+
+
+class BseTrader:
+    def __init__(self, kite, instruments, practice=False, feed=FEED, state_path=STATE, rules_loader=None, say=print,
+                 journal_dir=HISTORY_DIR):
+        self.kite, self.instruments, self.practice = kite, instruments, practice
+        self.feed, self.state_path, self.say = feed, state_path, say
+        self.rules_loader = rules_loader or config.load_settings
+        self.journal_dir = journal_dir
+        self.streak = (None, 0)
+        self.last_line = ""
+
+    def _say(self, line):
+        if line != self.last_line:    # only when something changed
+            self.last_line = line
+            self.say(line)
+
+    def step(self, now=None, stamp=None):
+        """One look. Returns the text of what it did or why it waits."""
+        now = now or datetime.now(INDIA)
+        try:
+            use_bse = self.rules_loader().use_bse
+        except (OSError, ValueError) as error:
+            return self._wait(f"rules file unreadable ({error})")
+        if not use_bse:
+            return self._wait("BSE trading is OFF (blue switch)")
+        cfg = bse_rules.load()
+        clock = f"{now:%H:%M}"
+        if not ("09:15" <= clock <= "15:30"):
+            return self._wait("outside market hours")
+        if not (cfg["start_at"] <= clock <= cfg["end_at"]):
+            return self._wait(f"outside the BSE window {cfg['start_at']} - {cfg['end_at']}")
+        rows, why = read_feed(self.feed, stamp)
+        if not rows:
+            return self._wait(why)
+        decision = bse_rules.decision(rows, cfg, True)
+        side = decision["side"]
+        checks = decision["checks"][side]
+        if not (checks and all(c[1] for c in checks)):
+            failed = ", ".join(c[0] for c in checks if not c[1])
+            return self._wait(f"{side}: rules not met ({failed})")
+        self.streak = (side, self.streak[1] + 1 if self.streak[0] == side else 1)
+        if self.streak[1] < LOOKS_IN_A_ROW:
+            return self._wait(f"{side}: all rules pass, confirming ({self.streak[1]}/{LOOKS_IN_A_ROW})")
+        state = load_state(f"{now:%Y-%m-%d}", self.state_path)
+        if state["count"] >= cfg["max_orders"]:
+            return self._wait(f"{side}: signal, but the {cfg['max_orders']} orders of today are used")
+        if state["last"]:
+            waited = (now - datetime.fromisoformat(state["last"])).total_seconds() / 60
+            if waited < cfg["wait_minutes"]:
+                return self._wait(f"{side}: signal, waiting {cfg['wait_minutes']} min since the last entry")
+        return self._order(side, cfg, rows, state, now)
+
+    def _wait(self, text):
+        if not text.startswith(("CE: all", "PE: all")):
+            self.streak = (None, 0)
+        self._say(f"{datetime.now(INDIA):%H:%M:%S} · {text}")
+        return text
+
+    def _order(self, side, cfg, rows, state, now):
+        # the day's count goes up BEFORE the order is sent: if anything fails half way, it still counts
+        state["count"] += 1
+        state["last"] = now.isoformat(timespec="seconds")
+        save_state(state, self.state_path)
+        self.streak = (None, 0)
+        record = {"date": f"{now:%Y-%m-%d}", "time": f"{now:%H:%M:%S}", "side": side, "points_itm": cfg["itm_points"],
+                  "lots": cfg["lots"], "product": "intraday" if cfg["intraday"] else "delivery/NRML",
+                  "mode": "PRACTICE" if self.practice else "LIVE", "broker": "Zerodha"}
+        net = sum(r["imp"] for r in rows)
+        context = {"kind": "bse-auto", "source": "kite.bse_auto", "decided_at": f"{now:%Y-%m-%d %H:%M:%S}",
+                   "reason": f"All BSE rules passed for {side} (Sensex move est. {net:+.3f} pp)",
+                   "rules": [[n, ok, str(d)] for n, ok, d in bse_rules.checks_for(side, rows, cfg)]}
+        try:
+            spot = self.kite.ltp("SENSEX", "BSE")
+            symbol, lot, strike, expiry = pick_contract(self.instruments, side, spot, cfg, now.date())
+        except client.KiteError as error:
+            journal.record(dict(record, result=f"failed: {error}"), self.journal_dir, context)
+            return self._wait(f"{side}: could not pick the contract ({error})")
+        qty = lot * cfg["lots"]
+        record.update({"strike": strike, "spot": spot, "expiry": expiry.isoformat(), "scrip_code": symbol, "qty": qty})
+        text = f"BUY {symbol} · {qty} qty ({cfg['lots']} lot) · MARKET · Sensex {spot:.0f}"
+        if self.practice:
+            return self._wait("PRACTICE, not sent: " + text)
+        try:
+            order_id = self.kite.place_order(symbol, qty, "MARKET", None, cfg["intraday"], exchange="BFO", tag="bse")
+        except client.KiteError as error:
+            message = str(error) + (" - CHECK the Kite order book before anything else"
+                                    if str(error).startswith("no clear answer") else "")
+            journal.record(dict(record, result=f"failed: {message}"), self.journal_dir, context)
+            return self._wait(f"ORDER FAILED: {text} · {message}")
+        journal.record(dict(record, broker_order_id=order_id, result="sent"), self.journal_dir, context)
+        return self._wait(f"ORDER SENT: {text} · id {order_id}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--practice", action="store_true", help="everything except sending the order")
+    args = parser.parse_args()
+    journal.BROKER = "Zerodha"
+    client.load_config()
+    if not single_instance():
+        raise SystemExit("The BSE trader is already running in another window.")
+    kite = client.Kite(access_token=client.load_token())
+    kite.profile()   # fails clearly when today's login is missing or expired
+    instruments = kite.instruments("BFO")
+    bot = BseTrader(kite, instruments, practice=args.practice,
+                    state_path=STATE.with_name("bse_orders_practice.json") if args.practice else STATE)
+    print(("PRACTICE" if args.practice else "LIVE - REAL ORDERS") + " · BSE Sensex trader · Ctrl+C stops it")
+    try:
+        while True:
+            try:
+                bot.step()
+            except client.KiteError as error:
+                bot._wait(f"Kite problem: {error}")
+            time.sleep(1.0)
+    except KeyboardInterrupt:
+        print("stopped")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except client.KiteError as error:
+        raise SystemExit(f"Kite: {error}")

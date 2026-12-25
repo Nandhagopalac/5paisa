@@ -632,6 +632,10 @@ def build_rules(engine=None):
                     old = bse_cfg[key]
                     if value == old:
                         return
+                    if key in ("start_at", "end_at") and not bse_rules.valid_time(value):
+                        ui.notify("Time must look like 09:20", type="warning")
+                        widget.set_value(old)
+                        return
                     asking["on"] = True
 
                     def put_back():
@@ -667,6 +671,32 @@ def build_rules(engine=None):
                                                   ).props("dense outlined").style("width:140px")
                         for ev in ("blur", "keydown.enter"):
                             controls[key].on(ev, bse_changed(key, cast, text))
+            ui.label("Orders (real BUY orders on Zerodha Kite, sent by kite/bse_auto.py while the blue BSE switch is ON)").style(
+                "font-weight:600;color:#1e3a8a;font-size:13px;margin-top:10px")
+            for key, text, kind in (
+                    ("itm_points", "Strike: points in the money (multiple of 100)", "int"),
+                    ("lots", "Lots per order", "int"),
+                    ("max_orders", "Max orders a day (a failed one counts)", "int"),
+                    ("start_at", "Start at (HH:MM)", "text"),
+                    ("end_at", "Stop at (HH:MM)", "text"),
+                    ("wait_minutes", "Wait between two entries (minutes)", "int"),
+                    ("intraday", "Intraday (MIS) - off means NRML", "switch")):
+                with ui.row().classes("items-center gap-3 no-wrap w-full").style("min-height:40px"):
+                    if kind == "switch":
+                        controls[key] = ui.switch(value=bse_cfg[key]).props("dense color=blue")
+                        controls[key].on_value_change(bse_changed(key, bool, text))
+                        ui.label(text).style("font-size:13px;flex:1 1 auto")
+                        continue
+                    ui.label(text).style("font-size:13px;flex:1 1 auto")
+                    if kind == "int":
+                        controls[key] = ui.number(value=bse_cfg[key], min=0, step=100 if key == "itm_points" else 1
+                                                  ).props("dense outlined").style("width:140px")
+                        cast = int
+                    else:
+                        controls[key] = ui.input(value=bse_cfg[key]).props("dense outlined").style("width:140px")
+                        cast = str
+                    for ev in ("blur", "keydown.enter"):
+                        controls[key].on(ev, bse_changed(key, cast, text))
         ui.element("div").style("height:70px")   # room under the fixed save bar
         refresh_state()
 

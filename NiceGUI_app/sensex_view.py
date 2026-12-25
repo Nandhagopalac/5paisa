@@ -67,6 +67,21 @@ def sector_card(rows, sector_map):
     return f'<div class="card"><h4>SECTORS (weight · Chg% · impact pp)</h4>{body}</div>'
 
 
+FEED_PATH = WEIGHTS_PATH.parent / "data" / "history" / "live_bse.json"
+
+
+def write_feed(rows, stamp, path=None):
+    """The file the BSE trader reads (written whole, then renamed, so it is never half written)."""
+    import json
+    import os
+    path = Path(path or FEED_PATH)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"ts": stamp, "market_open": True,
+                               "rows": [{k: r[k] for k in ("sym", "wt", "ltp", "pct", "imp")} for r in rows]}), encoding="utf-8")
+    os.replace(tmp, path)
+
+
 def sample(stocks, now=None):
     """Keep the impact of every Sensex stock (once a second) for the 5-minute chart. Called by the engine on every price cycle."""
     now = time.monotonic() if now is None else now

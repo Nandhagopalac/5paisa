@@ -1,0 +1,134 @@
+import json
+import tempfile
+import unittest
+from datetime import date, datetime
+from pathlib import Path
+
+from kite import bse_auto, client
+from NiceGUI_app import bse_rules
+
+INSTR = [{"name": "SENSEX", "instrument_type": t, "segment": "BFO-OPT", "strike": str(k), "expiry": e,
+          "tradingsymbol": f"SENSEX{e[2:4]}{k}{t}", "lot_size": "20"}
+         for t in ("CE", "PE") for k in (84500, 85000, 85500) for e in ("2026-12-24", "2026-12-31")]
+
+
+class FakeRules:
+    def __init__(self, on=True):
+        self.use_bse = on
+
+
+class FakeKite:
+    def __init__(self, fail=None):
+        self.orders, self.fail = [], fail
+
+    def ltp(self, symbol, exchange="NFO"):
+        return 85012.0
+
+    def place_order(self, symbol, qty, order_type, price, intraday, exchange="NFO", tag="x", **kw):
+        if self.fail:
+            raise client.KiteError(self.fail)
+        self.orders.append((symbol, qty, order_type, intraday, exchange))
+        return "123"
+
+
+def rows(pcts):
+    syms = ["RELIANCE", "HDFCBANK", "BHARTIARTL", "ICICIBANK", "SBIN", "TCS"]
+    return [{"sym": s, "wt": 5.0, "ltp": 100.0, "pct": p, "imp": p / 10} for s, p in zip(syms, pcts)]
+
+
+class BseAutoTests(unittest.TestCase):
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+        self.feed, self.state = self.dir / "feed.json", self.dir / "state.json"
+        self.cfg_path = self.dir / "cfg.json"
+        self._orig = bse_rules.PATH
+        bse_rules.PATH = self.cfg_path
+        self.now = datetime(2026, 12, 24, 11, 0, 0, tzinfo=bse_auto.INDIA)
+        self.stamp = 1000.0
+
+    def tearDown(self):
+        bse_rules.PATH = self._orig
+
+    def write_feed(self, pcts, ts=None, market_open=True):
+        self.feed.write_text(json.dumps({"ts": self.stamp if ts is None else ts, "market_open": market_open, "rows": rows(pcts)}))
+
+    def bot(self, kite=None, on=True, practice=False):
+        self.kite = kite or FakeKite()
+        return bse_auto.BseTrader(self.kite, INSTR, practice=practice, feed=self.feed, state_path=self.state,
+                                  rules_loader=lambda: FakeRules(on), say=lambda line: None, journal_dir=self.dir)
+
+    def looks(self, bot, n, now=None):
+        out = None
+        for _ in range(n):
+            out = bot.step(now or self.now, self.stamp)
+        return out
+
+    DOWN = [-0.9, -0.8, -0.7, -0.1, -0.2, -0.1]
+
+    def test_three_looks_then_one_put_order_in_the_money(self):
+        self.write_feed(self.DOWN)
+        bot = self.bot()
+        self.assertIn("confirming (2/3)", self.looks(bot, 2))
+        self.assertIn("ORDER SENT", bot.step(self.now, self.stamp))
+        # spot 85012 -> ATM 85000, PE 500 ITM = 85500, nearest expiry 24 Dec, 1 lot = 20
+        self.assertEqual(self.kite.orders, [("SENSEX2685500PE", 20, "MARKET", True, "BFO")])
+
+    def test_nothing_when_bse_trading_is_off_or_prices_are_old_or_outside_the_window(self):
+        self.write_feed(self.DOWN)
+        self.assertIn("OFF", self.looks(self.bot(on=False), 5))
+        self.write_feed(self.DOWN, ts=900.0)
+        self.assertIn("old", self.looks(self.bot(), 5))
+        self.write_feed(self.DOWN)
+        early = self.now.replace(hour=9, minute=16)
+        self.assertIn("outside the BSE window", self.looks(self.bot(), 5, early))
+        self.assertIn("market closed", (self.write_feed(self.DOWN, market_open=False), self.looks(self.bot(), 1))[1])
+        self.assertEqual(self.kite.orders, [])
+
+    def test_max_orders_and_wait_between_entries(self):
+        self.write_feed(self.DOWN)
+        bse_rules.save(dict(bse_rules.DEFAULTS, max_orders=2, wait_minutes=1))
+        bot = self.bot()
+        self.looks(bot, 3)
+        self.assertEqual(len(self.kite.orders), 1)
+        self.assertIn("waiting 1 min", self.looks(bot, 3, self.now.replace(second=30)))
+        later = self.now.replace(minute=2)
+        self.looks(bot, 3, later)
+        self.assertEqual(len(self.kite.orders), 2)
+        self.assertIn("orders of today are used", self.looks(bot, 3, self.now.replace(minute=10)))
+        self.assertEqual(len(self.kite.orders), 2)
+
+    def test_a_failed_order_counts_and_is_never_retried(self):
+        self.write_feed(self.DOWN)
+        bot = self.bot(FakeKite(fail="Insufficient funds"))
+        self.assertIn("ORDER FAILED", self.looks(bot, 3))
+        self.assertEqual(bse_auto.load_state("2026-12-24", self.state)["count"], 1)
+
+    def test_practice_sends_nothing_and_keeps_the_live_count_untouched(self):
+        self.write_feed(self.DOWN)
+        bot = self.bot(practice=True)
+        self.assertIn("PRACTICE, not sent", self.looks(bot, 3))
+        self.assertEqual(self.kite.orders, [])
+
+    def test_flickering_signal_does_not_trade(self):
+        bot = self.bot()
+        for pcts in (self.DOWN, self.DOWN, [0.9, 0.8, 0.7, 0.1, 0.2, 0.1], self.DOWN, self.DOWN):
+            self.write_feed(pcts)
+            bot.step(self.now, self.stamp)
+        self.assertEqual(self.kite.orders, [])
+
+    def test_ce_and_pe_strikes_and_missing_contract(self):
+        cfg = bse_rules.load(self.dir / "none.json")
+        self.assertEqual(bse_auto.pick_contract(INSTR, "CE", 85012.0, cfg, date(2026, 12, 24))[2:3], (84500,))
+        self.assertEqual(bse_auto.pick_contract(INSTR, "PE", 85012.0, cfg, date(2026, 12, 25))[3], date(2026, 12, 31))
+        with self.assertRaises(client.KiteError):
+            bse_auto.pick_contract(INSTR, "CE", 99000.0, cfg, date(2026, 12, 24))
+
+    def test_order_settings_are_cleaned(self):
+        self.cfg_path.write_text(json.dumps({"itm_points": 460, "lots": 0, "start_at": "9:5", "end_at": "15:10"}))
+        cfg = bse_rules.load()
+        self.assertEqual((cfg["itm_points"], cfg["lots"], cfg["start_at"], cfg["end_at"]), (500, 1, "09:20", "15:10"))
+
+    def test_feed_reader(self):
+        self.assertEqual(bse_auto.read_feed(self.dir / "missing.json", 1.0)[0], None)
+        self.write_feed(self.DOWN)
+        self.assertEqual(len(bse_auto.read_feed(self.feed, self.stamp)[0]), 6)
