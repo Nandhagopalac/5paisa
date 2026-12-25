@@ -156,8 +156,10 @@ class BseTrader:
             spot = self.kite.ltp("SENSEX", "BSE")
             symbol, lot, strike, expiry = pick_contract(self.instruments, side, spot, cfg, now.date())
         except client.KiteError as error:
-            journal.record(dict(record, result=f"failed: {error}"), self.journal_dir, context)
-            return self._wait(f"{side}: could not pick the contract ({error})")
+            # no order was sent, so it must not use up one of today's orders (the wait since the last look still applies)
+            state["count"] -= 1
+            save_state(state, self.state_path)
+            return self._wait(f"{side}: could not pick the contract, NO order sent ({error})")
         qty = lot * cfg["lots"]
         record.update({"strike": strike, "spot": spot, "expiry": expiry.isoformat(), "scrip_code": symbol, "qty": qty})
         text = f"BUY {symbol} · {qty} qty ({cfg['lots']} lot) · MARKET · Sensex {spot:.0f}"

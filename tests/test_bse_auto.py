@@ -192,3 +192,15 @@ class ManualOrderTests(unittest.TestCase):
     def test_a_refused_order_is_journalled_and_raised(self):
         with self.assertRaises(client.KiteError):
             self.run_dialog(["CE", "85000", "2026-12-24", "1", "y", "y"], FakeKite(fail="market closed"))
+
+
+class NoMarketDataTests(BseAutoTests):
+    def test_no_price_permission_sends_nothing_and_keeps_the_day_count(self):
+        class NoData(FakeKite):
+            def ltp(self, symbol, exchange="NFO"):
+                raise client.KiteError("PermissionException: Insufficient permission for that call.")
+        self.write_feed(self.DOWN)
+        bot = self.bot(NoData())
+        self.assertIn("NO order sent", self.looks(bot, 3))
+        self.assertEqual(self.kite.orders, [])
+        self.assertEqual(bse_auto.load_state("2026-12-24", self.state)["count"], 0)
