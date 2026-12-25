@@ -19,7 +19,7 @@ body{background:#eef2f8;margin:0;font-size:14px}
 .nicegui-content{padding:6px 10px !important;gap:6px !important;align-items:stretch !important;max-width:100% !important}
 .q-field__control{min-height:28px !important;height:28px !important}
 .decide .verdict{font-weight:800;font-size:13px;padding:1px 8px;border-radius:5px;display:inline-block}
-.v-go{background:#16a36a;color:#fff}.v-wait{background:#e2e8f0;color:#475569}.v-no{background:#fee2e2;color:#b91c1c}
+.v-go{background:#16a36a;color:#fff}.v-put{background:#dc2626;color:#fff}.v-call{background:#16a36a;color:#fff}@keyframes sigblink{0%,100%{opacity:1}50%{opacity:.25}}.blink{animation:sigblink 1s ease-in-out infinite}.v-wait{background:#e2e8f0;color:#475569}.v-no{background:#fee2e2;color:#b91c1c}
 .up{color:#059669}.dn{color:#dc2626}.flat{color:#64748b}
 .rcs{display:flex;flex-wrap:wrap;gap:3px;margin-top:3px}.rc{font-size:11px;border-radius:4px;padding:0 6px}
 .rok{background:#ecfdf5;color:#047857}.rno{background:#fee2e2;color:#b91c1c;font-weight:600}

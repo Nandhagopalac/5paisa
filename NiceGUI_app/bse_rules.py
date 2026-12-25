@@ -100,3 +100,23 @@ def table_html(cfg):
                                    ("use_sensex_move", "Sensex move"), ("use_breadth", "Breadth")) if not cfg[key]]
     tail = f'<div style="font-size:12px;color:#94a3b8;margin-top:4px">Switched off: {", ".join(off)}</div>' if off else ""
     return f"<table>{head}{body}</table>{tail}" if rows else '<i style="font-size:12px;color:#64748b">every BSE rule is switched off</i>'
+
+
+def decision_html(d):
+    """The BSE rules line (same look as the Live tab's). All rules met while the market is open: a blinking
+    BUY CALL (green) or BUY PUT (red) signal."""
+    if not d:
+        return '<span class="flat">waiting for data...</span>'
+    side = d["side"]
+    checks = d["checks"][side]
+    ok = bool(checks) and all(c[1] for c in checks)
+    if ok and d["market_open"]:
+        cls, text = ("v-call", "BUY CALL SIGNAL") if side == "CE" else ("v-put", "BUY PUT SIGNAL")
+        head = f'<span class="verdict {cls} blink">{side} · {text}</span>'
+    elif ok:
+        head = f'<span class="verdict v-wait">{side} · rules ok, market closed</span>'
+    else:
+        head = f'<span class="verdict v-no">{side} · rules not met</span>'
+    chips = "".join(f'<span class="rc {"rok" if good else "rno"}">{"✔" if good else "✘"} {name}'
+                    f'{"" if good else " · " + str(detail)}</span>' for name, good, detail in checks)
+    return f'{head}<div class="rcs">{chips}</div>'

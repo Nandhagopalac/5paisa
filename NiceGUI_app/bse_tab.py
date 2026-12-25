@@ -4,7 +4,6 @@ import time
 from nicegui import ui
 
 from NiceGUI_app import bse_rules
-from NiceGUI_app.live_tab import decision_html
 
 from NiceGUI_app.sensex_view import (ALIASES, WEIGHTS_PATH, load_weights, page_html, sector_card, sensex_rows)  # noqa: F401
 
@@ -29,7 +28,7 @@ def build_bse(engine, active):
             return
         source = ("Saved " + snap["stocks_asof"]) if snap.get("stocks_asof") else "Live (NSE prices of the same 30 companies)"
         market = snap.get("market") or (False, "-")
-        decide.set_content(decision_html(bse_rules.decision(rows, bse_rules.load(), market[0])))
+        decide.set_content(bse_rules.decision_html(bse_rules.decision(rows, bse_rules.load(), market[0])))
         view.set_content(page_html(rows, market, source, note))
 
     ui.timer(0.5, refresh)

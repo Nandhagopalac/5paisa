@@ -119,3 +119,17 @@ class BseRulesTests(unittest.TestCase):
         self.assertIn("each below -0.75%", html)
         self.assertNotIn("Market breadth (stocks up)", html)
         self.assertIn("Switched off: Breadth", html)
+
+    def test_signal_blinks_in_its_own_colour_only_when_every_rule_passes_in_market_hours(self):
+        from NiceGUI_app import bse_rules as br
+        cfg = dict(br.DEFAULTS)
+        down = self.rows([-0.9, -0.8, -0.7, -0.1, -0.2, -0.1])
+        html = br.decision_html(br.decision(down, cfg, True))
+        self.assertIn("v-put blink", html)
+        self.assertIn("BUY PUT SIGNAL", html)
+        up = self.rows([0.9, 0.8, 0.7, 0.1, 0.2, 0.1])
+        html = br.decision_html(br.decision(up, dict(cfg, breadth_up_min=3), True))
+        self.assertIn("v-call blink", html)
+        self.assertIn("BUY CALL SIGNAL", html)
+        self.assertNotIn("blink", br.decision_html(br.decision(down, cfg, False)))          # market closed
+        self.assertNotIn("blink", br.decision_html(br.decision(self.rows([-0.9, 0.8, -0.7, -0.1, -0.2, -0.1]), cfg, True)))
