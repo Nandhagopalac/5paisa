@@ -1,0 +1,1 @@
+"""Manual BSE Sensex order."""

@@ -22,8 +22,11 @@ class FakeKite:
     def __init__(self, fail=None):
         self.orders, self.fail = [], fail
 
+    def instruments(self, exchange="NFO"):
+        return INSTR
+
     def ltp(self, symbol, exchange="NFO"):
-        return 85012.0
+        return 85012.0 if symbol == "SENSEX" else 310.5
 
     def place_order(self, symbol, qty, order_type, price, intraday, exchange="NFO", tag="x", **kw):
         if self.fail:
@@ -160,3 +163,32 @@ class FeedWriterTests(unittest.TestCase):
             self.assertEqual(len(json.loads(path.read_text())["rows"]), 30)
         finally:
             sensex_view.FEED_PATH = orig
+
+
+class ManualOrderTests(unittest.TestCase):
+    def run_dialog(self, answers, kite):
+        from kite.bse.manual_order import place_order as mo
+        said, it = [], iter(answers)
+        import unittest.mock as m
+        with m.patch.object(mo.journal, "record") as rec:
+            out = mo.run(kite, ask=lambda text, default=None: next(it) or (str(default) if default is not None else ""), say=said.append)
+        return out, said, rec
+
+    def test_sends_one_market_order_on_bfo_after_y(self):
+        kite = FakeKite()
+        out, said, rec = self.run_dialog(["PE", "", "2026-12-24", "2", "y", "y"], kite)
+        self.assertEqual(out, "123")
+        self.assertEqual(kite.orders, [("SENSEX2685000PE", 40, "MARKET", True, "BFO")])
+        self.assertIn("40 qty (2 lot x 20)", " ".join(said))
+        self.assertEqual(rec.call_args[0][0]["broker"], "Zerodha")
+
+    def test_anything_but_y_sends_nothing(self):
+        kite = FakeKite()
+        out, said, rec = self.run_dialog(["CE", "85000", "2026-12-24", "1", "y", "n"], kite)
+        self.assertIsNone(out)
+        self.assertEqual(kite.orders, [])
+        rec.assert_not_called()
+
+    def test_a_refused_order_is_journalled_and_raised(self):
+        with self.assertRaises(client.KiteError):
+            self.run_dialog(["CE", "85000", "2026-12-24", "1", "y", "y"], FakeKite(fail="market closed"))

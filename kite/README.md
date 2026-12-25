@@ -6,6 +6,7 @@ kite/
   authentication/   login.py, start_login.cmd            (log in once a day)
   nifty/            auto.py, orderer.py, place_order.py   + start_auto_market.cmd, start_auto_limit.cmd, start_manual_order.cmd
   bse/              auto.py (BSE Sensex trader)           + start_auto.cmd, start_auto_practice.cmd
+  bse/manual_order/ place_order.py + start_manual_order.cmd  (one BSE market order by hand)
   client.py         shared Kite REST client               (kite_config.ini and kite_token.json stay here, git-ignored)
   close_all.py, journal_sync.py                           shared tools + start_close_all.cmd, start_close_all_practice.cmd
 ```
