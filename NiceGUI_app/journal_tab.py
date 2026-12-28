@@ -5,6 +5,7 @@ notes. Click a row for the rule checks that were true at that moment, to type a 
 "Update exits and P&L from 5paisa" reads your positions with the saved login (it never starts a login itself)."""
 import csv
 import html
+import re
 import io
 import json
 from datetime import date, timedelta
@@ -27,7 +28,8 @@ CSS = """
 .jr-pos{color:#0f766e;font-weight:700}.jr-neg{color:#b91c1c;font-weight:700}
 .jr-side-CE{color:#0f766e;font-weight:700}.jr-side-PE{color:#b91c1c;font-weight:700}
 .jr-dim{color:#94a3b8}
-.jr-table td.why{white-space:normal;min-width:260px;max-width:460px;font-size:12px}
+.jr-table td.why{white-space:normal;min-width:240px;max-width:420px;font-size:12px}
+.jr-table .clamp{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .jr-kind-rule{background:#dbeafe;color:#1e3a8a;border-radius:4px;padding:1px 6px;font-weight:600}
 .jr-kind-manual{background:#ffedd5;color:#9a3412;border-radius:4px;padding:1px 6px;font-weight:700}
 .jr-kind-unknown{color:#64748b}
@@ -86,33 +88,60 @@ def when(row, key):
     return html.escape(clock or day) if (clock and day == row["date"]) else html.escape(text)
 
 
+def short_reason(text):
+    """A broker error without its 'Learn more - https://...' tail (the full text stays in the hover)."""
+    text = re.sub(r"\s*Learn more\s*-?\s*\S*", "", text or "")
+    return re.sub(r"https?://\S+", "", text).strip()
+
+
+# columns that are left out of the table while every shown row has nothing in them
+OPTIONAL = {"Entry", "Filled at", "Exit", "Exit at", "P&L", "Open P&L", "Note"}
+
+
 def table_html(rows):
     if not rows:
         return '<div class="jr-dim" style="padding:12px">No orders in this period yet.</div>'
-    head = ("Date", "Time", "Broker", "Side", "Strike", "Qty", "Spot", "Entry", "Filled at", "Exit", "Exit at", "P&L", "Open P&L", "Status", "Type", "What matched / why", "Note")
-    body = []
+    head = ("Date", "Broker", "Side", "Strike", "Qty", "Spot", "Entry", "Filled at", "Exit", "Exit at", "P&L", "Open P&L", "Status",
+            "Type", "What matched / why", "Note")
+    lines = []
     for r in rows:
         status = journal.status_of(r)
-        note = html.escape(r["note"] or "")
+        note = r["note"] or ""
         ctx = journal.context_of(r)
         kind = journal.kind_of(r)
         source = f'<span class="jr-kind-{kind.split("-")[0]}">{html.escape(journal.KINDS[kind])}</span>'
         reason_text = r["broker_reason"] or ""
         if status == "failed":
             reason_text = str(r["result"]).partition(":")[2].strip()
-        why = html.escape(((reason_text + " | ") if reason_text else "") + trigger_line(r, ctx))
-        body.append(
-            f'<tr class="jr-row" onclick="emitEvent(\'journal_click\', {{id: {r["id"]}}})">'
-            f'<td>{r["date"]}</td><td>{r["time"]}</td><td><span class="jr-broker-{html.escape(journal.broker_of(r))}">{html.escape(journal.broker_of(r))}</span></td><td class="jr-side-{html.escape(str(r["side"]))}">{html.escape(str(r["side"]))}</td>'
-            f'<td class="num">{f'{r["strike"]:,.0f}' if r["strike"] else "-"}</td><td class="num">{r["qty"] or ""}</td>'
-            f'<td class="num">{price(r["spot"])}</td><td class="num">{price(r["entry_price"])}</td>'
-            f'<td>{when(r, "fill_time")}</td><td class="num">{price(r["exit_price"])}</td><td>{when(r, "exit_time")}</td>'
-            f'<td class="num">{money(r["pnl"])}</td>'
-            f'<td class="num">{money(r["open_pnl"])}</td><td class="{"jr-neg" if status in ("rejected", "failed") else ""}">{html.escape(status)} ({html.escape(str(r["mode"]))})</td>'
-            f'<td>{source}</td><td class="why" title="{html.escape(reason_text + chr(10) + str(ctx.get("reason", "")), quote=True)}">{why}</td>'
-            f'<td>{note[:40]}</td></tr>')
-    return ('<div class="jr-scroll"><table class="jr-table"><tr>' + "".join(f"<th>{h}</th>" for h in head) + "</tr>"
-            + "".join(body) + "</table></div>")
+        full = html.escape(reason_text + chr(10) + str(ctx.get("reason", "")), quote=True)
+        why = html.escape(" | ".join(t for t in (short_reason(reason_text), trigger_line(r, ctx)) if t))
+        broker = html.escape(journal.broker_of(r))
+        side = html.escape(str(r["side"]))
+        cells = {
+            "Date": (f'{r["date"][5:]} {r["time"][:5]}', ""),
+            "Broker": (f'<span class="jr-broker-{broker}">{broker}</span>', ""),
+            "Side": (side, f' class="jr-side-{side}"'),
+            "Strike": (f'{r["strike"]:,.0f}' if r["strike"] else "-", ' class="num"'),
+            "Qty": (str(r["qty"] or ""), ' class="num"'),
+            "Spot": (price(r["spot"]), ' class="num"'),
+            "Entry": (price(r["entry_price"]), ' class="num"'),
+            "Filled at": (when(r, "fill_time"), ""),
+            "Exit": (price(r["exit_price"]), ' class="num"'),
+            "Exit at": (when(r, "exit_time"), ""),
+            "P&L": (money(r["pnl"]), ' class="num"'),
+            "Open P&L": (money(r["open_pnl"]), ' class="num"'),
+            "Status": (f'{html.escape(status)} ({html.escape(str(r["mode"]))})', ' class="jr-neg"' if status in ("rejected", "failed") else ""),
+            "Type": (source, ""),
+            "What matched / why": (f'<div class="clamp">{why}</div>', f' class="why" title="{full}"'),
+            "Note": (html.escape(note[:40]), ""),
+        }
+        lines.append((r["id"], cells))
+    empty = ('<span class="jr-dim">-</span>', "-", "")
+    shown = [h for h in head if not (h in OPTIONAL and all(c[h][0] in empty for _, c in lines))]
+    body = "".join(f'<tr class="jr-row" onclick="emitEvent(\'journal_click\', {{id: {i}}})">'
+                   + "".join(f"<td{c[h][1]}>{c[h][0]}</td>" for h in shown) + "</tr>" for i, c in lines)
+    return ('<div class="jr-scroll"><table class="jr-table"><tr>' + "".join(f"<th>{h}</th>" for h in shown) + "</tr>"
+            + body + "</table></div>")
 
 
 def csv_text(rows):
@@ -187,18 +216,19 @@ def build_journal(directory=None):
     with ui.row().classes("items-center gap-2"):
         start = ui.input("From", value=state["from"]).props("dense outlined type=date").classes("w-36")
         end = ui.input("To", value=state["to"]).props("dense outlined type=date").classes("w-36")
-        every = ui.switch("Include paper / skipped / cancelled")
+        every = ui.switch("Paper / skipped")
         which = ui.select({"all": "All entries", "rule": "Rule-based only", "manual": "Manual only"}, value="all"
                           ).props("dense outlined").classes("w-40")
         broker = ui.select({"all": "All brokers", "5paisa": "5paisa only", "Zerodha": "Zerodha only"}, value="all"
                            ).props("dense outlined").classes("w-36")
-        auto = ui.switch("Auto-update from broker", value=True)
-        sync_button = ui.button("Update exits and P&L (5paisa + Zerodha)").props("dense no-caps color=primary")
+        auto = ui.switch("Auto-update", value=True)
+        sync_button = ui.button("Update P&L").props("dense no-caps color=primary")
         ui.button("Download CSV", on_click=lambda: ui.download.content(csv_text(state["rows"]).encode(), "journal.csv")
                   ).props("dense no-caps outline")
-        ui.button("Download page", on_click=lambda: ui.download.content(report_html(state["rows"]).encode(), "journal.html")
+        ui.button("Download HTML", on_click=lambda: ui.download.content(report_html(state["rows"]).encode(), "journal.html")
                   ).props("dense no-caps outline")
     table = ui.html("", sanitize=False).classes("w-full")
+    shown = {}
 
     def refresh():
         include = ("sent", "failed", "paper", "skipped", "cancelled") if every.value else ("sent", "failed")
@@ -212,12 +242,13 @@ def build_journal(directory=None):
             status.set_text(f"journal unreadable: {error}")
         try:
             size, count, first = journal.file_info(directory)
-            info.set_text(f"Journal file: {size / 1024:,.0f} KB · {count} orders saved since {first or '-'} · "
-                          f"kept forever, a copy is made every day in data/history/journal_backups")
+            info.set_text(f"Journal: {size / 1024:,.0f} KB · {count} orders since {first or '-'} · daily backup in data/history/journal_backups")
         except Exception:  # noqa: BLE001
             pass
-        summary.set_content(chips_html(state["rows"]))
-        table.set_content(table_html(state["rows"]))
+        for box, text in ((summary, chips_html(state["rows"])), (table, table_html(state["rows"]))):
+            if shown.get(id(box)) != text:        # redraw only when something changed (it runs every 10 s)
+                shown[id(box)] = text
+                box.set_content(text)
 
     async def sync():
         sync_button.disable()
