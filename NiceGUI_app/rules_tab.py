@@ -424,16 +424,9 @@ def build_rules(engine=None):
                 if not event.value:
                     commit()
                     return
-                decided = {"yes": False}
-                with ui.dialog() as dialog, ui.card():
-                    ui.label("Switch TRADING ON?").classes("text-lg font-bold")
-                    ui.label("The automatic trader will send REAL BUY orders by itself whenever every rule passes "
-                             "(inside the time window, up to the max orders).")
-                    with ui.row():
-                        ui.button("Cancel", on_click=dialog.close).props("flat")
-                        ui.button("Yes, trading ON", on_click=lambda: (decided.update(yes=True), dialog.close(), commit())).props("color=negative")
-                dialog.on("hide", lambda: None if decided["yes"] else revert())
-                dialog.open()
+                confirm("Switch NIFTY trading ON?",
+                        "The automatic NIFTY trader will send REAL BUY orders by itself whenever every rule passes "
+                        "(inside the time window, up to the max orders).", commit, revert)
 
             master = {"busy": False}
             with master_row:
