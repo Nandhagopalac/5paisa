@@ -46,6 +46,10 @@ Limits (Zerodha staff): 10 requests per second, 400 a minute, 5,000 a day.
 | `nifty_auto.cmd` | NIFTY trader (same rules as the 5paisa one): REAL orders by itself while TRADING ON NIFTY is ON |
 | `close_all.cmd` / `close_all_practice.cmd` | cancel all open orders and close all positions (asks first / only shows) |
 | `bse_manual_order.cmd` | one Sensex market order by hand, asks first |
+| `nifty_manual_order.cmd` | one NIFTY order by hand, asks first |
+
+NIFTY and BSE are separate programs with separate windows, switches and order counts: run either one, or both at the same time.
+In VS Code a double-click only opens the file for editing; run a `.cmd` from the VS Code terminal (`kite\cli\login.cmd`) or right-click it, Reveal in File Explorer, and double-click there.
 
 How they decide: the NiceGUI dashboard ("the page") computes the rules live from the 5paisa prices. The traders read what it
 writes (Sensex rows or live_rules.json, ignored when older than 5 seconds), and when every switched-on rule passes they send the
