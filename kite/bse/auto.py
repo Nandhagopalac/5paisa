@@ -181,10 +181,10 @@ def main():
     parser.add_argument("--practice", action="store_true", help="everything except sending the order")
     args = parser.parse_args()
     journal.BROKER = "Zerodha"
-    client.load_config()
+    client.check_config()
     if not single_instance(args.practice):
         raise SystemExit(f"The BSE {'practice ' if args.practice else ''}trader is already running in another window.")
-    kite = client.Kite(access_token=client.load_token())
+    kite = client.connect()
     kite.profile()   # fails clearly when today's login is missing or expired
     instruments = kite.instruments("BFO")
     bot = BseTrader(kite, instruments, practice=args.practice,

@@ -68,8 +68,8 @@ def run(kite, ask=ask, say=print):
 def main():
     argparse.ArgumentParser(description=__doc__.split("\n")[0]).parse_args()
     journal.BROKER = "Zerodha"
-    client.load_config()
-    kite = client.Kite(access_token=client.load_token())
+    client.check_config()
+    kite = client.connect()
     kite.profile()
     run(kite)
 

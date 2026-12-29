@@ -1,5 +1,7 @@
 # Zerodha Kite (new, separate from the 5paisa code)
 
+**Kite CLI (no API plan, no static IP):** see `kite/cli/` (install, login, traders and close-all through Zerodha's official `kite` program, `COMMANDS.md`).
+
 ## Folder map
 ```
 kite/

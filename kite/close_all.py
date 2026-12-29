@@ -78,7 +78,7 @@ def main():
     parser.add_argument("--yes", action="store_true", help="do not ask")
     parser.add_argument("--dry-run", action="store_true", help="only show what would be done")
     args = parser.parse_args()
-    kite = client.Kite(access_token=client.load_token())
+    kite = client.connect()
     if not args.dry_run and not args.yes:
         for _, _, text in open_orders(kite.orders()):
             print(f"  open order: {text}")

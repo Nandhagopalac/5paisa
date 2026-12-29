@@ -56,7 +56,7 @@ def main():
     p.add_argument("--intraday", action="store_true")
     p.add_argument("--confirm", action="store_true", help="really send it")
     a = p.parse_args()
-    kite = client.Kite(access_token=client.load_token())
+    kite = client.connect()
     if not (a.side and a.strike and a.expiry):   # nothing given on the command line: ask for everything
         a = interactive(kite)
         ask_to_send = True

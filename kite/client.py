@@ -2,6 +2,7 @@
 import configparser
 import csv
 import hashlib
+import os
 import io
 import json
 from datetime import date, datetime
@@ -162,3 +163,21 @@ def sensex_option(instruments, side, strike, expiry):
                 and float(row["strike"]) == float(strike) and row["expiry"][:10] == expiry.isoformat()):
             return row["tradingsymbol"], int(row["lot_size"])
     raise KiteError(f"No SENSEX {strike:g} {side} expiring {expiry} in Kite's BFO instrument list")
+
+
+def using_cli():
+    """True when the programs should talk to Kite through the official Kite CLI (set KITE_VIA=cli; see kite/cli)."""
+    return os.environ.get("KITE_VIA", "").strip().lower() == "cli"
+
+
+def connect():
+    """The Kite object every program uses: the API client with today's token, or the CLI wrapper."""
+    if using_cli():
+        from kite.cli.kitecli import CliKite
+        return CliKite()
+    return Kite(access_token=load_token())
+
+
+def check_config():
+    """Stop early with a clear message when the API keys are missing (not needed through the CLI)."""
+    return None if using_cli() else load_config()

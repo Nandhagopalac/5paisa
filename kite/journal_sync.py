@@ -51,7 +51,7 @@ def apply_positions(directory, positions, symbols, now=None):
 
 def sync(directory, kite=None):
     """Read Kite's orders and positions with today's saved login (it never starts a login). Returns rows updated."""
-    kite = kite or client.Kite(access_token=client.load_token())
+    kite = kite or client.connect()
     if not kite.access_token:
         raise client.KiteError("not logged in to Kite today: run kite\\start_login.cmd")
     symbols = apply_orders(directory, kite.orders())

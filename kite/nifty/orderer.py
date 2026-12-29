@@ -13,7 +13,7 @@ class KiteOrderer:
         self.order_type = order_type.upper()
         if self.order_type not in ("MARKET", "LIMIT"):
             raise client.KiteError("order type must be MARKET or LIMIT")
-        self.kite = kite or client.Kite(access_token=client.load_token())
+        self.kite = kite or client.connect()
         self.kite.profile()   # fails clearly when today's login is missing or expired
         self.instruments = instruments if instruments is not None else self.kite.instruments()
         self.symbols = {}
