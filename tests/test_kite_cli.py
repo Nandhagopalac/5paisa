@@ -115,3 +115,18 @@ class CliKiteTests(unittest.TestCase):
             kitecli.CACHE_DIR = original
         self.assertEqual(len(out), 1)
         self.assertEqual(client.sensex_option(out, "PE", 85000, __import__("datetime").date(2026, 12, 31)), ("SENSEX26DEC85000PE", 20))
+
+
+class FindBinaryTests(unittest.TestCase):
+    def test_falls_back_to_the_windows_installer_folder(self):
+        import tempfile
+        from pathlib import Path
+        from kite.cli import kitecli
+        home = Path(tempfile.mkdtemp())
+        (home / "Programs" / "kite").mkdir(parents=True)
+        exe = home / "Programs" / "kite" / "kite.exe"
+        exe.write_text("")
+        with mock.patch.dict(os.environ, {"LOCALAPPDATA": str(home), "KITE_CLI": ""}), mock.patch.object(kitecli.shutil, "which", return_value=None):
+            self.assertEqual(kitecli.find_binary(), str(exe))
+        with mock.patch.dict(os.environ, {"KITE_CLI": "C:/x/kite.exe"}):
+            self.assertEqual(kitecli.find_binary(), "C:/x/kite.exe")

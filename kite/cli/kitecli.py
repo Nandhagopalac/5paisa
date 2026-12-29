@@ -20,7 +20,10 @@ CACHE_DIR = Path(__file__).resolve().parents[1]
 
 
 def find_binary():
-    return os.environ.get("KITE_CLI") or shutil.which("kite") or shutil.which("kite.exe") or "kite"
+    """KITE_CLI, then PATH, then the folder the Windows installer uses (it may not be on PATH in an older window)."""
+    default = Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "kite" / "kite.exe"
+    return (os.environ.get("KITE_CLI") or shutil.which("kite") or shutil.which("kite.exe")
+            or (str(default) if os.environ.get("LOCALAPPDATA") and default.exists() else "kite"))
 
 
 class CliKite:
