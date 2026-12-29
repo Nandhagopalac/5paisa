@@ -12,6 +12,7 @@ DEFAULTS = {
     "use_top_move": True, "top_move_pct": 0.50,  # 2. and each of them moved more than this % the same way
     "use_sensex_move": True,                     # 3. Sensex move (est.) above 0 = CE, below 0 = PE
     "use_breadth": True, "breadth_up_min": 5,    # 4. advancing stocks > N for CE, <= N for PE
+    "use_spot_open": True,                       # 5. Sensex spot above today's open = CE, otherwise PE
     # the orders (used by kite/bse/auto.py)
     "itm_points": 500,        # strike distance in-the-money from the Sensex (a multiple of 100)
     "lots": 1,
@@ -63,8 +64,10 @@ def save(cfg, path=None):
     path.write_text(json.dumps({k: cfg[k] for k in DEFAULTS}, indent=1), encoding="utf-8")
 
 
-def checks_for(side, rows, cfg):
-    """[(rule, passed, detail)] for CE or PE. rows = the 30 Sensex stocks, heaviest first (the top 5 are rows[:5])."""
+def checks_for(side, rows, cfg, spot=None, need_spot=False):
+    """[(rule, passed, detail)] for CE or PE. rows = the 30 Sensex stocks, heaviest first (the top 5 are rows[:5]).
+    spot = {"ltp", "open"} of the Sensex index (the trader gets it from Kite). The dashboard has no index price: it passes
+    need_spot=False and the rule is left out of its line; the trader passes need_spot=True and never orders without it."""
     ce = side == "CE"
     out = []
     top = rows[:cfg["top_n"]]
@@ -83,10 +86,17 @@ def checks_for(side, rows, cfg):
         up = sum(1 for r in rows if r["pct"] > 0)
         out.append((f"Market breadth: up {'>' if ce else '<='} {cfg['breadth_up_min']}",
                     up > cfg["breadth_up_min"] if ce else up <= cfg["breadth_up_min"], f"up is {up}"))
+    if cfg["use_spot_open"] and (spot or need_spot):
+        name = f"Sensex spot {'above' if ce else 'not above'} today's open"
+        if spot and spot.get("ltp") and spot.get("open"):
+            ltp, day_open = float(spot["ltp"]), float(spot["open"])
+            out.append((name, ltp > day_open if ce else ltp <= day_open, f"{ltp:.0f} vs open {day_open:.0f}"))
+        else:
+            out.append((name, False, "Sensex price or open not available"))
     return out
 
 
-def decision(rows, cfg, market_open):
+def decision(rows, cfg, market_open, spot=None, need_spot=False):
     """The same shape the Live tab uses for its rules line. The side leans the way the Sensex move (est.) points;
     exactly 0 falls back to the top stocks, then to the market breadth."""
     if not rows:
@@ -99,7 +109,7 @@ def decision(rows, cfg, market_open):
         up = sum(1 for r in rows if r["pct"] > 0)
         side = ("CE" if all(r["pct"] > 0 for r in top) else "PE" if all(r["pct"] < 0 for r in top)
                 else "CE" if up > cfg["breadth_up_min"] else "PE")
-    return {"side": side, "checks": {s: checks_for(s, rows, cfg) for s in ("CE", "PE")}, "market_open": market_open,
+    return {"side": side, "checks": {s: checks_for(s, rows, cfg, spot, need_spot) for s in ("CE", "PE")}, "market_open": market_open,
             "top_stocks": cfg["top_n"], "top": [(r["sym"], r["pct"]) for r in rows[:cfg["top_n"]]]}
 
 
@@ -115,13 +125,16 @@ def table_html(cfg):
         rows.append(("Sensex move (est.)", "positive", "negative"))
     if cfg["use_breadth"]:
         rows.append(("Market breadth (stocks up)", f"more than {m}", f"{m} or fewer"))
+    if cfg["use_spot_open"]:
+        rows.append(("Sensex spot vs today's open", "above the open", "not above the open"))
     cell = 'style="padding:3px 28px 3px 0;text-align:left;font-size:13px;white-space:nowrap"'
     head = ('<tr><th style="padding:3px 28px 3px 0;text-align:left;font-size:12px;color:#64748b">Entry rule (enabled)</th>'
             '<th style="text-align:left;font-size:12px;color:#16a34a">CE needs</th>'
             '<th style="text-align:left;font-size:12px;color:#dc2626">PE needs</th></tr>')
     body = "".join(f"<tr><td {cell}>{a}</td><td {cell}>{b}</td><td {cell}>{c}</td></tr>" for a, b, c in rows)
     off = [label for key, label in (("use_top_green", "Top stocks"), ("use_top_move", "Move size"),
-                                   ("use_sensex_move", "Sensex move"), ("use_breadth", "Breadth")) if not cfg[key]]
+                                   ("use_sensex_move", "Sensex move"), ("use_breadth", "Breadth"),
+                                   ("use_spot_open", "Spot vs open")) if not cfg[key]]
     orders = (f'<div style="font-size:12px;color:#475569;margin-top:6px">Strike {cfg["itm_points"]} pts ITM · '
               f'{cfg["lots"]} lot ({cfg["lots"] * LOT_SIZE} qty) · max {cfg["max_orders"]} orders a day · window {cfg["start_at"]} - {cfg["end_at"]} · '
               f'wait {cfg["wait_minutes"]} min between entries · {"intraday (MIS)" if cfg["intraday"] else "NRML"}</div>')

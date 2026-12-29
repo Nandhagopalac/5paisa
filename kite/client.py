@@ -102,6 +102,11 @@ class Kite:
         data = self._send("GET", "/quote/ltp", params={"i": f"{exchange}:{symbol}"})
         return float(data[f"{exchange}:{symbol}"]["last_price"])
 
+    def day_quote(self, symbol, exchange="NFO"):
+        """(last price, today's open) of one instrument."""
+        data = self._send("GET", "/quote/ohlc", params={"i": f"{exchange}:{symbol}"})[f"{exchange}:{symbol}"]
+        return float(data["last_price"]), float((data.get("ohlc") or {})["open"])
+
     def orders(self):
         return self._send("GET", "/orders")
 

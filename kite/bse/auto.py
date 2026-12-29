@@ -99,6 +99,7 @@ class BseTrader:
         self.journal_dir = journal_dir
         self.streak = (None, 0)
         self.last_line = ""
+        self._spot_at, self._spot_last = -999.0, None
 
     def _say(self, text):
         if text != self.last_line:    # print only when something changed
@@ -123,11 +124,12 @@ class BseTrader:
         rows, why = read_feed(self.feed, stamp)
         if not rows:
             return self._wait(why)
-        decision = bse_rules.decision(rows, cfg, True)
+        spot = self._spot(cfg)
+        decision = bse_rules.decision(rows, cfg, True, spot, need_spot=True)
         side = decision["side"]
         checks = decision["checks"][side]
         if not (checks and all(c[1] for c in checks)):
-            failed = ", ".join(c[0] for c in checks if not c[1])
+            failed = ", ".join(c[0] + (f" - {c[2]}" if "not available" in str(c[2]) else "") for c in checks if not c[1])
             return self._wait(f"{side}: rules not met ({failed})")
         self.streak = (side, self.streak[1] + 1 if self.streak[0] == side else 1)
         if self.streak[1] < LOOKS_IN_A_ROW:
@@ -140,6 +142,19 @@ class BseTrader:
             if waited < cfg["wait_minutes"]:
                 return self._wait(f"{side}: signal, waiting {cfg['wait_minutes']} min since the last entry")
         return self._order(side, cfg, rows, state, now)
+
+    def _spot(self, cfg):
+        """The Sensex price and today's open from Kite, asked at most every 2 seconds (None when the rule is off or Kite fails)."""
+        if not cfg["use_spot_open"]:
+            return None
+        if time.monotonic() - self._spot_at >= 2.0:
+            self._spot_at = time.monotonic()
+            try:
+                ltp, day_open = self.kite.day_quote("SENSEX", "BSE")
+                self._spot_last = {"ltp": ltp, "open": day_open}
+            except (client.KiteError, AttributeError, KeyError, ValueError):
+                self._spot_last = None
+        return self._spot_last
 
     def _wait(self, text):
         if not text.startswith(("CE: all", "PE: all")):
@@ -159,7 +174,7 @@ class BseTrader:
         net = sum(r["imp"] for r in rows)
         context = {"kind": "bse-auto", "source": "kite.bse.auto", "decided_at": f"{now:%Y-%m-%d %H:%M:%S}",
                    "reason": f"All BSE rules passed for {side} (Sensex move est. {net:+.3f} pp)",
-                   "rules": [[n, ok, str(d)] for n, ok, d in bse_rules.checks_for(side, rows, cfg)]}
+                   "rules": [[n, ok, str(d)] for n, ok, d in bse_rules.checks_for(side, rows, cfg, self._spot_last, True)]}
         try:
             spot = self.kite.ltp("SENSEX", "BSE")
             symbol, lot, strike, expiry = pick_contract(self.instruments, side, spot, cfg, now.date())

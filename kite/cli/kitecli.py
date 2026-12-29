@@ -73,6 +73,16 @@ class CliKite:
             raise KiteError(f"no price for {key} in the CLI answer")
         return float(entry["last_price"])
 
+    def day_quote(self, symbol, exchange="NFO"):
+        """(last price, today's open) of one instrument (kite market quote: last_price and ohlc.open)."""
+        key = f"{exchange}:{symbol}"
+        data = self.run("market", "quote", key)
+        entry = data.get(key) if isinstance(data, dict) else None
+        try:
+            return float(entry["last_price"]), float(entry["ohlc"]["open"])
+        except (TypeError, KeyError, ValueError):
+            raise KiteError(f"no price or open for {key} in the CLI answer")
+
     def orders(self):
         data = self.run("orders", "list")
         return data if isinstance(data, list) else []

@@ -19,8 +19,13 @@ class FakeRules:
 
 
 class FakeKite:
+    day_open = 86000.0   # the Sensex (85012) is below today's open by default
+
     def __init__(self, fail=None):
         self.orders, self.fail = [], fail
+
+    def day_quote(self, symbol, exchange="NFO"):
+        return 85012.0, self.day_open
 
     def instruments(self, exchange="NFO"):
         return INSTR
@@ -192,6 +197,50 @@ class ManualOrderTests(unittest.TestCase):
     def test_a_refused_order_is_journalled_and_raised(self):
         with self.assertRaises(client.KiteError):
             self.run_dialog(["CE", "85000", "2026-12-24", "1", "y", "y"], FakeKite(fail="market closed"))
+
+
+class SpotVsOpenTests(BseAutoTests):
+    UP = [0.9, 0.8, 0.7, 0.1, 0.2, 0.1]
+
+    def run_three(self, pcts, kite):
+        self.write_feed(pcts)
+        bot = self.bot(kite)
+        return self.looks(bot, 3)
+
+    def test_spot_above_open_allows_the_call_and_blocks_the_put(self):
+        kite = FakeKite()
+        kite.day_open = 84000.0
+        self.assertIn("ORDER SENT", self.run_three(self.UP, kite))
+        kite2 = FakeKite()
+        kite2.day_open = 84000.0
+        self.assertIn("rules not met", self.run_three(self.DOWN, kite2))
+        self.assertIn("not above today's open", self.run_three(self.DOWN, kite2))
+
+    def test_spot_below_open_blocks_the_call_and_allows_the_put(self):
+        kite = FakeKite()    # open 86000, spot 85012
+        self.assertIn("rules not met", self.run_three(self.UP, kite))
+        self.assertIn("ORDER SENT", self.run_three(self.DOWN, FakeKite()))
+
+    def test_no_price_or_open_from_kite_means_no_order(self):
+        class NoQuote(FakeKite):
+            def day_quote(self, symbol, exchange="NFO"):
+                raise client.KiteError("no price or open")
+        out = self.run_three(self.DOWN, NoQuote())
+        self.assertIn("not available", out)
+        self.assertEqual(self.kite.orders, [])
+
+    def test_rule_switched_off_does_not_ask_kite(self):
+        bse_rules.save(dict(bse_rules.DEFAULTS, use_spot_open=False), self.cfg_path)
+        class NoQuote(FakeKite):
+            def day_quote(self, symbol, exchange="NFO"):
+                raise AssertionError("must not be asked")
+        self.assertIn("ORDER SENT", self.run_three(self.DOWN, NoQuote()))
+
+    def test_the_dashboard_line_leaves_the_rule_out_without_an_index_price(self):
+        names = [c[0] for c in bse_rules.checks_for("CE", rows(self.UP), bse_rules.DEFAULTS)]
+        self.assertFalse(any("open" in n for n in names))
+        names = [c[0] for c in bse_rules.checks_for("CE", rows(self.UP), bse_rules.DEFAULTS, {"ltp": 2, "open": 1})]
+        self.assertTrue(any("above today's open" in n for n in names))
 
 
 class NoMarketDataTests(BseAutoTests):

@@ -30,6 +30,16 @@ def cli(answers):
 
 
 class CliKiteTests(unittest.TestCase):
+    def test_day_quote_reads_price_and_open(self):
+        kite, fake = cli({"market quote": (0, {"BSE:SENSEX": {"last_price": 85012.5, "ohlc": {"open": 84900.0, "close": 84800.0}}})})
+        self.assertEqual(kite.day_quote("SENSEX", "BSE"), (85012.5, 84900.0))
+        self.assertEqual(fake.calls[0], ["kite", "--json", "market", "quote", "BSE:SENSEX"])
+
+    def test_day_quote_without_open_is_an_error(self):
+        kite, _ = cli({"market quote": (0, {"BSE:SENSEX": {"last_price": 85012.5}})})
+        with self.assertRaises(client.KiteError):
+            kite.day_quote("SENSEX", "BSE")
+
     def test_ltp_reads_the_price_from_the_keyed_answer(self):
         kite, fake = cli({"market ltp": (0, {"BSE:SENSEX": {"instrument_token": 1, "last_price": 85012.5}})})
         self.assertEqual(kite.ltp("SENSEX", "BSE"), 85012.5)
