@@ -4,3 +4,4 @@ instruments_cache.csv
 instruments_cache_*.csv
 registered_ip.txt
 instruments_cache_cli_*.json
+cli/user_id.txt
