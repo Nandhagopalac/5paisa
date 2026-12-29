@@ -204,3 +204,27 @@ class NoMarketDataTests(BseAutoTests):
         self.assertIn("NO order sent", self.looks(bot, 3))
         self.assertEqual(self.kite.orders, [])
         self.assertEqual(bse_auto.load_state("2026-12-24", self.state)["count"], 0)
+
+
+class LockTests(unittest.TestCase):
+    def test_second_trader_of_the_same_kind_is_refused_but_practice_is_separate(self):
+        folder = Path(tempfile.mkdtemp())
+        keep = list(bse_auto._LOCK)
+        try:
+            self.assertTrue(bse_auto.single_instance(False, folder))
+            self.assertFalse(bse_auto.single_instance(False, folder))
+            self.assertTrue(bse_auto.single_instance(True, folder))
+            self.assertFalse(bse_auto.single_instance(True, folder))
+        finally:
+            for handle in bse_auto._LOCK[len(keep):]:
+                handle.close()
+            del bse_auto._LOCK[len(keep):]
+
+    def test_a_lock_left_by_a_finished_program_does_not_block(self):
+        folder = Path(tempfile.mkdtemp())
+        keep = len(bse_auto._LOCK)
+        self.assertTrue(bse_auto.single_instance(False, folder))
+        bse_auto._LOCK.pop().close()        # the program ended: the lock is gone
+        self.assertTrue(bse_auto.single_instance(False, folder))
+        bse_auto._LOCK.pop().close()
+        self.assertEqual(len(bse_auto._LOCK), keep)

@@ -11,7 +11,7 @@ switched-on BSE rule passing for the same side for 3 looks in a row, fewer than 
 and the wait since the last entry over. Orders are never retried. It never sells: use kite.close_all to get out."""
 import argparse
 import json
-import socket
+import sys
 import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -26,19 +26,27 @@ HISTORY_DIR = Path(__file__).resolve().parents[1] / "data" / "history"
 INDIA = timezone(timedelta(hours=5, minutes=30))
 MAX_AGE = 5.0          # seconds: older Sensex prices are ignored
 LOOKS_IN_A_ROW = 3
-LOCK_PORT = 48124          # the real trader (only one at a time)
-PRACTICE_LOCK_PORT = 48125  # practice has its own, so it can run beside the real one
 _LOCK = []
 
 
-def single_instance(practice=False):
-    sock = socket.socket()
+def single_instance(practice=False, directory=HISTORY_DIR):
+    """True when no other BSE trader (of the same kind) is running. A lock on a file: the system drops it the moment the program
+    ends, however it ends. (A network port was used before; on some Windows PCs a port can be reserved or blocked, which looked
+    like 'already running' when nothing was.)"""
+    Path(directory).mkdir(parents=True, exist_ok=True)
+    handle = open(Path(directory) / ("bse_trader_practice.lock" if practice else "bse_trader.lock"), "a+")
     try:
-        sock.bind(("127.0.0.1", PRACTICE_LOCK_PORT if practice else LOCK_PORT))
+        if sys.platform.startswith("win"):
+            import msvcrt
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
-        sock.close()
+        handle.close()
         return False
-    _LOCK.append(sock)
+    _LOCK.append(handle)   # keep it open for as long as the program runs
     return True
 
 
