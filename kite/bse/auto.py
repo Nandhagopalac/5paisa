@@ -145,7 +145,7 @@ class BseTrader:
 
     def _spot(self, cfg):
         """The Sensex price and today's open from Kite, asked at most every 2 seconds (None when the rule is off or Kite fails)."""
-        if not cfg["use_spot_open"]:
+        if not (cfg["use_spot_open"] or cfg["use_open_gap"]):
             return None
         if time.monotonic() - self._spot_at >= 2.0:
             self._spot_at = time.monotonic()

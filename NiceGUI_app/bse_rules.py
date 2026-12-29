@@ -13,6 +13,7 @@ DEFAULTS = {
     "use_sensex_move": True,                     # 3. Sensex move (est.) above 0 = CE, below 0 = PE
     "use_breadth": True, "breadth_up_min": 5,    # 4. advancing stocks > N for CE, <= N for PE
     "use_spot_open": True,                       # 5. Sensex spot above today's open = CE, otherwise PE
+    "use_open_gap": True, "open_gap_points": 30,  # 6. spot more than N points above the open = CE, more than N below = PE
     # the orders (used by kite/bse/auto.py)
     "itm_points": 500,        # strike distance in-the-money from the Sensex (a multiple of 100)
     "lots": 1,
@@ -48,6 +49,7 @@ def load(path=None):
     cfg["top_n"] = min(max(int(cfg["top_n"]), 1), 5)
     cfg["top_move_pct"] = max(float(cfg["top_move_pct"]), 0.0)
     cfg["breadth_up_min"] = min(max(int(cfg["breadth_up_min"]), 0), 30)
+    cfg["open_gap_points"] = min(max(int(cfg["open_gap_points"]), 0), 2000)
     cfg["itm_points"] = min(max(int(round(cfg["itm_points"] / 100.0)) * 100, 0), 5000)
     cfg["lots"] = min(max(int(cfg["lots"]), 1), 50)
     cfg["max_orders"] = min(max(int(cfg["max_orders"]), 1), 50)
@@ -86,13 +88,18 @@ def checks_for(side, rows, cfg, spot=None, need_spot=False):
         up = sum(1 for r in rows if r["pct"] > 0)
         out.append((f"Market breadth: up {'>' if ce else '<='} {cfg['breadth_up_min']}",
                     up > cfg["breadth_up_min"] if ce else up <= cfg["breadth_up_min"], f"up is {up}"))
+    have = bool(spot and spot.get("ltp") and spot.get("open"))
+    ltp, day_open = (float(spot["ltp"]), float(spot["open"])) if have else (0.0, 0.0)
+    shown = f"{ltp:.0f} vs open {day_open:.0f}"
     if cfg["use_spot_open"] and (spot or need_spot):
         name = f"Sensex spot {'above' if ce else 'not above'} today's open"
-        if spot and spot.get("ltp") and spot.get("open"):
-            ltp, day_open = float(spot["ltp"]), float(spot["open"])
-            out.append((name, ltp > day_open if ce else ltp <= day_open, f"{ltp:.0f} vs open {day_open:.0f}"))
-        else:
-            out.append((name, False, "Sensex price or open not available"))
+        out.append((name, (ltp > day_open if ce else ltp <= day_open) if have else False,
+                    shown if have else "Sensex price or open not available"))
+    if cfg["use_open_gap"] and (spot or need_spot):
+        gap = cfg["open_gap_points"]
+        name = f"Sensex {'>' if ce else '<'} open {'+' if ce else '-'}{gap} pts"
+        out.append((name, (ltp - day_open > gap if ce else day_open - ltp > gap) if have else False,
+                    f"{ltp - day_open:+.0f} pts from the open" if have else "Sensex price or open not available"))
     return out
 
 
@@ -127,6 +134,9 @@ def table_html(cfg):
         rows.append(("Market breadth (stocks up)", f"more than {m}", f"{m} or fewer"))
     if cfg["use_spot_open"]:
         rows.append(("Sensex spot vs today's open", "above the open", "not above the open"))
+    if cfg["use_open_gap"]:
+        g = cfg["open_gap_points"]
+        rows.append(("Sensex distance from the open", f"more than +{g} pts", f"more than -{g} pts"))
     cell = 'style="padding:3px 28px 3px 0;text-align:left;font-size:13px;white-space:nowrap"'
     head = ('<tr><th style="padding:3px 28px 3px 0;text-align:left;font-size:12px;color:#64748b">Entry rule (enabled)</th>'
             '<th style="text-align:left;font-size:12px;color:#16a34a">CE needs</th>'
@@ -134,7 +144,7 @@ def table_html(cfg):
     body = "".join(f"<tr><td {cell}>{a}</td><td {cell}>{b}</td><td {cell}>{c}</td></tr>" for a, b, c in rows)
     off = [label for key, label in (("use_top_green", "Top stocks"), ("use_top_move", "Move size"),
                                    ("use_sensex_move", "Sensex move"), ("use_breadth", "Breadth"),
-                                   ("use_spot_open", "Spot vs open")) if not cfg[key]]
+                                   ("use_spot_open", "Spot vs open"), ("use_open_gap", "Open gap")) if not cfg[key]]
     orders = (f'<div style="font-size:12px;color:#475569;margin-top:6px">Strike {cfg["itm_points"]} pts ITM · '
               f'{cfg["lots"]} lot ({cfg["lots"] * LOT_SIZE} qty) · max {cfg["max_orders"]} orders a day · window {cfg["start_at"]} - {cfg["end_at"]} · '
               f'wait {cfg["wait_minutes"]} min between entries · {"intraday (MIS)" if cfg["intraday"] else "NRML"}</div>')

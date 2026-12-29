@@ -229,8 +229,18 @@ class SpotVsOpenTests(BseAutoTests):
         self.assertIn("not available", out)
         self.assertEqual(self.kite.orders, [])
 
+    def test_gap_of_30_points_from_the_open(self):
+        for day_open, pcts, word in ((84970.0, self.UP, "ORDER SENT"),    # 42 above the open: call
+                                     (84990.0, self.UP, "rules not met"),  # only 22 above: not enough
+                                     (85054.0, self.DOWN, "ORDER SENT"),   # 42 below: put
+                                     (85030.0, self.DOWN, "rules not met")):  # only 18 below
+            kite = FakeKite()
+            kite.day_open = day_open
+            self.state.unlink(missing_ok=True)
+            self.assertIn(word, self.run_three(pcts, kite), day_open)
+
     def test_rule_switched_off_does_not_ask_kite(self):
-        bse_rules.save(dict(bse_rules.DEFAULTS, use_spot_open=False), self.cfg_path)
+        bse_rules.save(dict(bse_rules.DEFAULTS, use_spot_open=False, use_open_gap=False), self.cfg_path)
         class NoQuote(FakeKite):
             def day_quote(self, symbol, exchange="NFO"):
                 raise AssertionError("must not be asked")
