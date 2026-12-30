@@ -9,10 +9,10 @@ folder set it for you.
 | What | Command | File here |
 |---|---|---|
 | Install (Windows PowerShell) | `irm https://raw.githubusercontent.com/zerodha/kite-cli/main/scripts/install.ps1 \| iex` | `install_kite_cli.cmd` |
-| Sign in (once a day; session ends about 6 am next day) | `kite auth login` | `login.cmd` |
-| Check install and login | `kite doctor` | `doctor.cmd` |
+| Sign in (once a day; session ends about 6 am next day) | `kite auth login` | `RUN\1_login_morning.cmd` |
+| Check install and login | `kite doctor` | `RUN\2_check_login.cmd` |
 | Sign out | `kite auth logout` | |
-| Check what the CLI returns here (read-only) | `python -m kite.cli.probe` | `probe.cmd` |
+| Check what the CLI returns here (read-only) | `python -m kite.cli.probe` | `RUN\probe_read_only.cmd` |
 
 ## Read (safe, run any time)
 ```
@@ -38,17 +38,8 @@ Rules of the CLI: MARKET orders need `--market-protection` (-1 = automatic, or 1
 the CLI prints "DRY RUN" and the exact request. Exit code 0 = ok, 1 = error (including an expired session), 2 = wrong arguments.
 Limits (Zerodha staff): 10 requests per second, 400 a minute, 5,000 a day.
 
-## Which file to run (see also README.txt in this folder)
-| Folder | File | What it does |
-|---|---|---|
-| `1_FIRST_TIME_ONLY` | `install_kite_cli.cmd` | installs the Kite CLI (already done) |
-| `2_EVERY_MORNING` | `step1_login.cmd`, `step2_check_login.cmd`, `optional_probe_read_only.cmd` | sign in, check, read-only look |
-| `3_NIFTY` | `A_AUTOMATIC_REAL_orders.cmd`, `B_one_manual_order.cmd` | NIFTY trader (real orders while TRADING ON NIFTY), one order by hand |
-| `4_BSE_SENSEX` | `A_practice_no_orders.cmd`, `B_AUTOMATIC_REAL_orders.cmd`, `C_one_manual_order.cmd` | BSE Sensex: practice, real trader (blue BSE switch), one order by hand |
-| `5_EMERGENCY_close_all` | `A_practice_only_shows.cmd`, `B_CLOSE_EVERYTHING.cmd` | cancel all open orders and close all positions |
-
-NIFTY and BSE are separate programs with separate windows, switches and order counts: run either, or both at once.
-In VS Code a double-click only opens the file for editing: right-click, Reveal in File Explorer, double-click there.
+## Which file to run
+All in `kite\RUN` (see README.txt there): `1_login_morning`, `2_check_login`, `BSE_practice`, `BSE_auto_REAL`, `BSE_one_order`, `NIFTY_auto_REAL`, `NIFTY_one_order`, `CLOSE_ALL_preview`, `CLOSE_ALL_REAL`, `probe_read_only`. In VS Code: Ctrl+Shift+P, "Run Task", "kite ...".
 
 How they decide: the NiceGUI dashboard ("the page") computes the rules live from the 5paisa prices. The traders read what it
 writes (Sensex rows or live_rules.json, ignored when older than 5 seconds), and when every switched-on rule passes they send the

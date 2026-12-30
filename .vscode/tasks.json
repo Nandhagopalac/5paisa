@@ -2,9 +2,9 @@
   "version": "2.0.0",
   "tasks": [
     {
-      "label": "KITE ▶ 1 Login (every morning)",
+      "label": "KITE login (morning)",
       "type": "shell",
-      "command": "${workspaceFolder}\\kite\\cli\\2_EVERY_MORNING\\step1_login.cmd",
+      "command": "${workspaceFolder}\\kite\\RUN\\1_login_morning.cmd",
       "presentation": {
         "reveal": "silent",
         "panel": "shared",
@@ -17,9 +17,9 @@
       }
     },
     {
-      "label": "KITE ▶ 2 Check login",
+      "label": "KITE check login",
       "type": "shell",
-      "command": "${workspaceFolder}\\kite\\cli\\2_EVERY_MORNING\\step2_check_login.cmd",
+      "command": "${workspaceFolder}\\kite\\RUN\\2_check_login.cmd",
       "presentation": {
         "reveal": "silent",
         "panel": "shared",
@@ -32,9 +32,9 @@
       }
     },
     {
-      "label": "KITE ▶ Probe (read only)",
+      "label": "KITE BSE practice (no orders)",
       "type": "shell",
-      "command": "${workspaceFolder}\\kite\\cli\\2_EVERY_MORNING\\optional_probe_read_only.cmd",
+      "command": "${workspaceFolder}\\kite\\RUN\\BSE_practice.cmd",
       "presentation": {
         "reveal": "silent",
         "panel": "shared",
@@ -47,9 +47,9 @@
       }
     },
     {
-      "label": "KITE ▶ NIFTY automatic (REAL orders)",
+      "label": "KITE BSE auto REAL",
       "type": "shell",
-      "command": "${workspaceFolder}\\kite\\cli\\3_NIFTY\\A_AUTOMATIC_REAL_orders.cmd",
+      "command": "${workspaceFolder}\\kite\\RUN\\BSE_auto_REAL.cmd",
       "presentation": {
         "reveal": "silent",
         "panel": "shared",
@@ -62,9 +62,9 @@
       }
     },
     {
-      "label": "KITE ▶ NIFTY one manual order",
+      "label": "KITE NIFTY auto REAL",
       "type": "shell",
-      "command": "${workspaceFolder}\\kite\\cli\\3_NIFTY\\B_one_manual_order.cmd",
+      "command": "${workspaceFolder}\\kite\\RUN\\NIFTY_auto_REAL.cmd",
       "presentation": {
         "reveal": "silent",
         "panel": "shared",
@@ -77,9 +77,9 @@
       }
     },
     {
-      "label": "KITE ▶ BSE practice (no orders)",
+      "label": "KITE BSE one order",
       "type": "shell",
-      "command": "${workspaceFolder}\\kite\\cli\\4_BSE_SENSEX\\A_practice_no_orders.cmd",
+      "command": "${workspaceFolder}\\kite\\RUN\\BSE_one_order.cmd",
       "presentation": {
         "reveal": "silent",
         "panel": "shared",
@@ -92,9 +92,9 @@
       }
     },
     {
-      "label": "KITE ▶ BSE automatic (REAL orders)",
+      "label": "KITE NIFTY one order",
       "type": "shell",
-      "command": "${workspaceFolder}\\kite\\cli\\4_BSE_SENSEX\\B_AUTOMATIC_REAL_orders.cmd",
+      "command": "${workspaceFolder}\\kite\\RUN\\NIFTY_one_order.cmd",
       "presentation": {
         "reveal": "silent",
         "panel": "shared",
@@ -107,9 +107,9 @@
       }
     },
     {
-      "label": "KITE ▶ BSE one manual order",
+      "label": "KITE CLOSE ALL preview",
       "type": "shell",
-      "command": "${workspaceFolder}\\kite\\cli\\4_BSE_SENSEX\\C_one_manual_order.cmd",
+      "command": "${workspaceFolder}\\kite\\RUN\\CLOSE_ALL_preview.cmd",
       "presentation": {
         "reveal": "silent",
         "panel": "shared",
@@ -122,9 +122,9 @@
       }
     },
     {
-      "label": "KITE ▶ Close all - practice (shows only)",
+      "label": "KITE CLOSE ALL REAL",
       "type": "shell",
-      "command": "${workspaceFolder}\\kite\\cli\\5_EMERGENCY_close_all\\A_practice_only_shows.cmd",
+      "command": "${workspaceFolder}\\kite\\RUN\\CLOSE_ALL_REAL.cmd",
       "presentation": {
         "reveal": "silent",
         "panel": "shared",
@@ -137,9 +137,9 @@
       }
     },
     {
-      "label": "KITE ▶ CLOSE EVERYTHING (real)",
+      "label": "KITE probe read only",
       "type": "shell",
-      "command": "${workspaceFolder}\\kite\\cli\\5_EMERGENCY_close_all\\B_CLOSE_EVERYTHING.cmd",
+      "command": "${workspaceFolder}\\kite\\RUN\\probe_read_only.cmd",
       "presentation": {
         "reveal": "silent",
         "panel": "shared",
