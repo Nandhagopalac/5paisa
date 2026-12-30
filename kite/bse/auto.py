@@ -17,6 +17,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from kite import client
+from kite.bse import report
 from NiceGUI_app import bse_rules
 from Rulebased_trading import config, journal
 
@@ -100,11 +101,56 @@ class BseTrader:
         self.streak = (None, 0)
         self.last_line = ""
         self._spot_at, self._spot_last = -999.0, None
+        self.auto = True
+        self.shown = None      # the settings last printed
+        self.listed = None     # the pass/fail picture last printed
+        self.color = False
 
     def _say(self, text):
         if text != self.last_line:    # print only when something changed
             self.last_line = text
-            self.say(f"{datetime.now(INDIA):%H:%M:%S} · {text}")
+            self.say(f"{datetime.now(INDIA):%H:%M:%S}  AUTO {'ON ' if self.auto else 'OFF'}  "
+                     f"{'' if text.startswith(('ORDER', 'PRACTICE')) else 'WAIT  '}{text}")
+
+    def _expiry(self, today):
+        try:
+            return client.sensex_expiries(self.instruments, today)[0]
+        except (client.KiteError, IndexError, TypeError):
+            return None
+
+    def show_settings(self, cfg, now, title="Settings"):
+        self.say(f"\n{title}")
+        for line in report.settings_lines(cfg, self._expiry(now.date()), bse_rules.LOT_SIZE, self.auto, self.practice):
+            self.say(f"  • {line}")
+        self.shown = dict(cfg)
+
+    def _conditions(self, now, cfg, use_bse, rows, why, spot):
+        """When the pass/fail picture changes, list every condition once (the same table as the NIFTY trader). Only information."""
+        try:
+            clock = f"{now:%H:%M}"
+            state = load_state(f"{now:%Y-%m-%d}", self.state_path)
+            waited = ((now - datetime.fromisoformat(state["last"])).total_seconds() / 60) if state["last"] else None
+            gates = [(use_bse, "Auto", "BSE switch off"),
+                     ("09:15" <= clock <= "15:30" and cfg["start_at"] <= clock <= cfg["end_at"], "Time", f"{cfg['start_at']}-{cfg['end_at']}"),
+                     (state["count"] < cfg["max_orders"], "Orders", f"{state['count']}/{cfg['max_orders']}"),
+                     (waited is None or waited >= cfg["wait_minutes"], "Gap", f"{cfg['wait_minutes']} min"),
+                     (bool(rows), "Live data", why)]
+            names = bse_rules.rule_names(cfg, with_spot=True)
+            if rows:
+                decision = bse_rules.decision(rows, cfg, True, spot, need_spot=True)
+                gates.append((True, "Direction", f"{decision['side']} (leaning the way the Sensex move est. points)"))
+                sides = {s: [(ok, name, str(detail)) for name, (_, ok, detail) in zip(names, decision["checks"][s])]
+                         for s in ("CE", "PE")}
+            else:
+                gates.append((False, "Direction", "unclear, no live Sensex prices"))
+                sides = {s: [(False, name, "no data") for name in names] for s in ("CE", "PE")}
+            picture = (tuple(g[0] for g in gates), tuple((s, tuple(r[0] for r in part)) for s, part in sides.items()),
+                       gates[-1][2][:2] if rows else None)
+            if picture != self.listed:
+                self.listed = picture
+                self.say(f"\n{now:%H:%M:%S}  CONDITIONS CHANGED\n{report.table_text(gates, sides, self.color)}")
+        except Exception:  # noqa: BLE001 - the table is only information
+            pass
 
     def step(self, now=None, stamp=None):
         """One look. Returns the text of what it did or why it waits."""
@@ -116,15 +162,19 @@ class BseTrader:
         if not use_bse:
             return self._wait("BSE trading is OFF (blue switch)")
         cfg = bse_rules.load()
+        self.auto = bool(use_bse)
+        if self.shown is not None and cfg != self.shown:   # the rules were saved again: show the new values at once
+            self.show_settings(cfg, now, f"Rules changed at {now:%H:%M:%S} - now")
+        rows, why = read_feed(self.feed, stamp)
+        spot = self._spot(cfg) if rows else None
+        self._conditions(now, cfg, use_bse, rows, why, spot)
         clock = f"{now:%H:%M}"
         if not ("09:15" <= clock <= "15:30"):
             return self._wait("outside market hours")
         if not (cfg["start_at"] <= clock <= cfg["end_at"]):
             return self._wait(f"outside the BSE window {cfg['start_at']} - {cfg['end_at']}")
-        rows, why = read_feed(self.feed, stamp)
         if not rows:
             return self._wait(why)
-        spot = self._spot(cfg)
         decision = bse_rules.decision(rows, cfg, True, spot, need_spot=True)
         side = decision["side"]
         checks = decision["checks"][side]
@@ -212,7 +262,18 @@ def main():
     instruments = kite.instruments("BFO")
     bot = BseTrader(kite, instruments, practice=args.practice,
                     state_path=STATE.with_name("bse_orders_practice.json") if args.practice else STATE)
-    print(("PRACTICE" if args.practice else "LIVE - REAL ORDERS") + " · BSE Sensex trader · Ctrl+C stops it")
+    bot.color = report.colors_ok()
+    print("KITE · BSE SENSEX · MARKET orders")
+    print("Automatic trader · " + ("PRACTICE - NO ORDERS ARE SENT" if args.practice else "LIVE - REAL ORDERS ARE SENT BY ITSELF"))
+    try:
+        bot.auto = bool(config.load_settings().use_bse)
+    except (OSError, ValueError):
+        pass
+    bot.show_settings(bse_rules.load(), datetime.now(INDIA))
+    print("\nHow it works")
+    for line in report.HOW_IT_WORKS:
+        print(f"  • {line}")
+    print()
     try:
         while True:
             try:

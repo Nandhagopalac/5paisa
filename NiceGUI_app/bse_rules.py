@@ -103,6 +103,24 @@ def checks_for(side, rows, cfg, spot=None, need_spot=False):
     return out
 
 
+def rule_names(cfg, with_spot=True):
+    """Short side-free names of the switched-on rules, in the order checks_for lists them (for the trader window's table)."""
+    out = []
+    if cfg["use_top_green"]:
+        out.append(f"Top {cfg['top_n']} agree")
+    if cfg["use_top_move"]:
+        out.append(f"Top {cfg['top_n']} move > {cfg['top_move_pct']:.2f}%")
+    if cfg["use_sensex_move"]:
+        out.append("Sensex move (est.)")
+    if cfg["use_breadth"]:
+        out.append(f"Breadth ({cfg['breadth_up_min']})")
+    if with_spot and cfg["use_spot_open"]:
+        out.append("Spot vs open")
+    if with_spot and cfg["use_open_gap"]:
+        out.append(f"Open gap {cfg['open_gap_points']} pts")
+    return out
+
+
 def decision(rows, cfg, market_open, spot=None, need_spot=False):
     """The same shape the Live tab uses for its rules line. The side leans the way the Sensex move (est.) points;
     exactly 0 falls back to the top stocks, then to the market breadth."""
