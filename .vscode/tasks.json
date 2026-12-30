@@ -4,7 +4,7 @@
     {
       "label": "KITE LOGIN",
       "type": "shell",
-      "command": "${workspaceFolder}\\kite\\RUN\\LOGIN.cmd",
+      "command": "${workspaceFolder}\\kite\\cli\\LOGIN.cmd",
       "presentation": {
         "reveal": "silent",
         "panel": "shared",
@@ -19,7 +19,7 @@
     {
       "label": "KITE BSE AUTO REAL",
       "type": "shell",
-      "command": "${workspaceFolder}\\kite\\RUN\\BSE_AUTO_REAL.cmd",
+      "command": "${workspaceFolder}\\kite\\cli\\BSE_AUTO_REAL.cmd",
       "presentation": {
         "reveal": "silent",
         "panel": "shared",
@@ -34,7 +34,7 @@
     {
       "label": "KITE NIFTY AUTO REAL",
       "type": "shell",
-      "command": "${workspaceFolder}\\kite\\RUN\\NIFTY_AUTO_REAL.cmd",
+      "command": "${workspaceFolder}\\kite\\cli\\NIFTY_AUTO_REAL.cmd",
       "presentation": {
         "reveal": "silent",
         "panel": "shared",
@@ -49,7 +49,7 @@
     {
       "label": "KITE CLOSE ALL REAL",
       "type": "shell",
-      "command": "${workspaceFolder}\\kite\\RUN\\CLOSE_ALL_REAL.cmd",
+      "command": "${workspaceFolder}\\kite\\cli\\CLOSE_ALL_REAL.cmd",
       "presentation": {
         "reveal": "silent",
         "panel": "shared",
