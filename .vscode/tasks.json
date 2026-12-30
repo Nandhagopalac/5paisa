@@ -17,36 +17,6 @@
       }
     },
     {
-      "label": "KITE check login",
-      "type": "shell",
-      "command": "${workspaceFolder}\\kite\\RUN\\2_check_login.cmd",
-      "presentation": {
-        "reveal": "silent",
-        "panel": "shared",
-        "close": false,
-        "clear": true
-      },
-      "problemMatcher": [],
-      "options": {
-        "cwd": "${workspaceFolder}"
-      }
-    },
-    {
-      "label": "KITE BSE practice (no orders)",
-      "type": "shell",
-      "command": "${workspaceFolder}\\kite\\RUN\\BSE_practice.cmd",
-      "presentation": {
-        "reveal": "silent",
-        "panel": "shared",
-        "close": false,
-        "clear": true
-      },
-      "problemMatcher": [],
-      "options": {
-        "cwd": "${workspaceFolder}"
-      }
-    },
-    {
       "label": "KITE BSE auto REAL",
       "type": "shell",
       "command": "${workspaceFolder}\\kite\\RUN\\BSE_auto_REAL.cmd",
@@ -77,69 +47,9 @@
       }
     },
     {
-      "label": "KITE BSE one order",
-      "type": "shell",
-      "command": "${workspaceFolder}\\kite\\RUN\\BSE_one_order.cmd",
-      "presentation": {
-        "reveal": "silent",
-        "panel": "shared",
-        "close": false,
-        "clear": true
-      },
-      "problemMatcher": [],
-      "options": {
-        "cwd": "${workspaceFolder}"
-      }
-    },
-    {
-      "label": "KITE NIFTY one order",
-      "type": "shell",
-      "command": "${workspaceFolder}\\kite\\RUN\\NIFTY_one_order.cmd",
-      "presentation": {
-        "reveal": "silent",
-        "panel": "shared",
-        "close": false,
-        "clear": true
-      },
-      "problemMatcher": [],
-      "options": {
-        "cwd": "${workspaceFolder}"
-      }
-    },
-    {
-      "label": "KITE CLOSE ALL preview",
-      "type": "shell",
-      "command": "${workspaceFolder}\\kite\\RUN\\CLOSE_ALL_preview.cmd",
-      "presentation": {
-        "reveal": "silent",
-        "panel": "shared",
-        "close": false,
-        "clear": true
-      },
-      "problemMatcher": [],
-      "options": {
-        "cwd": "${workspaceFolder}"
-      }
-    },
-    {
       "label": "KITE CLOSE ALL REAL",
       "type": "shell",
       "command": "${workspaceFolder}\\kite\\RUN\\CLOSE_ALL_REAL.cmd",
-      "presentation": {
-        "reveal": "silent",
-        "panel": "shared",
-        "close": false,
-        "clear": true
-      },
-      "problemMatcher": [],
-      "options": {
-        "cwd": "${workspaceFolder}"
-      }
-    },
-    {
-      "label": "KITE probe read only",
-      "type": "shell",
-      "command": "${workspaceFolder}\\kite\\RUN\\probe_read_only.cmd",
       "presentation": {
         "reveal": "silent",
         "panel": "shared",
