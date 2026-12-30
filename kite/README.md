@@ -1,6 +1,6 @@
 # Zerodha Kite (new, separate from the 5paisa code)
 
-**Kite CLI (no API plan, no static IP):** run everything from `kite/RUN/` (see README.txt there; in VS Code: Ctrl+Shift+P, "Run Task", "kite ..."). Code and notes: `kite/cli/`.
+**Kite CLI (no API plan, no static IP):** run everything from `kite/cli/` (4 files; in VS Code: Ctrl+Shift+P, "Run Task", "kite ...").
 
 ## Folder map
 ```

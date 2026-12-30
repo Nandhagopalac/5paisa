@@ -4,5 +4,5 @@ rem Optional: put your Zerodha user id in kite\cli\user_id.txt (stays on this PC
 set "KITE=%LOCALAPPDATA%\Programs\kite\kite.exe"
 if not exist "%KITE%" set "KITE=kite"
 set "KUSER="
-if exist "%~dp0..\cli\user_id.txt" set /p KUSER=<"%~dp0..\cli\user_id.txt"
+if exist "%~dp0user_id.txt" set /p KUSER=<"%~dp0user_id.txt"
 start "Kite CLI login" cmd /k ""%KITE%" auth login %KUSER%"

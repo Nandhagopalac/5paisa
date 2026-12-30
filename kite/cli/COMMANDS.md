@@ -39,7 +39,7 @@ the CLI prints "DRY RUN" and the exact request. Exit code 0 = ok, 1 = error (inc
 Limits (Zerodha staff): 10 requests per second, 400 a minute, 5,000 a day.
 
 ## Which file to run
-In `kite\RUN`: `1_login_morning`, `BSE_auto_REAL`, `NIFTY_auto_REAL`, `CLOSE_ALL_REAL` (VS Code: Ctrl+Shift+P, "Run Task", "kite ...").
+In `kite\cli`: `1_login_morning`, `BSE_auto_REAL`, `NIFTY_auto_REAL`, `CLOSE_ALL_REAL` (VS Code: Ctrl+Shift+P, "Run Task", "kite ...").
 
 How they decide: the NiceGUI dashboard ("the page") computes the rules live from the 5paisa prices. The traders read what it
 writes (Sensex rows or live_rules.json, ignored when older than 5 seconds), and when every switched-on rule passes they send the
