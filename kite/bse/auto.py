@@ -136,8 +136,10 @@ class BseTrader:
                      (waited is None or waited >= cfg["wait_minutes"], "Gap", f"{cfg['wait_minutes']} min"),
                      (bool(rows), "Live data", why)]
             names = bse_rules.rule_names(cfg, with_spot=True)
+            lean = None
             if rows:
                 decision = bse_rules.decision(rows, cfg, True, spot, need_spot=True)
+                lean = decision["side"]
                 gates.append((True, "Direction", f"{decision['side']} (leaning the way the Sensex move est. points)"))
                 sides = {s: [(ok, name, str(detail)) for name, (_, ok, detail) in zip(names, decision["checks"][s])]
                          for s in ("CE", "PE")}
@@ -148,7 +150,7 @@ class BseTrader:
                        gates[-1][2][:2] if rows else None)
             if picture != self.listed:
                 self.listed = picture
-                self.say(f"\n{now:%H:%M:%S}  CONDITIONS CHANGED\n{report.table_text(gates, sides, self.color)}")
+                self.say(f"\n{now:%H:%M:%S}  CONDITIONS CHANGED\n{report.table_text(gates, sides, self.color, lean)}")
         except Exception:  # noqa: BLE001 - the table is only information
             pass
 

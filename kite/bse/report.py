@@ -50,12 +50,14 @@ HOW_IT_WORKS = ("Sends the BUY order by itself the moment every rule passes",
                 "Keep the dashboard running · Ctrl+C to stop")
 
 
-def table_text(general, sides, color=False):
+def table_text(general, sides, color=False, lean=None):
     """general = [(ok, name, detail)], sides = {"CE": [(ok, rule, figures)], "PE": [...]} (same rules in the same order)."""
     paint = (lambda text, code: f"{code}{text}{RESET}") if color else (lambda text, code: text)
     word = lambda ok: paint("YES" if ok else " NO", GREEN if ok else RED)   # noqa: E731
-    met = sum(ok for ok, _, _ in general) + sum(ok for rows in sides.values() for ok, _, _ in rows)
-    total = len(general) + sum(len(rows) for rows in sides.values())
+    # only the side the market leans to is counted (a trade needs one side), so every rule counts once
+    counted = sides.get(lean) or (next(iter(sides.values())) if sides else [])
+    met = sum(ok for ok, _, _ in general) + sum(ok for ok, _, _ in counted)
+    total = len(general) + len(counted)
     gates = [row for row in general if row[1] != "Direction"]
     direction = next((row for row in general if row[1] == "Direction"), None)
 
@@ -63,7 +65,7 @@ def table_text(general, sides, color=False):
         ok, name, detail = row
         return f"{word(ok)} {name}" + ("" if ok else paint(f" ({detail})" if len(detail) < 16 else "", DIM))
 
-    lines = [paint(f"  {met}/{total} conditions met", BOLD), "  " + "  ".join(gate(row) for row in gates)]
+    lines = [paint(f"  {met}/{total} conditions met" + (f" (counting {lean})" if lean else ""), BOLD), "  " + "  ".join(gate(row) for row in gates)]
     if direction:
         lines.append(f"  {word(direction[0])} Direction: {direction[2][:48]}")
     names = list(sides)
