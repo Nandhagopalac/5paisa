@@ -4,12 +4,15 @@ These rules only show what the Sensex says right now (CE or PE, and which rule p
 import json
 from pathlib import Path
 
+from Option_chain import nifty_sectors as sectors
+
 LOT_SIZE = 20   # SENSEX option lot (display only: the order uses the lot size Kite gives)
 PATH = Path(__file__).resolve().parent.parent / "data" / "history" / "bse_rules.json"
 
 DEFAULTS = {
     "use_top_green": True, "top_n": 3,          # 1. top N of TOP 5 NOW all up (CE) or all down (PE)
     "use_top_move": True, "top_move_pct": 0.50,  # 2. and each of them moved more than this % the same way
+    "use_top_sectors": True,                     # 2b. the sectors of those top stocks: positive for CE, negative for PE
     "use_sensex_move": True,                     # 3. Sensex move (est.) above 0 = CE, below 0 = PE
     "use_breadth": True, "breadth_up_min": 5,    # 4. advancing stocks > N for CE, <= N for PE
     "use_spot_open": True,                       # 5. Sensex spot above today's open = CE, otherwise PE
@@ -66,6 +69,20 @@ def save(cfg, path=None):
     path.write_text(json.dumps({k: cfg[k] for k in DEFAULTS}, indent=1), encoding="utf-8")
 
 
+def top_sectors(rows, top):
+    """[(sector, weighted change %)] for the sectors of the given top stocks, in their order (None change without data)."""
+    out, seen = [], set()
+    for stock in top:
+        name = stock.get("sector")
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        members = [r for r in rows if r.get("sector") == name]
+        weight = sum(r["wt"] for r in members)
+        out.append((name, sum(r["imp"] for r in members) / weight * 100 if weight else None))
+    return out
+
+
 def checks_for(side, rows, cfg, spot=None, need_spot=False):
     """[(rule, passed, detail)] for CE or PE. rows = the 30 Sensex stocks, heaviest first (the top 5 are rows[:5]).
     spot = {"ltp", "open"} of the Sensex index (the trader gets it from Kite). The dashboard has no index price: it passes
@@ -81,6 +98,13 @@ def checks_for(side, rows, cfg, spot=None, need_spot=False):
         limit = cfg["top_move_pct"]
         good = bool(top) and all((r["pct"] > limit) if ce else (r["pct"] < -limit) for r in top)
         out.append((f"Top {cfg['top_n']} each {'>' if ce else '<'} {'+' if ce else '-'}{limit:.2f}%", good, names or "no data"))
+    if cfg["use_top_sectors"]:
+        found = top_sectors(rows, top)
+        short = lambda n: sectors.SHORT_NAMES.get(n, n)   # noqa: E731
+        good = (len(found) > 0 and all(p is not None for _, p in found) and len({r.get("sector") for r in top}) == len(found)
+                and all((p > 0) if ce else (p < 0) for _, p in found))
+        out.append((f"Sectors of top {cfg['top_n']} {'positive' if ce else 'negative'}", good,
+                    ", ".join(f"{short(n)} {p:+.2f}%" for n, p in found if p is not None) or "no sector data"))
     if cfg["use_sensex_move"]:
         net = sum(r["imp"] for r in rows)
         out.append((f"Sensex move (est.) {'positive' if ce else 'negative'}", net > 0 if ce else net < 0, f"{net:+.3f} pp"))
@@ -110,6 +134,8 @@ def rule_names(cfg, with_spot=True):
         out.append(f"Top {cfg['top_n']} agree")
     if cfg["use_top_move"]:
         out.append(f"Top {cfg['top_n']} move > {cfg['top_move_pct']:.2f}%")
+    if cfg["use_top_sectors"]:
+        out.append(f"Sectors of top {cfg['top_n']}")
     if cfg["use_sensex_move"]:
         out.append("Sensex move (est.)")
     if cfg["use_breadth"]:
@@ -146,6 +172,8 @@ def table_html(cfg):
         rows.append((f"Top {n} of TOP 5 NOW agree", f"all {n} green", f"all {n} red"))
     if cfg["use_top_move"]:
         rows.append((f"Top {n} move size", f"each above +{lim:.2f}%", f"each below -{lim:.2f}%"))
+    if cfg["use_top_sectors"]:
+        rows.append((f"Sectors of the top {n} stocks", "all positive", "all negative"))
     if cfg["use_sensex_move"]:
         rows.append(("Sensex move (est.)", "positive", "negative"))
     if cfg["use_breadth"]:
@@ -161,7 +189,7 @@ def table_html(cfg):
             '<th style="text-align:left;font-size:12px;color:#dc2626">PE needs</th></tr>')
     body = "".join(f"<tr><td {cell}>{a}</td><td {cell}>{b}</td><td {cell}>{c}</td></tr>" for a, b, c in rows)
     off = [label for key, label in (("use_top_green", "Top stocks"), ("use_top_move", "Move size"),
-                                   ("use_sensex_move", "Sensex move"), ("use_breadth", "Breadth"),
+                                   ("use_top_sectors", "Top sectors"), ("use_sensex_move", "Sensex move"), ("use_breadth", "Breadth"),
                                    ("use_spot_open", "Spot vs open"), ("use_open_gap", "Open gap")) if not cfg[key]]
     orders = (f'<div style="font-size:12px;color:#475569;margin-top:6px">Strike {cfg["itm_points"]} pts ITM · '
               f'{cfg["lots"]} lot ({cfg["lots"] * LOT_SIZE} qty) · max {cfg["max_orders"]} orders a day · window {cfg["start_at"]} - {cfg["end_at"]} · '

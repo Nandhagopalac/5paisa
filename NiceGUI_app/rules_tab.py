@@ -682,6 +682,7 @@ def build_rules(engine=None):
                     for on, text, number in (
                             ("use_top_green", "Top stocks all green / all red", ("top_n", int, 1, 5, 1)),
                             ("use_top_move", "Each moved more than %", ("top_move_pct", float, 0, 20, 0.05)),
+                            ("use_top_sectors", "Sectors of those top stocks positive / negative", None),
                             ("use_sensex_move", "Sensex move (est.) positive / negative", None),
                             ("use_breadth", "Breadth: stocks up (of 30)", ("breadth_up_min", int, 0, 30, 1)),
                             ("use_spot_open", "Sensex spot above today's open = CE, else PE", None),

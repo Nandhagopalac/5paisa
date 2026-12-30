@@ -40,14 +40,26 @@ def load_weights(path=None):
     return weights, note
 
 
+_SECTORS = {"at": -999.0, "map": {}}
+
+
+def sector_map():
+    """{symbol: sector}, read again at most once a minute."""
+    if time.monotonic() - _SECTORS["at"] > 60:
+        _SECTORS["map"], _SECTORS["at"] = sectors.load_sectors(), time.monotonic()
+    return _SECTORS["map"]
+
+
 def sensex_rows(stocks, weights):
-    """The Sensex stocks out of the engine's stock rows, with their Sensex weight and impact (weight x change / 100)."""
+    """The Sensex stocks out of the engine's stock rows, with their Sensex weight, sector and impact (weight x change / 100)."""
     out = []
+    groups = sector_map()
     for r in stocks or []:
         symbol = ALIASES.get(r["sym"], r["sym"])
         if symbol in weights:
             w = weights[symbol]
-            out.append({"sym": symbol, "wt": w, "ltp": r["ltp"], "pct": r["pct"], "imp": w * r["pct"] / 100})
+            out.append({"sym": symbol, "wt": w, "ltp": r["ltp"], "pct": r["pct"], "imp": w * r["pct"] / 100,
+                    "sector": groups.get(symbol)})
     out.sort(key=lambda r: (-r["wt"], r["sym"]))
     return out
 
@@ -78,7 +90,7 @@ def write_feed(rows, stamp, path=None):
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps({"ts": stamp, "market_open": True,
-                               "rows": [{k: r[k] for k in ("sym", "wt", "ltp", "pct", "imp")} for r in rows]}), encoding="utf-8")
+                               "rows": [{k: r[k] for k in ("sym", "wt", "ltp", "pct", "imp", "sector")} for r in rows]}), encoding="utf-8")
     os.replace(tmp, path)
 
 

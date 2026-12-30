@@ -22,6 +22,8 @@ def settings_lines(cfg, expiry=None, lot_size=20, auto_on=True, practice=False):
         rules.append(f"Top {n} of TOP 5 NOW rule ON: CE needs all {n} green, PE all {n} red")
     if cfg["use_top_move"]:
         rules.append(f"Move-size rule ON: each of them above +{lim:.2f}% for CE, below -{lim:.2f}% for PE")
+    if cfg["use_top_sectors"]:
+        rules.append(f"Top-sectors rule ON: the sectors of those top {n} stocks all positive for CE, all negative for PE")
     if cfg["use_sensex_move"]:
         rules.append("Sensex move (est.) rule ON: CE needs it positive, PE negative")
     if cfg["use_breadth"]:

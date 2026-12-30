@@ -42,7 +42,9 @@ class FakeKite:
 
 def rows(pcts):
     syms = ["RELIANCE", "HDFCBANK", "BHARTIARTL", "ICICIBANK", "SBIN", "TCS"]
-    return [{"sym": s, "wt": 5.0, "ltp": 100.0, "pct": p, "imp": p / 10} for s, p in zip(syms, pcts)]
+    sector = {"RELIANCE": "Oil, Gas & Consumable Fuels", "HDFCBANK": "Financial Services", "BHARTIARTL": "Telecommunication",
+              "ICICIBANK": "Financial Services", "SBIN": "Financial Services", "TCS": "Information Technology"}
+    return [{"sym": s, "wt": 5.0, "ltp": 100.0, "pct": p, "imp": p / 10, "sector": sector[s]} for s, p in zip(syms, pcts)]
 
 
 class BseAutoTests(unittest.TestCase):
@@ -197,6 +199,32 @@ class ManualOrderTests(unittest.TestCase):
     def test_a_refused_order_is_journalled_and_raised(self):
         with self.assertRaises(client.KiteError):
             self.run_dialog(["CE", "85000", "2026-12-24", "1", "y", "y"], FakeKite(fail="market closed"))
+
+
+class TopSectorsTests(unittest.TestCase):
+    CFG = dict(bse_rules.DEFAULTS, use_top_green=False, use_top_move=False, use_sensex_move=False, use_breadth=False,
+               use_spot_open=False, use_open_gap=False)
+
+    def check(self, side, pcts):
+        return bse_rules.checks_for(side, rows(pcts), self.CFG)[0]
+
+    def test_sectors_of_the_top_three_must_all_be_positive_for_ce(self):
+        # RELIANCE oil, HDFCBANK financials (with ICICIBANK, SBIN), BHARTIARTL telecom
+        self.assertTrue(self.check("CE", [0.1, 0.8, 0.7, 0.1, 0.1, 0.0])[1])
+        # the stock is green but its sector (financials) is red because the other banks fall harder
+        name, ok, detail = self.check("CE", [0.1, 0.2, 0.7, -2.0, -2.0, 0.0])
+        self.assertFalse(ok)
+        self.assertIn("Financial", detail)
+
+    def test_negative_sectors_for_pe(self):
+        self.assertTrue(self.check("PE", [-0.1, -0.8, -0.7, -0.1, -0.1, 0.0])[1])
+        self.assertFalse(self.check("PE", [-0.1, -0.8, 0.7, -0.1, -0.1, 0.0])[1])
+
+    def test_no_sector_data_fails(self):
+        plain = [{k: v for k, v in r.items() if k != "sector"} for r in rows([0.5] * 6)]
+        name, ok, detail = bse_rules.checks_for("CE", plain, self.CFG)[0]
+        self.assertFalse(ok)
+        self.assertEqual(detail, "no sector data")
 
 
 class SpotVsOpenTests(BseAutoTests):

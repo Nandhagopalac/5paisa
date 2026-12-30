@@ -77,7 +77,8 @@ class BseRulesTests(unittest.TestCase):
     def rows(self, pcts, imps=None):
         syms = ["RELIANCE", "HDFCBANK", "BHARTIARTL", "ICICIBANK", "SBIN", "TCS"]
         imps = imps or [p / 10 for p in pcts]
-        return [{"sym": s, "wt": 5.0, "ltp": 100.0, "pct": p, "imp": i} for s, p, i in zip(syms, pcts, imps)]
+        return [{"sym": s, "wt": 5.0, "ltp": 100.0, "pct": p, "imp": i, "sector": s + " sector"}
+                for s, p, i in zip(syms, pcts, imps)]
 
     def test_ce_needs_top_three_green_and_above_the_limit(self):
         from NiceGUI_app import bse_rules as br
@@ -109,7 +110,7 @@ class BseRulesTests(unittest.TestCase):
         back = br.load(path)
         self.assertEqual(back["top_n"], 2)
         self.assertFalse(back["use_breadth"])
-        self.assertEqual(len(br.checks_for("CE", self.rows([1] * 6), back)), 3)
+        self.assertEqual(len(br.checks_for("CE", self.rows([1] * 6), back)), 4)
         self.assertEqual(br.load(path.with_name("missing.json")), br.DEFAULTS)
 
     def test_table_lists_only_the_rules_that_are_on(self):
