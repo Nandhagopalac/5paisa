@@ -9,7 +9,7 @@ folder set it for you.
 | What | Command | File here |
 |---|---|---|
 | Install (Windows PowerShell) | `irm https://raw.githubusercontent.com/zerodha/kite-cli/main/scripts/install.ps1 \| iex` | `install_kite_cli.cmd` |
-| Sign in (once a day; session ends about 6 am next day) | `kite auth login` | `RUN\1_login_morning.cmd` |
+| Sign in (once a day; session ends about 6 am next day) | `kite auth login` | `RUN\LOGIN.cmd` |
 | Check install and login | `kite doctor` | `RUN\2_check_login.cmd` |
 | Sign out | `kite auth logout` | |
 | Check what the CLI returns here (read-only) | `python -m kite.cli.probe` | `RUN\probe_read_only.cmd` |
@@ -39,7 +39,7 @@ the CLI prints "DRY RUN" and the exact request. Exit code 0 = ok, 1 = error (inc
 Limits (Zerodha staff): 10 requests per second, 400 a minute, 5,000 a day.
 
 ## Which file to run
-In `kite\cli`: `1_login_morning`, `BSE_auto_REAL`, `NIFTY_auto_REAL`, `CLOSE_ALL_REAL` (VS Code: Ctrl+Shift+P, "Run Task", "kite ...").
+In `kite\cli`: `LOGIN`, `BSE_AUTO_REAL`, `NIFTY_AUTO_REAL`, `CLOSE_ALL_REAL` (VS Code: Ctrl+Shift+P, "Run Task", "kite ...").
 
 How they decide: the NiceGUI dashboard ("the page") computes the rules live from the 5paisa prices. The traders read what it
 writes (Sensex rows or live_rules.json, ignored when older than 5 seconds), and when every switched-on rule passes they send the

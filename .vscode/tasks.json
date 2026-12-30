@@ -2,9 +2,9 @@
   "version": "2.0.0",
   "tasks": [
     {
-      "label": "KITE login (morning)",
+      "label": "KITE LOGIN",
       "type": "shell",
-      "command": "${workspaceFolder}\\kite\\RUN\\1_login_morning.cmd",
+      "command": "${workspaceFolder}\\kite\\RUN\\LOGIN.cmd",
       "presentation": {
         "reveal": "silent",
         "panel": "shared",
@@ -17,9 +17,9 @@
       }
     },
     {
-      "label": "KITE BSE auto REAL",
+      "label": "KITE BSE AUTO REAL",
       "type": "shell",
-      "command": "${workspaceFolder}\\kite\\RUN\\BSE_auto_REAL.cmd",
+      "command": "${workspaceFolder}\\kite\\RUN\\BSE_AUTO_REAL.cmd",
       "presentation": {
         "reveal": "silent",
         "panel": "shared",
@@ -32,9 +32,9 @@
       }
     },
     {
-      "label": "KITE NIFTY auto REAL",
+      "label": "KITE NIFTY AUTO REAL",
       "type": "shell",
-      "command": "${workspaceFolder}\\kite\\RUN\\NIFTY_auto_REAL.cmd",
+      "command": "${workspaceFolder}\\kite\\RUN\\NIFTY_AUTO_REAL.cmd",
       "presentation": {
         "reveal": "silent",
         "panel": "shared",
