@@ -9,10 +9,8 @@ folder set it for you.
 | What | Command | File here |
 |---|---|---|
 | Install (Windows PowerShell) | `irm https://raw.githubusercontent.com/zerodha/kite-cli/main/scripts/install.ps1 \| iex` | `install_kite_cli.cmd` |
-| Sign in (once a day; session ends about 6 am next day) | `kite auth login` | `RUN\LOGIN.cmd` |
-| Check install and login | `kite doctor` | `RUN\2_check_login.cmd` |
+| Sign in (once a day; session ends about 6 am next day) | `kite auth login` | `LOGIN.cmd` |
 | Sign out | `kite auth logout` | |
-| Check what the CLI returns here (read-only) | `python -m kite.cli.probe` | `RUN\probe_read_only.cmd` |
 
 ## Read (safe, run any time)
 ```
