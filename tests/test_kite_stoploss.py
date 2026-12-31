@@ -2,11 +2,11 @@ import unittest
 from datetime import datetime
 
 from kite import client
-from kite.bse import stoploss
-from NiceGUI_app import bse_rules
+from kite import stoploss
 
 NOW = datetime(2026, 12, 31, 11, 0, tzinfo=stoploss.INDIA)
 SYM = "SENSEX2710082500CE"
+DEFAULTS = {"sl_enabled": True, "sl_points": 50, "sl_gap": 2, "sl_target": 100, "sl_trail": True}
 
 
 class Fake:
@@ -60,7 +60,7 @@ def stop_order(trigger, qty=20, tag=stoploss.TAG, order_id="S1"):
 
 class StopTests(unittest.TestCase):
     def make(self, kite, **settings):
-        self.cfg = {**bse_rules.DEFAULTS, "sl_enabled": True, **settings}
+        self.cfg = {**DEFAULTS, **settings}
         self.out, self.t = [], [1000.0]
         return stoploss.StopWatcher(kite, loader=lambda: self.cfg, say=self.out.append, clock=lambda: self.t[0])
 
@@ -70,15 +70,15 @@ class StopTests(unittest.TestCase):
         self.assertEqual((kite.sent, kite.moved, kite.cancelled), ([], [], []))
 
     def test_places_the_stop_right_after_the_entry(self):
-        kite = Fake(entry=200.0, ltp=201.0)
+        kite = Fake(entry=200.0, ltp=200.0)
         self.make(kite).cycle(NOW)
         sent = kite.sent[0]
         self.assertEqual((sent["type"], sent["side"], sent["qty"], sent["trigger"], sent["price"], sent["tag"], sent["exchange"]),
-                         ("SL", "SELL", 20, 150.0, 148.0, "bsesl", "BFO"))
+                         ("SL", "SELL", 20, 150.0, 148.0, "kitesl", "BFO"))
         self.assertEqual(sent["product"], "NRML")
 
     def test_settings_changed_on_the_page_move_the_stop_at_the_next_cycle(self):
-        kite = Fake(entry=200.0, ltp=201.0)
+        kite = Fake(entry=200.0, ltp=200.0)
         watcher = self.make(kite)
         watcher.cycle(NOW)                       # stop placed at 150
         watcher.cycle(NOW)
@@ -89,6 +89,10 @@ class StopTests(unittest.TestCase):
         self.cfg["sl_points"] = 80               # looser: 120 (a setting change may lower it)
         watcher.cycle(NOW)
         self.assertEqual(kite.moved[-1], ("S1", 120.0, 118.0))
+        self.cfg["sl_enabled"] = False           # switched off on the page: nothing is touched any more
+        self.cfg["sl_points"] = 10
+        watcher.cycle(NOW)
+        self.assertEqual(len(kite.moved), 2)
 
     def test_after_a_restart_an_existing_stop_is_never_lowered(self):
         kite = Fake(entry=200.0, ltp=210.0, orders=[stop_order(240.0)])   # trailed up earlier, then the program restarted
@@ -103,7 +107,7 @@ class StopTests(unittest.TestCase):
         self.assertEqual((kite.sent, kite.moved, kite.cancelled), ([], [], []))
 
     def test_trailing_moves_the_stop_up_and_never_down(self):
-        kite = Fake(entry=200.0, ltp=201.0, orders=[stop_order(150.0)])
+        kite = Fake(entry=200.0, ltp=200.0, orders=[stop_order(150.0)])
         watcher = self.make(kite)
         kite.price = 260.0          # high 260: trigger = 260 - 50 = 210
         watcher.cycle(NOW)
@@ -114,8 +118,8 @@ class StopTests(unittest.TestCase):
         self.assertEqual(kite.book[0]["trigger_price"], 210.0)
 
     def test_trailing_off_keeps_the_first_stop(self):
-        kite = Fake(entry=200.0, ltp=201.0, orders=[stop_order(150.0)])
-        watcher = self.make(kite, use_trail=False, target_points=0)
+        kite = Fake(entry=200.0, ltp=200.0, orders=[stop_order(150.0)])
+        watcher = self.make(kite, sl_trail=False, sl_target=0)
         kite.price = 290.0
         watcher.cycle(NOW)
         self.assertEqual(kite.moved, [])
@@ -160,14 +164,6 @@ class StopTests(unittest.TestCase):
         watcher.cycle(NOW)
         self.assertEqual(kite.sent, [])
 
-    def test_exit_seconds_zero_never_sells_at_market(self):
-        kite = Fake(entry=200.0, ltp=100.0, orders=[stop_order(150.0)])
-        watcher = self.make(kite, exit_seconds=0)
-        watcher.cycle(NOW)
-        self.t[0] += 600
-        watcher.cycle(NOW)
-        self.assertEqual(kite.sent, [])
-
     def test_a_stop_with_no_position_is_cancelled(self):
         kite = Fake(orders=[stop_order(150.0)])
         kite.pos = []
@@ -187,8 +183,8 @@ class StopTests(unittest.TestCase):
 
     def test_other_positions_are_never_touched(self):
         kite = Fake()
-        kite.pos[0]["tradingsymbol"] = "NIFTY2710025000CE"
-        kite.pos[0]["exchange"] = "NFO"
+        kite.pos[0]["tradingsymbol"] = "RELIANCE"
+        kite.pos[0]["exchange"] = "NSE"
         self.make(kite).cycle(NOW)
         self.assertEqual(kite.sent, [])
 
@@ -201,7 +197,7 @@ class StopTests(unittest.TestCase):
         self.assertTrue(any("PRACTICE" in line for line in self.out))
 
     def test_stop_that_cannot_be_placed_is_tried_three_times_then_shouted(self):
-        kite = Fake(ltp=201.0)
+        kite = Fake(ltp=200.0)
         kite.fail_place = True
         watcher = self.make(kite)
         for _ in range(5):
@@ -222,11 +218,26 @@ class StopTests(unittest.TestCase):
         self.assertEqual(kite.sent, [])
 
     def test_levels(self):
-        cfg = dict(bse_rules.DEFAULTS)
+        cfg = dict(DEFAULTS)
         self.assertEqual(stoploss.stop_levels(200.0, 200.0, cfg), (150.0, 148.0))
-        self.assertEqual(stoploss.stop_levels(200.0, 249.0, cfg), (150.0, 148.0))   # trailing not started yet
+        self.assertEqual(stoploss.stop_levels(200.0, 249.0, cfg), (199.0, 197.0))   # trailing: 50 behind the high
         self.assertEqual(stoploss.stop_levels(200.0, 300.0, cfg), (250.0, 248.0))
+        cfg["sl_trail"] = False
+        self.assertEqual(stoploss.stop_levels(200.0, 300.0, cfg), (150.0, 148.0))   # not trailing: 50 below the entry
         self.assertEqual(stoploss.stop_levels(30.0, 30.0, cfg), (0.05, 0.05))      # never below one tick
+
+    def test_nifty_positions_are_protected_too_and_other_things_are_not(self):
+        for symbol, exchange, expected in (("NIFTY2710025000CE", "NFO", True), ("SENSEX2710082500PE", "BFO", True),
+                                           ("BANKNIFTY2710055000CE", "NFO", False), ("NIFTY27JANFUT", "NFO", False),
+                                           ("RELIANCE", "NSE", False)):
+            position = {"exchange": exchange, "tradingsymbol": symbol, "quantity": 65}
+            self.assertEqual(stoploss.StopWatcher._is_sensex_long(position), expected, symbol)
+
+    def test_the_stop_goes_to_the_positions_own_exchange(self):
+        kite = Fake()
+        kite.pos[0].update(exchange="NFO", tradingsymbol="NIFTY2710025000CE")
+        self.make(kite).cycle(NOW)
+        self.assertEqual(kite.sent[0]["exchange"], "NFO")
 
 
 if __name__ == "__main__":

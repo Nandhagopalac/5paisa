@@ -1,27 +1,35 @@
-"""Stop loss, trailing stop and profit target for the BSE Sensex options bought on Zerodha Kite. It runs inside the BSE trader
-window (kite/bse/auto.py starts it) and reads its settings from the Trading Rules page (blue box) on EVERY cycle, so a change there
-is used within a second. Everything is in option-price points.
+"""Stop loss, trailing stop and profit target for the NIFTY and SENSEX options you hold on Zerodha Kite. It runs inside the
+automatic trader windows (kite/bse/auto.py and kite/nifty/auto.py start it; only one copy works at a time) and reads its settings from
+the "Stop loss" card of the Trading Rules page (entry_rules.csv) on EVERY cycle, so a change there is used within a second.
+Everything is in option-price points: Stop loss ON, stop points, profit target (0 = none), trailing ON.
 
-Every cycle (about 1 s, and at once after the trader sends an entry) for every long SENSEX option position:
-  1. PROTECT   no stop yet -> a SELL stop-loss LIMIT order is placed: trigger = entry - sl_points, limit = trigger - sl_gap.
+Every cycle (about 1 s, and at once after the BSE trader sends an entry) for every long NIFTY / SENSEX option position:
+  1. PROTECT   no stop yet -> a SELL stop-loss LIMIT order is placed: trigger = entry - stop points, limit = trigger - sl_gap (2).
                It rests at the exchange, so it still works if this PC or the internet stops.
-  2. TRAIL     with trailing on, once the price is trail_start points above the entry the trigger follows the highest price up
-               (always trail_points behind it) and is MODIFIED at the exchange. It never moves down.
-  3. TARGET    the option is target_points above the entry: stop cancelled, position sold at market.
-  4. GAP       the price stays below the stop's limit for exit_seconds (the stop cannot fill): stop cancelled, sold at market.
+  2. TRAIL     with trailing ON the trigger follows the highest price up (always "stop points" behind it) and is MODIFIED at the
+               exchange. It never moves down.
+  3. TARGET    the option is "profit target" points above the entry: stop cancelled, position sold at market.
+  4. GAP       the price stays below the stop's limit for 5 seconds (the stop cannot fill): stop cancelled, sold at market.
   5. CLEAN UP  a stop of ours with no position behind it is cancelled, so it can never open a short position.
-Only the orders it placed itself (tag "bsesl") are changed. Positions from other products or other instruments are never touched.
-A stop that cannot be placed is retried 3 times and then shown loudly. A market sell is sent once and never retried; an unclear
-answer says CHECK the Kite order book. Nothing happens while "Stop loss" is OFF on the Trading Rules page."""
+Only the orders it placed itself (tag "kitesl") are changed. A stop that cannot be placed is retried 3 times and then shown loudly.
+A market sell is sent once and never retried; an unclear answer says CHECK the Kite order book. Nothing happens while Stop loss is OFF."""
+import re
+import sys
 import threading
 import time
 from datetime import datetime, timedelta, timezone
 
+from pathlib import Path
+
 from kite import client
-from NiceGUI_app import bse_rules
+from Rulebased_trading import config
 
 INDIA = timezone(timedelta(hours=5, minutes=30))
-TAG = "bsesl"
+TAG = "kitesl"
+EXIT_SECONDS = 5          # price below the stop limit this long: sell at market
+OPTION = re.compile(r"^(SENSEX|NIFTY)\d.*(CE|PE)$")
+LOCK_FILE = Path(__file__).resolve().parents[1] / "data" / "history" / "kite_stoploss.lock"
+_LOCK = []
 FINAL = ("COMPLETE", "CANCELLED", "REJECTED")
 TICK = 0.05
 MAX_TRIES = 3
@@ -39,11 +47,35 @@ def number(value, default=0.0):
         return default
 
 
+def load_settings():
+    """The stop-loss part of the Trading Rules page (entry_rules.csv), as a dict."""
+    s = config.load_settings()
+    return {"sl_enabled": s.sl_enabled, "sl_points": s.sl_points, "sl_gap": s.sl_gap, "sl_target": s.sl_target, "sl_trail": s.sl_trail}
+
+
+def try_lock(path=LOCK_FILE):
+    """True when this program got the stop-loss lock (a lock on a file: the system drops it when the program ends, however it ends).
+    Two watchers would place two stops for one position, so only one may work; the other keeps asking and takes over."""
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    handle = open(path, "a+")
+    try:
+        if sys.platform.startswith("win"):
+            import msvcrt
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        handle.close()
+        return False
+    _LOCK.append(handle)
+    return True
+
+
 def stop_levels(entry, high, cfg):
-    """(trigger, limit) of the stop for this entry and highest price so far."""
-    trigger = entry - cfg["sl_points"]
-    if cfg["use_trail"] and high - entry >= cfg["trail_start"]:
-        trigger = max(trigger, high - cfg["trail_points"])
+    """(trigger, limit) of the stop for this entry and highest price so far (with trailing it follows the high)."""
+    trigger = (high if cfg["sl_trail"] else entry) - cfg["sl_points"]
     trigger = max(tick(trigger), TICK)
     return trigger, max(tick(trigger - cfg["sl_gap"]), TICK)
 
@@ -61,7 +93,7 @@ def pending_qty(order):
 
 
 class StopWatcher:
-    def __init__(self, kite, loader=bse_rules.load, say=print, practice=False, clock=time.monotonic):
+    def __init__(self, kite, loader=load_settings, say=print, practice=False, clock=time.monotonic):
         self.kite, self.loader, self.say, self.practice, self.clock = kite, loader, say, practice, clock
         self.state = {}            # tradingsymbol -> {"high", "below", "tries", "exited"}
         self.wake = threading.Event()
@@ -76,7 +108,11 @@ class StopWatcher:
     # --- one pass ----------------------------------------------------------------------------------------------------
     def cycle(self, now=None):
         now = now or datetime.now(INDIA)
-        cfg = self.loader()
+        try:
+            cfg = self.loader()
+        except (OSError, ValueError) as error:
+            self.note(f"rules file unreadable ({error}): nothing is placed or changed")
+            return
         if not cfg["sl_enabled"]:
             self.note("stop loss is OFF (Trading Rules page): nothing is placed or changed")
             return
@@ -109,17 +145,17 @@ class StopWatcher:
 
     @staticmethod
     def _is_sensex_long(position):
-        return (position.get("exchange") == "BFO" and str(position.get("tradingsymbol", "")).startswith("SENSEX")
+        return (position.get("exchange") in ("BFO", "NFO") and bool(OPTION.match(str(position.get("tradingsymbol", ""))))
                 and int(number(position.get("quantity"))) > 0)
 
     def _protect(self, position, orders, cfg):
-        symbol, product = position["tradingsymbol"], position.get("product") or "NRML"
+        symbol, product, exchange = position["tradingsymbol"], position.get("product") or "NRML", position.get("exchange")
         qty, entry = int(number(position["quantity"])), number(position["average_price"])
         st = self.state.setdefault(symbol, {"high": entry, "below": None, "tries": 0, "exited": None, "qty": qty})
         if st["qty"] != qty:      # more bought (or part sold): start the retries again
             st["qty"], st["tries"] = qty, 0
         try:
-            ltp = self.kite.ltp(symbol, "BFO")
+            ltp = self.kite.ltp(symbol, exchange)
         except client.KiteError:
             ltp = number(position.get("last_price"))
         if not ltp:
@@ -135,12 +171,12 @@ class StopWatcher:
             self.note(f"{head} · market sell sent, waiting for the position to close")
             return
         # target and gap exits first
-        if cfg["target_points"] and ltp >= entry + cfg["target_points"]:
-            return self._exit(symbol, product, mine, st, f"target +{cfg['target_points']} reached")
+        if cfg["sl_target"] and ltp >= entry + cfg["sl_target"]:
+            return self._exit(symbol, exchange, product, mine, st, f"target +{cfg['sl_target']} reached")
         if ltp <= limit:
             st["below"] = st["below"] if st["below"] is not None else self.clock()
-            if cfg["exit_seconds"] and self.clock() - st["below"] >= cfg["exit_seconds"]:
-                return self._exit(symbol, product, mine, st, f"price below the stop limit {limit:.2f} for {cfg['exit_seconds']} s")
+            if self.clock() - st["below"] >= EXIT_SECONDS:
+                return self._exit(symbol, exchange, product, mine, st, f"price below the stop limit {limit:.2f} for {EXIT_SECONDS} s")
         else:
             st["below"] = None
         # protect / trail
@@ -149,24 +185,24 @@ class StopWatcher:
             if others >= qty:
                 self.note(f"{head} · covered by a sell order that is not ours, left alone")
             elif ltp <= trigger + TICK:
-                self.note(f"{head} · price is already at the stop {trigger:.2f}: waiting for the {cfg['exit_seconds']} s market exit")
+                self.note(f"{head} · price is already at the stop {trigger:.2f}: waiting for the {EXIT_SECONDS} s market exit")
             elif st["tries"] >= MAX_TRIES:
                 self.note(f"!! {head} · STOP NOT PLACED after {MAX_TRIES} tries: PROTECT IT BY HAND")
             else:
-                self._place(symbol, qty, trigger, limit, product, st, head)
+                self._place(symbol, exchange, qty, trigger, limit, product, st, head)
             return
         covered = sum(pending_qty(o) for o in mine)
         if len(mine) > 1 or covered != qty:
             for order in mine:
                 self._cancel(order, "its size does not match the position")
             if ltp > trigger + TICK:
-                self._place(symbol, qty, trigger, limit, product, st, head)
+                self._place(symbol, exchange, qty, trigger, limit, product, st, head)
             return
         order = mine[0]
         current = number(order.get("trigger_price"))
         # the stop only moves up with the price; but when YOU change a stop/trail setting on the page it follows the new
         # value (up or down). After a restart nothing is known about the old settings, so an existing stop is never lowered.
-        key = tuple(cfg[k] for k in ("sl_points", "sl_gap", "use_trail", "trail_start", "trail_points"))
+        key = tuple(cfg[k] for k in ("sl_points", "sl_gap", "sl_trail"))
         changed = st.get("key") not in (None, key)
         st["key"] = key
         differs = abs(trigger - current) > 0.001 or abs(limit - number(order.get("price"))) > 0.001
@@ -174,16 +210,16 @@ class StopWatcher:
             self._modify(order, trigger, limit, head)
         else:
             self.note(f"{head} · stop {current:.2f} (limit {number(order.get('price')):.2f}) · target "
-                      + (f"{entry + cfg['target_points']:.2f}" if cfg["target_points"] else "off"))
+                      + (f"{entry + cfg['sl_target']:.2f}" if cfg["sl_target"] else "off"))
 
     # --- the only places that send something ---------------------------------------------------------------------------
-    def _place(self, symbol, qty, trigger, limit, product, st, head):
+    def _place(self, symbol, exchange, qty, trigger, limit, product, st, head):
         if self.practice:
             self.note(f"{head} · PRACTICE: would place SELL stop {qty} qty trigger {trigger:.2f} limit {limit:.2f}")
             return
         try:
             order_id = self.kite.place_order(symbol, qty, "SL", price=limit, trigger=trigger, side="SELL", tag=TAG,
-                                             exchange="BFO", product=product)
+                                             exchange=exchange, product=product)
             st["tries"] = 0
             self.note(f"{head} · STOP PLACED: SELL {qty} trigger {trigger:.2f} limit {limit:.2f} · id {order_id}")
         except client.KiteError as error:
@@ -210,7 +246,7 @@ class StopWatcher:
         except client.KiteError as error:
             self.note(f"stop {order.get('order_id')} not cancelled ({error})")
 
-    def _exit(self, symbol, product, mine, st, why):
+    def _exit(self, symbol, exchange, product, mine, st, why):
         """Cancel our stop, check the position is still there, sell what is left at market. Sent once, never retried."""
         st["exited"] = self.clock()
         if self.practice:
@@ -223,7 +259,7 @@ class StopWatcher:
                 pass      # it may just have triggered: the position check below decides
         try:
             left = sum(int(number(p.get("quantity"))) for p in self.kite.positions()
-                       if p.get("tradingsymbol") == symbol and p.get("exchange") == "BFO")
+                       if p.get("tradingsymbol") == symbol and p.get("exchange") == exchange)
         except client.KiteError as error:
             self.note(f"!! {symbol}: could not check the position before the market sell ({error}) · CHECK the Kite order book")
             return
@@ -231,13 +267,15 @@ class StopWatcher:
             self.note(f"{symbol}: position already closed ({why})")
             return
         try:
-            order_id = self.kite.place_order(symbol, left, "MARKET", side="SELL", tag=TAG + "x", exchange="BFO", product=product)
+            order_id = self.kite.place_order(symbol, left, "MARKET", side="SELL", tag=TAG + "x", exchange=exchange, product=product)
             self.note(f"{symbol}: MARKET SELL {left} qty sent ({why}) · id {order_id}")
         except client.KiteError as error:
             self.note(f"!! {symbol}: MARKET SELL FAILED or unclear ({error}) · CHECK the Kite order book")
 
     # --- the loop ------------------------------------------------------------------------------------------------------
     def run_forever(self):
+        while not try_lock():     # another trader window runs the watcher: wait, and take over if it ends
+            time.sleep(2.0)
         while True:
             try:
                 self.cycle()
@@ -247,4 +285,4 @@ class StopWatcher:
             self.wake.clear()
 
     def start(self):
-        threading.Thread(target=self.run_forever, daemon=True, name="bse-stoploss").start()
+        threading.Thread(target=self.run_forever, daemon=True, name="kite-stoploss").start()

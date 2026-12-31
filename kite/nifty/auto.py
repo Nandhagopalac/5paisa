@@ -10,7 +10,7 @@ The 5paisa trader must not run at the same time (both would send orders)."""
 import argparse
 import sys
 
-from kite import client
+from kite import client, stoploss
 from kite.nifty import orderer
 from Rulebased_trading import auto as rules_auto
 from Rulebased_trading import journal
@@ -33,6 +33,7 @@ def main():
     fast_order.FastOrderer = make   # auto.run builds its orderer from this name
     sys.argv = [sys.argv[0]] + rest
     print(f"KITE · {mine.order.upper()} orders")
+    stoploss.StopWatcher(client.connect()).start()   # the Stop loss card of the Trading Rules page (off = it does nothing)
     try:
         rules_auto.main()
     except client.KiteError as error:

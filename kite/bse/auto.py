@@ -17,7 +17,8 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from kite import client
-from kite.bse import report, stoploss
+from kite import stoploss
+from kite.bse import report
 from NiceGUI_app import bse_rules
 from Rulebased_trading import config, journal
 
@@ -119,9 +120,16 @@ class BseTrader:
         except (client.KiteError, IndexError, TypeError):
             return None
 
+    @staticmethod
+    def _stop():
+        try:
+            return stoploss.load_settings()
+        except (OSError, ValueError):
+            return None
+
     def show_settings(self, cfg, now, title="Settings"):
         self.say(f"\n{title}")
-        for line in report.settings_lines(cfg, self._expiry(now.date()), bse_rules.LOT_SIZE, self.auto, self.practice):
+        for line in report.settings_lines(cfg, self._expiry(now.date()), bse_rules.LOT_SIZE, self.auto, self.practice, self._stop()):
             self.say(f"  • {line}")
         self.shown = dict(cfg)
 
