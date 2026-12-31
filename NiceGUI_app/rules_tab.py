@@ -29,6 +29,8 @@ CSS = "".join(rule + "}" for rule in core.STYLE.replace("<style>", "").replace("
 .rules-box .q-field__control{min-height:28px !important;height:28px !important}
 .rules-box .q-field__native{font-size:14px !important}
 .rules-card{font-size:.9rem;padding-bottom:2px}
+.big-note .q-btn{color:#fff !important;font-weight:700;border:1px solid #fff}
+.big-note{font-size:18px !important;font-weight:600;min-width:420px;max-width:90vw;padding:16px 20px !important}
 .rules-sub{display:none}
 .rules-master{padding:3px 12px;margin:0}.rules-master .big{font-size:17px}.rules-master .small{font-size:12px}
 .rules-chip{padding:2px 8px;font-size:.68rem}.rules-chip b{font-size:.82rem}
@@ -281,6 +283,13 @@ def master_html(on):
             'the Nifty tab only watches.</span></div>')
 
 
+def announce(text, kind="positive"):
+    """A big message at the top of the page: green = saved, red = NOT saved / failed, orange = needs your attention.
+    Green ones go away by themselves; red and orange stay until you press OK."""
+    ui.notify(text, type=kind, position="top", multi_line=True, close_button="OK", classes="big-note",
+              timeout=5000 if kind == "positive" else 0)
+
+
 def confirm(title, text, on_yes, on_no):
     """Yes / No dialog. Closing it any other way counts as No."""
     decided = {"yes": False}
@@ -407,7 +416,7 @@ def build_rules(engine=None):
 
                 pending = {n: pair for n, pair in core.changed_values(current, new).items() if n != "auto_entry"}
                 if pending:
-                    ui.notify("Save or undo your other unsaved changes first, then switch trading.", type="warning")
+                    announce("Save or undo your other unsaved changes first, then switch trading.", "warning")
                     revert()
                     return
 
@@ -416,10 +425,11 @@ def build_rules(engine=None):
                     try:
                         core.save({"auto_entry": bool(event.value)}, state["text"])
                     except (ValueError, OSError) as error:
-                        ui.notify(f"Not changed: {error}", type="negative")
+                        announce(f"NOT CHANGED: {error}", "negative")
                         revert()
                         return
                     rules_log.log(change)
+                    announce(f"NIFTY trading switched {'ON' if event.value else 'OFF'}.")
                     rebuild(f"Trading switched {'ON' if event.value else 'OFF'} at {datetime.now(trader.core.INDIA_TIME):%H:%M:%S} IST.")
 
                 if not event.value:
@@ -540,9 +550,11 @@ def build_rules(engine=None):
             try:
                 core.save({name: pair[1] for name, pair in changes.items()}, state["text"])
             except (ValueError, OSError) as error:
-                ui.notify(f"Not saved: {error}", type="negative")
+                announce(f"NOT SAVED: {error}", "negative")
+                rebuild()
             else:
                 rules_log.log(changes)
+                announce("NIFTY rule saved: " + "; ".join(f"{core.LABELS[n]}: {core.show(o)} → {core.show(v)}" for n, (o, v) in changes.items()))
                 rebuild(f"Saved {len(changes)} change(s) at {datetime.now(trader.core.INDIA_TIME):%H:%M:%S} IST.")
 
         sections_row = ui.element("div").classes("rules-sections")
@@ -613,16 +625,17 @@ def build_rules(engine=None):
                     bse["busy"] = False
 
                 if {n: pair for n, pair in core.changed_values(current, new).items() if n != "use_bse"}:
-                    ui.notify("Save or undo your other unsaved changes first, then switch BSE.", type="warning")
+                    announce("Save or undo your other unsaved changes first, then switch BSE.", "warning")
                     revert()
                     return
                 def commit():
                     try:
                         core.save({"use_bse": bool(event.value)}, state["text"])
                     except (ValueError, OSError) as error:
-                        ui.notify(f"Not changed: {error}", type="negative")
+                        announce(f"NOT CHANGED: {error}", "negative")
                         revert()
                         return
+                    announce(f"BSE trading switched {'ON' if event.value else 'OFF'}.")
                     rules_log.log({"use_bse": (current["use_bse"], bool(event.value))})
                     rebuild(f"BSE trading switched {'ON' if event.value else 'OFF'} at {datetime.now(trader.core.INDIA_TIME):%H:%M:%S} IST.")
 
@@ -653,7 +666,7 @@ def build_rules(engine=None):
                     if value == old:
                         return
                     if key in ("start_at", "end_at") and not bse_rules.valid_time(value):
-                        ui.notify("Time must look like 09:20", type="warning")
+                        announce("NOT SAVED: time must look like 09:20", "negative")
                         widget.set_value(old)
                         return
                     asking["on"] = True
@@ -663,13 +676,20 @@ def build_rules(engine=None):
                         asking["on"] = False
 
                     def commit():
-                        bse_cfg[key] = value
-                        bse_rules.save(bse_cfg)
-                        bse_cfg.update(bse_rules.load())
+                        try:
+                            bse_cfg[key] = value
+                            bse_rules.save(bse_cfg)
+                            bse_cfg.update(bse_rules.load())
+                        except (OSError, ValueError) as error:
+                            bse_cfg[key] = old
+                            asking["on"] = False
+                            widget.set_value(old)
+                            announce(f"NOT SAVED: {error}", "negative")
+                            return
                         bse_view.set_content(bse_rules.table_html(bse_cfg))
                         rules_log.log({"bse_" + key: (old, value)})
                         asking["on"] = False
-                        ui.notify("BSE rule saved.", type="positive")
+                        announce(f"BSE rule saved: {text}: {shown(old)} → {shown(bse_cfg[key])}")
 
                     shown = (lambda v: ("ON" if v else "OFF") if isinstance(v, bool) else v)
                     confirm("Change this BSE rule?", f"{text}: {shown(old)} → {shown(value)}." + (f" That is {value * bse_rules.LOT_SIZE} quantity per order." if key == "lots" else "")
