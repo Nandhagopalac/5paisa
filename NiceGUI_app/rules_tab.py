@@ -44,7 +44,7 @@ CSS = "".join(rule + "}" for rule in core.STYLE.replace("<style>", "").replace("
 .rules-chip.plain{background:#475569;color:#fff}
 .rules-master{display:flex;align-items:center;gap:16px;border-radius:10px;padding:10px 16px;margin:4px 0}
 .rules-master.bse-on{background:#1d4ed8;color:#fff}.rules-master.bse-off{background:#dbeafe;color:#1e3a8a}
-.rules-master.on{background:#b91c1c;color:#fff}.rules-master.off{background:#e2e8f0;color:#1e293b}
+.rules-master.on{background:#047857;color:#fff}.rules-master.off{background:#e2e8f0;color:#1e293b}
 .rules-master .big{font-size:22px;font-weight:800;letter-spacing:.5px}.rules-master .small{font-size:13px;opacity:.95}
 .rules-warn{border-left:4px solid #b91c1c;background:#fef2f2;color:#7f1d1d;border-radius:6px;padding:7px 12px;font-size:14px}
 .rules-box{background:#fff;border-radius:10px;box-shadow:0 1px 4px rgba(20,33,61,.08);padding:10px 12px;display:flex;flex-direction:column;gap:2px}
@@ -442,7 +442,7 @@ def build_rules(engine=None):
             master = {"busy": False}
             with master_row:
                 with ui.column().classes("items-center gap-0"):
-                    master_switch = ui.switch(value=bool(current["auto_entry"]), on_change=switch_trading).props("size=lg color=red dense")
+                    master_switch = ui.switch(value=bool(current["auto_entry"]), on_change=switch_trading).props("size=lg color=green dense")
                     ui.label("saved at once").classes("text-xs text-slate-500").tooltip("Saved changes apply at once. Stop the live trader before changing other rules.")
         else:
             ui.label(f"View only: {reason}.").classes("text-sm text-slate-600")
