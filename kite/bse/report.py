@@ -14,7 +14,7 @@ def colors_ok():
     return True
 
 
-def settings_lines(cfg, expiry=None, lot_size=20, auto_on=True, practice=False, stop=None):
+def settings_lines(cfg, expiry=None, lot_size=20, auto_on=True, practice=False):
     """The settings the trader works with, one line each (plain words)."""
     rules = []
     n, lim, gap, m = cfg["top_n"], cfg["top_move_pct"], cfg["open_gap_points"], cfg["breadth_up_min"]
@@ -40,13 +40,12 @@ def settings_lines(cfg, expiry=None, lot_size=20, auto_on=True, practice=False, 
              f"Time limit: last entry {cfg['end_at']}",
              f"Start: no order before {cfg['start_at']}"]
     lines += rules or ["Every BSE rule is switched OFF (orders would go out at once)"]
-    if stop:
-        if stop["sl_enabled"]:
-            lines.append(f"Stop loss ON: {stop['sl_points']} pts below entry" + (" (trailing)" if stop["sl_trail"] else "")
-                         + f" · limit {stop['sl_gap']} lower · " + (f"target +{stop['sl_target']} pts" if stop["sl_target"] else "no target")
-                         + " · market sell if the stop cannot fill for 5 s")
-        else:
-            lines.append("Stop loss OFF (Trading Rules page): no stop is placed")
+    if cfg["sl_enabled"]:
+        lines.append(f"Stop loss ON: {cfg['sl_points']} pts below entry" + (" (trailing)" if cfg["sl_trail"] else "")
+                     + " · " + (f"target +{cfg['sl_target']} pts" if cfg["sl_target"] else "no target")
+                     + " · market sell if the stop cannot fill for 5 s")
+    else:
+        lines.append("Stop loss OFF (Trading Rules page): no stop is placed")
     lines.append(f"Automatic entry: {'ON' if auto_on else 'OFF'} (blue BSE switch) · {cfg['wait_minutes']} min between entries"
                  f" · all rules must pass 3 looks in a row" + (" · PRACTICE: nothing is sent" if practice else ""))
     return lines

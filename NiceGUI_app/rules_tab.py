@@ -34,6 +34,7 @@ CSS = "".join(rule + "}" for rule in core.STYLE.replace("<style>", "").replace("
 .rules-chip{padding:2px 8px;font-size:.68rem}.rules-chip b{font-size:.82rem}
 .rules-sentence{display:none}
 .rules-live{padding:3px 10px;font-size:12px;display:flex;flex-wrap:wrap;gap:0 18px;align-items:baseline}.rules-live .gates{margin-top:0}
+.bse-box .rules-line{min-height:30px;padding:1px 2px}.rules-box.bse-box .q-field__control{min-height:28px !important;height:28px !important}
 .rules-box .q-field{padding-bottom:0 !important}.rules-box .q-field__bottom{display:none}
 .rules-presets{margin:-2px 0}
 .rules-sub{font-size:12px;color:#64748b;margin:-2px 0 4px}
@@ -141,27 +142,18 @@ core.HELP.setdefault("use_strike_dir", "After the strike steps DOWN (25900 to 25
 core.LABELS.setdefault("use_bse", "BSE Sensex rules on / off")
 core.SHORT_LABELS.setdefault("use_bse", "BSE Sensex rules")
 core.HELP.setdefault("use_bse", "Master switch of the BSE Sensex rules, kept apart from the NIFTY checks above. The BSE rules are in the blue box on this page and their live check is on the BSE Sensex tab. While this is ON, kite/bse/auto.py sends real Kite orders.")
-core.LABELS.setdefault("sl_enabled", "Stop loss ON")
-core.LABELS.setdefault("sl_points", "Stop points: below entry")
+core.LABELS.setdefault("sl_enabled", "Place a stop-loss for every buy")
+core.LABELS.setdefault("sl_points", "Stop trigger: points below entry")
 core.LABELS.setdefault("sl_gap", "Limit price: points below trigger")
-core.LABELS.setdefault("sl_target", "Profit target: points above entry (0 = none)")
-core.LABELS.setdefault("sl_trail", "Trailing stop ON")
 core.SHORT_LABELS.setdefault("sl_enabled", "Stop-loss on")
-core.SHORT_LABELS.setdefault("sl_points", "Stop: pts below entry")
+core.SHORT_LABELS.setdefault("sl_points", "Trigger: pts below entry")
 core.SHORT_LABELS.setdefault("sl_gap", "Limit: pts below trigger")
-core.SHORT_LABELS.setdefault("sl_target", "Target: pts above entry")
-core.SHORT_LABELS.setdefault("sl_trail", "Trailing stop")
-core.HELP.setdefault("sl_enabled", "Zerodha Kite. Right after a NIFTY or Sensex option is bought, a SELL stop-loss LIMIT order is placed at the exchange. "
-                                   "It runs inside the automatic trader windows (kite\\cli\\NIFTY_AUTO_REAL / BSE_AUTO_REAL), nothing else to start. "
-                                   "Off: it places and changes nothing. Changes here are used within a second.")
-core.HELP.setdefault("sl_points", "Stop trigger = the entry price minus this many OPTION points. Example: bought at 200, 50 points: the stop triggers at 150 "
-                                  "(its limit price 2 points lower).")
+core.HELP.setdefault("sl_enabled", "Needs the stop-loss window running (start_stoploss.cmd, can run all day). For every long option position it places a "
+                                   "SELL stop-loss LIMIT order right after the buy fills, and checks every few tenths of a second that no open position "
+                                   "is without one. Off: it places nothing. Close All cancels these stops before it sells.")
+core.HELP.setdefault("sl_points", "Trigger = the entry (fill) price minus this many points. Example: bought at 260, 20 points: the stop triggers at 240.")
 core.HELP.setdefault("sl_gap", "The stop order is a LIMIT order: its price = trigger minus this. Example: trigger 240, 2 points: limit price 238. "
                                "A bigger gap fills more surely in a fast fall; 0 = limit at the trigger.")
-core.HELP.setdefault("sl_target", "Sell at market when the option is this many points above the entry (bought at 200, target 100: sells at 300). "
-                                  "0 = no target.")
-core.HELP.setdefault("sl_trail", "ON: the stop follows the highest price up, always the stop points behind it, and never moves down. "
-                                 "Example: stop 50, bought at 200, price reaches 260: the stop is at 210. OFF: the stop stays 50 below the entry.")
 core.LABELS.setdefault("start_at", "No orders before (HH:MM)")
 core.SHORT_LABELS.setdefault("start_at", "Start at (HH:MM)")
 core.HELP.setdefault("start_at", "Safety: no real order starts before this time, whatever the rules say (checked on every order, also when market hours "
@@ -191,8 +183,8 @@ CARDS["signal"] = (*CARDS["signal"][:2], "Drives the BUY / NO BUY badges on the 
 _safety = [row for item in CARDS["safety"][1] for row in (item if isinstance(item, tuple) else (item,))]
 _safety.insert(_safety.index("last_entry"), "start_at")
 CARDS["safety"] = (CARDS["safety"][0], _safety, "Limits that apply to every real order")
-CARDS["stoploss"] = ("🛑 Stop loss · Zerodha Kite (option points)", ["sl_enabled", "sl_points", "sl_target", "sl_trail"],
-                     "Entry 200 with 50 / 100: stop at 150, profit taken at 300. Trailing: the stop follows the highest price, 50 behind.")
+CARDS["stoploss"] = ("🛑 Stop loss", ["sl_enabled", "sl_points", "sl_gap"],
+                     "Entry 260 with 20 / 2 gives trigger 240 and limit price 238")
 # The cards, grouped the way a trader thinks: when to buy, what to buy, and the limits and protection around it.
 # The BUY signal card (Live-tab badges only, not orders) is no longer shown here; its saved values stay in the rules file.
 SECTIONS = [("1 · When to buy", ["checks"]),
@@ -269,8 +261,7 @@ def rules_table(values, saved=None):
                                                             "start_at last_entry market_hours_only"),
              ("Next entry needs", f"{v['add_step_points']}+ pts", "add_step_points"),
              ("Wait between entries", f"{v['order_gap_minutes']} min" if v["order_gap_on"] else "OFF", "order_gap_on order_gap_minutes"),
-             ("Stop-loss", f"{v['sl_points']} pts" + (" trailing" if v["sl_trail"] else "") + (f" · target +{v['sl_target']}" if v["sl_target"] else "")
-              if v["sl_enabled"] else "OFF", "sl_enabled sl_points sl_target sl_trail")]
+             ("Stop-loss", f"{v['sl_points']} / {v['sl_gap']} pts" if v["sl_enabled"] else "OFF", "sl_enabled sl_points sl_gap")]
     chips = "".join(f'<span style="display:inline-block;margin:2px 18px 2px 0;font-size:13px;color:#475569">{k} <b>{val}</b>{star(*keys.split())}</span>'
                     for k, val, keys in facts)
     head = 'style="padding:1px 28px 1px 0;text-align:left;font-size:12px;color:#64748b;font-weight:600"'
@@ -645,7 +636,7 @@ def build_rules(engine=None):
                     bse_switch = ui.switch(value=bool(current["use_bse"]), on_change=switch_bse).props("size=lg color=blue dense")
                     ui.label("saved at once").classes("text-xs text-slate-500")
         bse_cfg = bse_rules.load()
-        with ui.column().classes("w-full rules-box gap-0").style("padding:8px 12px;border-left:4px solid #1d4ed8"):
+        with ui.column().classes("w-full rules-box bse-box gap-0").style("padding:8px 12px;border-left:4px solid #1d4ed8"):
             ui.label("🏛️ BSE Sensex rules · every change asks Yes / No").style("font-weight:700;color:#1e3a8a")
             bse_view = ui.html(bse_rules.table_html(bse_cfg))
 
@@ -737,6 +728,13 @@ def build_rules(engine=None):
                         ("end_at", "Stop at", "text"),
                         ("wait_minutes", "Wait between entries (min)", "int"),
                         ("intraday", "Intraday (MIS), off = NRML", "switch")))
+                with ui.element("div").classes("rules-col"):
+                    ui.html('<div class="rules-card" style="color:#b91c1c">Stop loss and profit (option points)</div>')
+                    order_lines((
+                        ("sl_enabled", "Stop loss ON", "switch"),
+                        ("sl_points", "Stop points: below entry", "int"),
+                        ("sl_target", "Profit target: points above entry (0 = none)", "int"),
+                        ("sl_trail", "Trailing stop ON (follows the high)", "switch")))
         ui.element("div").style("height:70px")   # room under the fixed save bar
         refresh_state()
 

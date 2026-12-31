@@ -226,18 +226,63 @@ class StopTests(unittest.TestCase):
         self.assertEqual(stoploss.stop_levels(200.0, 300.0, cfg), (150.0, 148.0))   # not trailing: 50 below the entry
         self.assertEqual(stoploss.stop_levels(30.0, 30.0, cfg), (0.05, 0.05))      # never below one tick
 
-    def test_nifty_positions_are_protected_too_and_other_things_are_not(self):
-        for symbol, exchange, expected in (("NIFTY2710025000CE", "NFO", True), ("SENSEX2710082500PE", "BFO", True),
-                                           ("BANKNIFTY2710055000CE", "NFO", False), ("NIFTY27JANFUT", "NFO", False),
-                                           ("RELIANCE", "NSE", False)):
-            position = {"exchange": exchange, "tradingsymbol": symbol, "quantity": 65}
+    def test_only_sensex_options_are_protected(self):
+        for symbol, exchange, expected in (("SENSEX2710082500PE", "BFO", True), ("NIFTY2710025000CE", "NFO", False),
+                                           ("SENSEX27JANFUT", "BFO", False), ("RELIANCE", "NSE", False)):
+            position = {"exchange": exchange, "tradingsymbol": symbol, "quantity": 20}
             self.assertEqual(stoploss.StopWatcher._is_sensex_long(position), expected, symbol)
 
-    def test_the_stop_goes_to_the_positions_own_exchange(self):
+    def test_other_positions_are_never_touched(self):
         kite = Fake()
-        kite.pos[0].update(exchange="NFO", tradingsymbol="NIFTY2710025000CE")
+        kite.pos[0]["tradingsymbol"] = "RELIANCE"
+        kite.pos[0]["exchange"] = "NSE"
         self.make(kite).cycle(NOW)
-        self.assertEqual(kite.sent[0]["exchange"], "NFO")
+        self.assertEqual(kite.sent, [])
+
+    def test_practice_sends_nothing(self):
+        kite = Fake(entry=200.0, ltp=301.0, orders=[stop_order(150.0)])
+        watcher = self.make(kite)
+        watcher.practice = True
+        watcher.cycle(NOW)
+        self.assertEqual((kite.sent, kite.moved, kite.cancelled), ([], [], []))
+        self.assertTrue(any("PRACTICE" in line for line in self.out))
+
+    def test_stop_that_cannot_be_placed_is_tried_three_times_then_shouted(self):
+        kite = Fake(ltp=200.0)
+        kite.fail_place = True
+        watcher = self.make(kite)
+        for _ in range(5):
+            watcher.cycle(NOW)
+        self.assertTrue(any("try 3/3" in line for line in self.out))
+        self.assertTrue(any("PROTECT IT BY HAND" in line for line in self.out))
+
+    def test_cli_without_the_flags_places_nothing(self):
+        kite = Fake()
+        kite.support = "`kite orders place` has no --trigger-price"
+        self.make(kite).cycle(NOW)
+        self.assertEqual(kite.sent, [])
+        self.assertTrue(any("CANNOT WORK" in line for line in self.out))
+
+    def test_outside_market_hours_nothing_happens(self):
+        kite = Fake()
+        self.make(kite).cycle(datetime(2026, 12, 31, 8, 0, tzinfo=stoploss.INDIA))
+        self.assertEqual(kite.sent, [])
+
+    def test_levels(self):
+        cfg = dict(DEFAULTS)
+        self.assertEqual(stoploss.stop_levels(200.0, 200.0, cfg), (150.0, 148.0))
+        self.assertEqual(stoploss.stop_levels(200.0, 249.0, cfg), (199.0, 197.0))   # trailing: 50 behind the high
+        self.assertEqual(stoploss.stop_levels(200.0, 300.0, cfg), (250.0, 248.0))
+        cfg["sl_trail"] = False
+        self.assertEqual(stoploss.stop_levels(200.0, 300.0, cfg), (150.0, 148.0))   # not trailing: 50 below the entry
+        self.assertEqual(stoploss.stop_levels(30.0, 30.0, cfg), (0.05, 0.05))      # never below one tick
+
+    def test_only_sensex_options_are_protected(self):
+        for symbol, exchange, expected in (("SENSEX2710082500PE", "BFO", True), ("NIFTY2710025000CE", "NFO", False),
+                                           ("SENSEX27JANFUT", "BFO", False), ("RELIANCE", "NSE", False)):
+            position = {"exchange": exchange, "tradingsymbol": symbol, "quantity": 20}
+            self.assertEqual(stoploss.StopWatcher._is_sensex_long(position), expected, symbol)
+
 
 
 if __name__ == "__main__":

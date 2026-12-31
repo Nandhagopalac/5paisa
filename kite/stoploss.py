@@ -1,10 +1,10 @@
-"""Stop loss, trailing stop and profit target for the NIFTY and SENSEX options you hold on Zerodha Kite. It runs inside the
-automatic trader windows (kite/bse/auto.py and kite/nifty/auto.py start it; only one copy works at a time) and reads its settings from
-the "Stop loss" card of the Trading Rules page (entry_rules.csv) on EVERY cycle, so a change there is used within a second.
-Everything is in option-price points: Stop loss ON, stop points, profit target (0 = none), trailing ON.
+"""Stop loss, trailing stop and profit target for the BSE Sensex options you hold on Zerodha Kite. It runs inside the BSE trader
+window (kite/bse/auto.py starts it) and reads its settings from the blue BSE box of the Trading Rules page (bse_rules.json) on EVERY
+cycle, so a change there is used within a second. Everything is in option-price points: Stop loss ON, stop points, profit target
+(0 = none), trailing ON.
 
-Every cycle (about 1 s, and at once after the BSE trader sends an entry) for every long NIFTY / SENSEX option position:
-  1. PROTECT   no stop yet -> a SELL stop-loss LIMIT order is placed: trigger = entry - stop points, limit = trigger - sl_gap (2).
+Every cycle (about 1 s, and at once after the BSE trader sends an entry) for every long SENSEX option position:
+  1. PROTECT   no stop yet -> a SELL stop-loss LIMIT order is placed: trigger = entry - stop points, limit = trigger - 2.
                It rests at the exchange, so it still works if this PC or the internet stops.
   2. TRAIL     with trailing ON the trigger follows the highest price up (always "stop points" behind it) and is MODIFIED at the
                exchange. It never moves down.
@@ -12,7 +12,8 @@ Every cycle (about 1 s, and at once after the BSE trader sends an entry) for eve
   4. GAP       the price stays below the stop's limit for 5 seconds (the stop cannot fill): stop cancelled, sold at market.
   5. CLEAN UP  a stop of ours with no position behind it is cancelled, so it can never open a short position.
 Only the orders it placed itself (tag "kitesl") are changed. A stop that cannot be placed is retried 3 times and then shown loudly.
-A market sell is sent once and never retried; an unclear answer says CHECK the Kite order book. Nothing happens while Stop loss is OFF."""
+A market sell is sent once and never retried; an unclear answer says CHECK the Kite order book. Nothing happens while Stop loss is OFF.
+(NIFTY is not covered: it needs its own stop rules.)"""
 import re
 import sys
 import threading
@@ -22,12 +23,13 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from kite import client
-from Rulebased_trading import config
+from NiceGUI_app import bse_rules
 
 INDIA = timezone(timedelta(hours=5, minutes=30))
 TAG = "kitesl"
 EXIT_SECONDS = 5          # price below the stop limit this long: sell at market
-OPTION = re.compile(r"^(SENSEX|NIFTY)\d.*(CE|PE)$")
+OPTION = re.compile(r"^SENSEX\d.*(CE|PE)$")
+GAP_POINTS = 2             # the stop LIMIT price is this many points below the trigger
 LOCK_FILE = Path(__file__).resolve().parents[1] / "data" / "history" / "kite_stoploss.lock"
 _LOCK = []
 FINAL = ("COMPLETE", "CANCELLED", "REJECTED")
@@ -48,9 +50,10 @@ def number(value, default=0.0):
 
 
 def load_settings():
-    """The stop-loss part of the Trading Rules page (entry_rules.csv), as a dict."""
-    s = config.load_settings()
-    return {"sl_enabled": s.sl_enabled, "sl_points": s.sl_points, "sl_gap": s.sl_gap, "sl_target": s.sl_target, "sl_trail": s.sl_trail}
+    """The stop-loss part of the blue BSE box of the Trading Rules page, as a dict."""
+    s = bse_rules.load()
+    return {"sl_enabled": s["sl_enabled"], "sl_points": s["sl_points"], "sl_gap": GAP_POINTS, "sl_target": s["sl_target"],
+            "sl_trail": s["sl_trail"]}
 
 
 def try_lock(path=LOCK_FILE):
@@ -145,7 +148,7 @@ class StopWatcher:
 
     @staticmethod
     def _is_sensex_long(position):
-        return (position.get("exchange") in ("BFO", "NFO") and bool(OPTION.match(str(position.get("tradingsymbol", ""))))
+        return (position.get("exchange") == "BFO" and bool(OPTION.match(str(position.get("tradingsymbol", ""))))
                 and int(number(position.get("quantity"))) > 0)
 
     def _protect(self, position, orders, cfg):

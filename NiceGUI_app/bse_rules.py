@@ -24,6 +24,11 @@ DEFAULTS = {
     "start_at": "09:20", "end_at": "15:15",
     "wait_minutes": 1,        # between two entries
     "intraday": True,         # MIS (closes by itself at the broker's cut-off) instead of NRML
+    # stop loss and profit, in option-price points (kite/stoploss.py runs inside the BSE trader window)
+    "sl_enabled": False,      # off = the watcher places and changes nothing
+    "sl_points": 50,          # stop trigger = entry price - this many points
+    "sl_target": 100,         # sell at market this many points above the entry (0 = no target)
+    "sl_trail": True,         # the stop follows the highest price up, sl_points behind it (never down)
 }
 
 
@@ -57,6 +62,8 @@ def load(path=None):
     cfg["lots"] = min(max(int(cfg["lots"]), 1), 50)
     cfg["max_orders"] = min(max(int(cfg["max_orders"]), 1), 50)
     cfg["wait_minutes"] = min(max(int(cfg["wait_minutes"]), 0), 120)
+    cfg["sl_points"] = min(max(int(cfg["sl_points"]), 1), 5000)
+    cfg["sl_target"] = min(max(int(cfg["sl_target"]), 0), 10000)
     for key in ("start_at", "end_at"):
         if not valid_time(cfg[key]):
             cfg[key] = DEFAULTS[key]
@@ -183,7 +190,7 @@ def table_html(cfg):
     if cfg["use_open_gap"]:
         g = cfg["open_gap_points"]
         rows.append(("Sensex distance from the open", f"more than +{g} pts", f"more than -{g} pts"))
-    cell = 'style="padding:3px 28px 3px 0;text-align:left;font-size:13px;white-space:nowrap"'
+    cell = 'style="padding:1px 28px 1px 0;text-align:left;font-size:12.5px;white-space:nowrap"'
     head = ('<tr><th style="padding:3px 28px 3px 0;text-align:left;font-size:12px;color:#64748b">Entry rule (enabled)</th>'
             '<th style="text-align:left;font-size:12px;color:#16a34a">CE needs</th>'
             '<th style="text-align:left;font-size:12px;color:#dc2626">PE needs</th></tr>')
@@ -194,6 +201,12 @@ def table_html(cfg):
     orders = (f'<div style="font-size:12px;color:#475569;margin-top:6px">Strike {cfg["itm_points"]} pts ITM · '
               f'{cfg["lots"]} lot ({cfg["lots"] * LOT_SIZE} qty) · max {cfg["max_orders"]} orders a day · window {cfg["start_at"]} - {cfg["end_at"]} · '
               f'wait {cfg["wait_minutes"]} min between entries · {"intraday (MIS)" if cfg["intraday"] else "NRML"}</div>')
+    if cfg["sl_enabled"]:
+        orders += (f'<div style="font-size:12px;color:#475569;margin-top:2px">Stop loss ON: {cfg["sl_points"]} pts below entry'
+                   f'{" (trailing)" if cfg["sl_trail"] else ""} · '
+                   f'{"target +" + str(cfg["sl_target"]) + " pts" if cfg["sl_target"] else "no target"}</div>')
+    else:
+        orders += '<div style="font-size:12px;color:#94a3b8;margin-top:2px">Stop loss OFF: no stop is placed</div>'
     tail = orders + (f'<div style="font-size:12px;color:#94a3b8;margin-top:4px">Switched off: {", ".join(off)}</div>' if off else "")
     return f"<table>{head}{body}</table>{tail}" if rows else '<i style="font-size:12px;color:#64748b">every BSE rule is switched off</i>'
 

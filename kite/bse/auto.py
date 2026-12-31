@@ -120,16 +120,9 @@ class BseTrader:
         except (client.KiteError, IndexError, TypeError):
             return None
 
-    @staticmethod
-    def _stop():
-        try:
-            return stoploss.load_settings()
-        except (OSError, ValueError):
-            return None
-
     def show_settings(self, cfg, now, title="Settings"):
         self.say(f"\n{title}")
-        for line in report.settings_lines(cfg, self._expiry(now.date()), bse_rules.LOT_SIZE, self.auto, self.practice, self._stop()):
+        for line in report.settings_lines(cfg, self._expiry(now.date()), bse_rules.LOT_SIZE, self.auto, self.practice):
             self.say(f"  • {line}")
         self.shown = dict(cfg)
 
