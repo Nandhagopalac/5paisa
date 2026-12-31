@@ -432,12 +432,7 @@ def build_rules(engine=None):
                     announce(f"NIFTY trading switched {'ON' if event.value else 'OFF'}.")
                     rebuild(f"Trading switched {'ON' if event.value else 'OFF'} at {datetime.now(trader.core.INDIA_TIME):%H:%M:%S} IST.")
 
-                if not event.value:
-                    commit()
-                    return
-                confirm("Switch NIFTY trading ON?",
-                        "The automatic NIFTY trader will send REAL BUY orders by itself whenever every rule passes "
-                        "(inside the time window, up to the max orders).", commit, revert)
+                commit()
 
             master = {"busy": False}
             with master_row:
