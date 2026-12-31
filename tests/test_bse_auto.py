@@ -383,3 +383,33 @@ class LockTests(unittest.TestCase):
         self.assertTrue(bse_auto.single_instance(False, folder))
         bse_auto._LOCK.pop().close()
         self.assertEqual(len(bse_auto._LOCK), keep)
+
+
+class EverySettingIsUsedTests(unittest.TestCase):
+    """The guard for 'whatever is on the Trading Rules page, the real trader uses it': a new setting added to bse_rules.DEFAULTS
+    fails here until the trader (kite/bse/auto.py, kite/stoploss.py) really reads it."""
+
+    SPOT = {"ltp": 85100.0, "open": 85000.0, "candle_close": 85050.0, "candle_close_high": 85020.0}
+
+    def test_every_entry_rule_switch_adds_exactly_one_check_to_the_trader_and_its_table_row(self):
+        from kite.bse import report
+        switches = [k for k in bse_rules.DEFAULTS if k.startswith("use_")]
+        self.assertGreaterEqual(len(switches), 9)
+        for key in switches:
+            only = {k: (False if k in switches else v) for k, v in bse_rules.DEFAULTS.items()}
+            only[key] = True
+            for side in ("CE", "PE"):
+                checks = bse_rules.checks_for(side, rows([0.9, 0.8, 0.7, 0.1, 0.2, 0.1]), only, self.SPOT, need_spot=True)
+                self.assertEqual(len(checks), 1, f"{key}: the trader does not check it ({side})")
+            self.assertEqual(len(bse_rules.rule_names(only)), 1, f"{key}: missing in the trader window's table names")
+            self.assertIn("<tr><td", bse_rules.table_html(only), f"{key}: missing in the rules table")
+            self.assertTrue(any("ON:" in line for line in report.settings_lines(only)), f"{key}: missing in the trader's Settings list")
+
+    def test_every_other_setting_is_read_by_the_trader_code(self):
+        import re
+        from pathlib import Path
+        code = "".join(Path(f).read_text(encoding="utf-8") for f in ("kite/bse/auto.py", "kite/bse/report.py", "kite/stoploss.py",
+                                                                   "NiceGUI_app/bse_rules.py"))
+        code = code.replace(Path("NiceGUI_app/bse_rules.py").read_text(encoding="utf-8").split("def load")[0], "")   # not the defaults list itself
+        for key in bse_rules.DEFAULTS:
+            self.assertRegex(code, r'\["%s"\]' % re.escape(key), f"{key} is on the page but nothing reads it")
