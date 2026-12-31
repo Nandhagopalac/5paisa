@@ -34,6 +34,8 @@ def settings_lines(cfg, expiry=None, lot_size=20, auto_on=True, practice=False):
         rules.append(f"Open-gap rule ON: CE needs the Sensex more than {gap} points above the open, PE more than {gap} below")
     if cfg["use_candle"]:
         rules.append(f"Candle rule ON: CE needs the Sensex above the close of the last finished {cfg['candle_minutes']}-minute candle, PE not above it")
+    if cfg["use_candle_high"]:
+        rules.append(f"Higher-timeframe rule ON: the same with the last finished {cfg['candle_high_minutes']}-minute candle (the bigger direction)")
     lines = [f"Expiry: {expiry:%d %b %Y}" if expiry else "Expiry: next Sensex expiry",
              f"Quantity: {cfg['lots']} lot = {cfg['lots'] * lot_size} qty",
              f"Order type: market order · {'intraday (MIS)' if cfg['intraday'] else 'NRML'}",

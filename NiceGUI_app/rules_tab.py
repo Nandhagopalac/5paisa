@@ -688,7 +688,8 @@ def build_rules(engine=None):
                             ("use_breadth", "Breadth: stocks up (of 30)", ("breadth_up_min", int, 0, 30, 1)),
                             ("use_spot_open", "Sensex spot above today's open = CE, else PE", None),
                             ("use_open_gap", "Sensex points from the open (+ CE, - PE)", ("open_gap_points", int, 0, 2000, 5)),
-                            ("use_candle", "Spot above last candle close (minutes) = CE, else PE", ("candle_minutes", int, 1, 60, 1))):
+                            ("use_candle", "Smaller timeframe: spot above last candle close (min) = CE, else PE", ("candle_minutes", int, 1, 60, 1)),
+                            ("use_candle_high", "Higher timeframe: same, bigger direction (min)", ("candle_high_minutes", int, 1, 120, 1))):
                         with ui.element("div").classes("rules-line"):
                             ui.label(text).classes("rules-name")
                             with ui.row().classes("items-center gap-2 no-wrap"):

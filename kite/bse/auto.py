@@ -225,7 +225,7 @@ class BseTrader:
 
     def _spot(self, cfg, now=None):
         """The Sensex price and today's open from Kite, asked at most every 2 seconds (None when the rule is off or Kite fails)."""
-        if not (cfg["use_spot_open"] or cfg["use_open_gap"] or cfg["use_candle"]):
+        if not (cfg["use_spot_open"] or cfg["use_open_gap"] or cfg["use_candle"] or cfg["use_candle_high"]):
             return None
         now = now or datetime.now(INDIA)
         if time.monotonic() - self._spot_at >= 2.0:
@@ -238,6 +238,7 @@ class BseTrader:
                 self._spot_last = None
         if self._spot_last is not None:   # the candle length may be changed on the page at any moment
             self._spot_last["candle_close"] = self.candles.close(now, cfg["candle_minutes"])
+            self._spot_last["candle_close_high"] = self.candles.close(now, cfg["candle_high_minutes"])
         return self._spot_last
 
     def _wait(self, text):

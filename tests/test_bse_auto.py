@@ -56,13 +56,15 @@ class BseAutoTests(unittest.TestCase):
         self._orig = bse_rules.PATH
         bse_rules.PATH = self.cfg_path
         self._candle_default = bse_rules.DEFAULTS["use_candle"]
-        bse_rules.DEFAULTS["use_candle"] = False    # the candle rule has its own tests; the others do not wait for a candle
+        self._high_default = bse_rules.DEFAULTS["use_candle_high"]
+        bse_rules.DEFAULTS["use_candle"] = bse_rules.DEFAULTS["use_candle_high"] = False   # the candle rules have their own tests
         self.now = datetime(2026, 12, 24, 11, 0, 0, tzinfo=bse_auto.INDIA)
         self.stamp = 1000.0
 
     def tearDown(self):
         bse_rules.PATH = self._orig
         bse_rules.DEFAULTS["use_candle"] = self._candle_default
+        bse_rules.DEFAULTS["use_candle_high"] = self._high_default
 
     def write_feed(self, pcts, ts=None, market_open=True):
         self.feed.write_text(json.dumps({"ts": self.stamp if ts is None else ts, "market_open": market_open, "rows": rows(pcts)}))
@@ -261,6 +263,25 @@ class CandleTests(BseAutoTests):
             for _ in range(3):
                 out = bot.step(now, self.stamp)
             self.assertIn(word, out, (pcts[0], close))
+
+    def test_both_timeframes_must_agree(self):
+        # 3-minute rule for timing, 15-minute rule for direction; the Sensex is 85012
+        bse_rules.save(dict(bse_rules.DEFAULTS, use_candle=True, candle_minutes=3, use_candle_high=True, candle_high_minutes=15,
+                            use_spot_open=False, use_open_gap=False))
+        now = self.now.replace(hour=11, minute=33)      # last finished 3-min candle: 11:30-11:32; last finished 15-min: 11:15-11:29
+        for pcts, small, big, word in ((self.UP, 84990.0, 84900.0, "ORDER SENT"),        # above both: CE
+                                       (self.UP, 84990.0, 85100.0, "rules not met"),      # above the small, below the big: no CE
+                                       (self.DOWN, 85100.0, 85200.0, "ORDER SENT"),       # below both: PE
+                                       (self.DOWN, 85100.0, 84900.0, "rules not met")):   # below the small only: no PE
+            self.write_feed(pcts)
+            self.state.unlink(missing_ok=True)
+            bot = self.bot()
+            bot.candles.add(self.now.replace(hour=11, minute=28), big)     # the close of the 11:15-11:29 candle
+            bot.candles.add(self.now.replace(hour=11, minute=31), small)   # the close of the 11:30-11:32 candle
+            out = None
+            for _ in range(3):
+                out = bot.step(now, self.stamp)
+            self.assertIn(word, out, (pcts[0], small, big))
 
     def test_no_finished_candle_yet_means_no_order(self):
         bse_rules.save(dict(bse_rules.DEFAULTS, use_candle=True, use_spot_open=False, use_open_gap=False))
