@@ -22,7 +22,7 @@ from datetime import datetime, timedelta, timezone
 
 from pathlib import Path
 
-from kite import client
+from kite import client, console
 from NiceGUI_app import bse_rules
 
 INDIA = timezone(timedelta(hours=5, minutes=30))
@@ -96,7 +96,7 @@ def pending_qty(order):
 
 
 class StopWatcher:
-    def __init__(self, kite, loader=load_settings, say=print, practice=False, clock=time.monotonic):
+    def __init__(self, kite, loader=load_settings, say=console.say, practice=False, clock=time.monotonic):
         self.kite, self.loader, self.say, self.practice, self.clock = kite, loader, say, practice, clock
         self.state = {}            # tradingsymbol -> {"high", "below", "tries", "exited"}
         self.wake = threading.Event()

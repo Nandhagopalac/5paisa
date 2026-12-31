@@ -16,7 +16,7 @@ import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from kite import client
+from kite import client, console
 from kite import stoploss
 from kite.bse import report
 from NiceGUI_app import bse_rules
@@ -118,7 +118,7 @@ class Candles:
 
 
 class BseTrader:
-    def __init__(self, kite, instruments, practice=False, feed=FEED, state_path=STATE, rules_loader=None, say=print,
+    def __init__(self, kite, instruments, practice=False, feed=FEED, state_path=STATE, rules_loader=None, say=console.say,
                  journal_dir=HISTORY_DIR):
         self.kite, self.instruments, self.practice = kite, instruments, practice
         self.feed, self.state_path, self.say = feed, state_path, say
