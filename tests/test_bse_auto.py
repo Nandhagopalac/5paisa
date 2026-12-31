@@ -6,6 +6,7 @@ from pathlib import Path
 
 from kite import client
 from kite.bse import auto as bse_auto
+from kite.bse import auto as bse_bot
 from NiceGUI_app import bse_rules
 
 INSTR = [{"name": "SENSEX", "instrument_type": t, "segment": "BFO-OPT", "strike": str(k), "expiry": e,
@@ -54,11 +55,14 @@ class BseAutoTests(unittest.TestCase):
         self.cfg_path = self.dir / "cfg.json"
         self._orig = bse_rules.PATH
         bse_rules.PATH = self.cfg_path
+        self._candle_default = bse_rules.DEFAULTS["use_candle"]
+        bse_rules.DEFAULTS["use_candle"] = False    # the candle rule has its own tests; the others do not wait for a candle
         self.now = datetime(2026, 12, 24, 11, 0, 0, tzinfo=bse_auto.INDIA)
         self.stamp = 1000.0
 
     def tearDown(self):
         bse_rules.PATH = self._orig
+        bse_rules.DEFAULTS["use_candle"] = self._candle_default
 
     def write_feed(self, pcts, ts=None, market_open=True):
         self.feed.write_text(json.dumps({"ts": self.stamp if ts is None else ts, "market_open": market_open, "rows": rows(pcts)}))
@@ -225,6 +229,49 @@ class TopSectorsTests(unittest.TestCase):
         name, ok, detail = bse_rules.checks_for("CE", plain, self.CFG)[0]
         self.assertFalse(ok)
         self.assertEqual(detail, "no sector data")
+
+
+class CandleTests(BseAutoTests):
+    UP = [0.9, 0.8, 0.7, 0.1, 0.2, 0.1]
+
+    def at(self, hour, minute, second=0):
+        return datetime(2026, 12, 24, hour, minute, second, tzinfo=bse_auto.INDIA)
+
+    def test_close_of_the_last_finished_candle(self):
+        c = bse_bot.Candles()
+        for minute, price in ((555, 100), (557, 101), (559, 102), (560, 103), (564, 104), (565, 105)):   # 09:15 ... 09:25
+            c.add(self.at(minute // 60, minute % 60), price)
+        self.assertIsNone(c.close(self.at(9, 17), 5))                    # still inside the first candle
+        self.assertEqual(c.close(self.at(9, 21), 5), 102)                # 09:15-09:19 closed at the last price seen: 102
+        self.assertEqual(c.close(self.at(9, 26), 5), 104)                # 09:20-09:24
+        self.assertEqual(c.close(self.at(9, 26), 10), 104)               # 10-minute candles: 09:15-09:24
+        self.assertIsNone(c.close(self.at(9, 21), 10))
+        self.assertIsNone(c.close(datetime(2026, 12, 25, 9, 26, tzinfo=bse_auto.INDIA), 5))   # another day
+
+    def test_ce_above_and_pe_below_the_last_candle_close(self):
+        bse_rules.save(dict(bse_rules.DEFAULTS, use_candle=True, candle_minutes=5, use_spot_open=False, use_open_gap=False))
+        for pcts, close, word in ((self.UP, 84900.0, "ORDER SENT"), (self.UP, 85100.0, "rules not met"),
+                                  (self.DOWN, 85100.0, "ORDER SENT"), (self.DOWN, 84900.0, "rules not met")):
+            self.write_feed(pcts)
+            self.state.unlink(missing_ok=True)
+            bot = self.bot()
+            bot.candles.add(self.now.replace(minute=2), close)           # 11:02 -> the 11:00-11:04 candle... finished by 11:05
+            now = self.now.replace(minute=6)
+            out = None
+            for _ in range(3):
+                out = bot.step(now, self.stamp)
+            self.assertIn(word, out, (pcts[0], close))
+
+    def test_no_finished_candle_yet_means_no_order(self):
+        bse_rules.save(dict(bse_rules.DEFAULTS, use_candle=True, use_spot_open=False, use_open_gap=False))
+        self.write_feed(self.DOWN)
+        out = self.looks(self.bot(), 3)
+        self.assertIn("no finished 5-min candle yet", out)
+        self.assertEqual(self.kite.orders, [])
+
+    def test_dashboard_line_leaves_the_candle_rule_out(self):
+        names = [c[0] for c in bse_rules.checks_for("CE", rows(self.UP), dict(bse_rules.DEFAULTS, use_candle=True))]
+        self.assertFalse(any("candle" in n for n in names))
 
 
 class SpotVsOpenTests(BseAutoTests):

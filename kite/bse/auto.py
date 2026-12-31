@@ -92,6 +92,31 @@ def pick_contract(instruments, side, spot, cfg, today):
     return symbol, lot, strike, expiries[0]
 
 
+class Candles:
+    """The Sensex price as the trader sees it, one value per minute (the last one seen in that minute), for the current day.
+    close(now, n) = the close of the last FINISHED n-minute candle, candles counted from 09:15 like the chart; None when there is
+    none yet (the trader was started after that candle ended, or it is the first candle of the day)."""
+    START = 9 * 60 + 15
+
+    def __init__(self):
+        self.day, self.minutes = None, {}
+
+    def add(self, now, price):
+        if self.day != now.date():
+            self.day, self.minutes = now.date(), {}
+        self.minutes[now.hour * 60 + now.minute] = float(price)
+
+    def close(self, now, n):
+        if self.day != now.date():
+            return None
+        index = (now.hour * 60 + now.minute - self.START) // n
+        if index < 1:
+            return None
+        low, high = self.START + (index - 1) * n, self.START + index * n - 1
+        seen = [m for m in self.minutes if low <= m <= high]
+        return self.minutes[max(seen)] if seen else None
+
+
 class BseTrader:
     def __init__(self, kite, instruments, practice=False, feed=FEED, state_path=STATE, rules_loader=None, say=print,
                  journal_dir=HISTORY_DIR):
@@ -102,6 +127,7 @@ class BseTrader:
         self.streak = (None, 0)
         self.last_line = ""
         self._spot_at, self._spot_last = -999.0, None
+        self.candles = Candles()
         self.auto = True
         self.after_order = lambda: None   # called right after an entry is sent (the stop-loss watcher then looks at once)
         self.shown = None      # the settings last printed
@@ -170,7 +196,7 @@ class BseTrader:
         if self.shown is not None and cfg != self.shown:   # the rules were saved again: show the new values at once
             self.show_settings(cfg, now, f"Rules changed at {now:%H:%M:%S} - now")
         rows, why = read_feed(self.feed, stamp)
-        spot = self._spot(cfg) if rows else None
+        spot = self._spot(cfg, now) if rows else None
         self._conditions(now, cfg, use_bse, rows, why, spot)
         clock = f"{now:%H:%M}"
         if not ("09:15" <= clock <= "15:30"):
@@ -183,7 +209,7 @@ class BseTrader:
         side = decision["side"]
         checks = decision["checks"][side]
         if not (checks and all(c[1] for c in checks)):
-            failed = ", ".join(c[0] + (f" - {c[2]}" if "not available" in str(c[2]) else "") for c in checks if not c[1])
+            failed = ", ".join(c[0] + (f" - {c[2]}" if ("not available" in str(c[2]) or "yet" in str(c[2])) else "") for c in checks if not c[1])
             return self._wait(f"{side}: rules not met ({failed})")
         self.streak = (side, self.streak[1] + 1 if self.streak[0] == side else 1)
         if self.streak[1] < LOOKS_IN_A_ROW:
@@ -197,17 +223,21 @@ class BseTrader:
                 return self._wait(f"{side}: signal, waiting {cfg['wait_minutes']} min since the last entry")
         return self._order(side, cfg, rows, state, now)
 
-    def _spot(self, cfg):
+    def _spot(self, cfg, now=None):
         """The Sensex price and today's open from Kite, asked at most every 2 seconds (None when the rule is off or Kite fails)."""
-        if not (cfg["use_spot_open"] or cfg["use_open_gap"]):
+        if not (cfg["use_spot_open"] or cfg["use_open_gap"] or cfg["use_candle"]):
             return None
+        now = now or datetime.now(INDIA)
         if time.monotonic() - self._spot_at >= 2.0:
             self._spot_at = time.monotonic()
             try:
                 ltp, day_open = self.kite.day_quote("SENSEX", "BSE")
                 self._spot_last = {"ltp": ltp, "open": day_open}
+                self.candles.add(now, ltp)
             except (client.KiteError, AttributeError, KeyError, ValueError):
                 self._spot_last = None
+        if self._spot_last is not None:   # the candle length may be changed on the page at any moment
+            self._spot_last["candle_close"] = self.candles.close(now, cfg["candle_minutes"])
         return self._spot_last
 
     def _wait(self, text):

@@ -17,6 +17,7 @@ DEFAULTS = {
     "use_breadth": True, "breadth_up_min": 5,    # 4. advancing stocks > N for CE, <= N for PE
     "use_spot_open": True,                       # 5. Sensex spot above today's open = CE, otherwise PE
     "use_open_gap": True, "open_gap_points": 30,  # 6. spot more than N points above the open = CE, more than N below = PE
+    "use_candle": True, "candle_minutes": 5,     # 7. spot above the close of the last finished N-minute candle = CE, otherwise PE
     # the orders (used by kite/bse/auto.py)
     "itm_points": 500,        # strike distance in-the-money from the Sensex (a multiple of 100)
     "lots": 1,
@@ -62,6 +63,7 @@ def load(path=None):
     cfg["lots"] = min(max(int(cfg["lots"]), 1), 50)
     cfg["max_orders"] = min(max(int(cfg["max_orders"]), 1), 50)
     cfg["wait_minutes"] = min(max(int(cfg["wait_minutes"]), 0), 120)
+    cfg["candle_minutes"] = min(max(int(cfg["candle_minutes"]), 1), 60)
     cfg["sl_points"] = min(max(int(cfg["sl_points"]), 1), 5000)
     cfg["sl_target"] = min(max(int(cfg["sl_target"]), 0), 10000)
     for key in ("start_at", "end_at"):
@@ -131,6 +133,14 @@ def checks_for(side, rows, cfg, spot=None, need_spot=False):
         name = f"Sensex {'>' if ce else '<'} open {'+' if ce else '-'}{gap} pts"
         out.append((name, (ltp - day_open > gap if ce else day_open - ltp > gap) if have else False,
                     f"{ltp - day_open:+.0f} pts from the open" if have else "Sensex price or open not available"))
+    if cfg["use_candle"] and (spot or need_spot):
+        n = cfg["candle_minutes"]
+        close = spot.get("candle_close") if spot else None
+        name = f"Sensex spot {'above' if ce else 'not above'} the last {n}-min candle close"
+        if have and close:
+            out.append((name, ltp > close if ce else ltp <= close, f"{ltp:.0f} vs close {close:.0f}"))
+        else:
+            out.append((name, False, f"no finished {n}-min candle yet" if have else "Sensex price not available"))
     return out
 
 
@@ -151,6 +161,8 @@ def rule_names(cfg, with_spot=True):
         out.append("Spot vs open")
     if with_spot and cfg["use_open_gap"]:
         out.append(f"Open gap {cfg['open_gap_points']} pts")
+    if with_spot and cfg["use_candle"]:
+        out.append(f"Spot vs {cfg['candle_minutes']}-min candle")
     return out
 
 
@@ -190,6 +202,8 @@ def table_html(cfg):
     if cfg["use_open_gap"]:
         g = cfg["open_gap_points"]
         rows.append(("Sensex distance from the open", f"more than +{g} pts", f"more than -{g} pts"))
+    if cfg["use_candle"]:
+        rows.append((f"Sensex vs last {cfg['candle_minutes']}-min candle close", "spot above it", "spot not above it"))
     cell = 'style="padding:1px 28px 1px 0;text-align:left;font-size:12.5px;white-space:nowrap"'
     head = ('<tr><th style="padding:3px 28px 3px 0;text-align:left;font-size:12px;color:#64748b">Entry rule (enabled)</th>'
             '<th style="text-align:left;font-size:12px;color:#16a34a">CE needs</th>'
@@ -197,7 +211,8 @@ def table_html(cfg):
     body = "".join(f"<tr><td {cell}>{a}</td><td {cell}>{b}</td><td {cell}>{c}</td></tr>" for a, b, c in rows)
     off = [label for key, label in (("use_top_green", "Top stocks"), ("use_top_move", "Move size"),
                                    ("use_top_sectors", "Top sectors"), ("use_sensex_move", "Sensex move"), ("use_breadth", "Breadth"),
-                                   ("use_spot_open", "Spot vs open"), ("use_open_gap", "Open gap")) if not cfg[key]]
+                                   ("use_spot_open", "Spot vs open"), ("use_open_gap", "Open gap"),
+                                   ("use_candle", "Candle close")) if not cfg[key]]
     orders = (f'<div style="font-size:12px;color:#475569;margin-top:6px">Strike {cfg["itm_points"]} pts ITM · '
               f'{cfg["lots"]} lot ({cfg["lots"] * LOT_SIZE} qty) · max {cfg["max_orders"]} orders a day · window {cfg["start_at"]} - {cfg["end_at"]} · '
               f'wait {cfg["wait_minutes"]} min between entries · {"intraday (MIS)" if cfg["intraday"] else "NRML"}</div>')
