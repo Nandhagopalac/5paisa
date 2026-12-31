@@ -634,9 +634,7 @@ def build_rules(engine=None):
                     rules_log.log({"use_bse": (current["use_bse"], bool(event.value))})
                     rebuild(f"BSE trading switched {'ON' if event.value else 'OFF'} at {datetime.now(trader.core.INDIA_TIME):%H:%M:%S} IST.")
 
-                confirm(f"Switch BSE trading {'ON' if event.value else 'OFF'}?",
-                        "The BSE Sensex rules will be switched on (kite/bse/auto.py then sends real Kite orders)." if event.value else "The BSE Sensex rules will stop being used.",
-                        commit, revert)
+                commit()
 
             bse = {"busy": False}
             with bse_row:
