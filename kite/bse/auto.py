@@ -17,7 +17,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from kite import client
-from kite.bse import report
+from kite.bse import report, stoploss
 from NiceGUI_app import bse_rules
 from Rulebased_trading import config, journal
 
@@ -102,6 +102,7 @@ class BseTrader:
         self.last_line = ""
         self._spot_at, self._spot_last = -999.0, None
         self.auto = True
+        self.after_order = lambda: None   # called right after an entry is sent (the stop-loss watcher then looks at once)
         self.shown = None      # the settings last printed
         self.listed = None     # the pass/fail picture last printed
         self.color = False
@@ -246,8 +247,11 @@ class BseTrader:
             message = str(error) + (" - CHECK the Kite order book before anything else"
                                     if str(error).startswith("no clear answer") else "")
             journal.record(dict(record, result=f"failed: {message}"), self.journal_dir, context)
+            if str(error).startswith("no clear answer"):
+                self.after_order()      # the order may exist: let the watcher check the positions
             return self._wait(f"ORDER FAILED: {text} · {message}")
         journal.record(dict(record, broker_order_id=order_id, result="sent"), self.journal_dir, context)
+        self.after_order()
         return self._wait(f"ORDER SENT: {text} · id {order_id}")
 
 
@@ -265,6 +269,8 @@ def main():
     bot = BseTrader(kite, instruments, practice=args.practice,
                     state_path=STATE.with_name("bse_orders_practice.json") if args.practice else STATE)
     bot.color = report.colors_ok()
+    watcher = stoploss.StopWatcher(kite, practice=args.practice)
+    bot.after_order = watcher.wake.set
     print("KITE · BSE SENSEX · MARKET orders")
     print("Automatic trader · " + ("PRACTICE - NO ORDERS ARE SENT" if args.practice else "LIVE - REAL ORDERS ARE SENT BY ITSELF"))
     try:
@@ -276,6 +282,7 @@ def main():
     for line in report.HOW_IT_WORKS:
         print(f"  • {line}")
     print()
+    watcher.start()
     try:
         while True:
             try:

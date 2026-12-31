@@ -40,6 +40,26 @@ class CliKiteTests(unittest.TestCase):
         with self.assertRaises(client.KiteError):
             kite.day_quote("SENSEX", "BSE")
 
+    def test_stop_loss_limit_order_and_its_modify(self):
+        kite, fake = cli({"orders place": (0, {"order_id": "77"}), "orders modify": (0, {"order_id": "77"})})
+        self.assertEqual(kite.place_order("SENSEX2710082500CE", 20, "SL", price=148.02, trigger=150.0, side="SELL", tag="bsesl",
+                                          exchange="BFO", product="NRML"), "77")
+        line = " ".join(fake.calls[0])
+        for part in ("--order-type SL", "--transaction-type SELL", "--price 148.00", "--trigger-price 150.00", "--confirm"):
+            self.assertIn(part, line)
+        self.assertNotIn("market-protection", line)
+        kite.modify_stop("regular", "77", 210.0, 208.0)
+        self.assertIn("orders modify --order-id 77 --variety regular --trigger-price 210.00 --price 208.00 --confirm",
+                      " ".join(fake.calls[1]))
+        with self.assertRaises(client.KiteError):
+            kite.place_order("X", 20, "SL", price=148.0, side="SELL")   # no trigger
+
+    def test_check_stop_support_reads_the_help(self):
+        good = {"place --help": (0, "--order-type --price --trigger-price"), "modify --help": (0, "--order-id --price --trigger-price")}
+        self.assertIsNone(cli(good)[0].check_stop_support())
+        bad = {"place --help": (0, "--order-type --price"), "modify --help": (0, "--order-id --price --trigger-price")}
+        self.assertIn("--trigger-price", cli(bad)[0].check_stop_support())
+
     def test_ltp_reads_the_price_from_the_keyed_answer(self):
         kite, fake = cli({"market ltp": (0, {"BSE:SENSEX": {"instrument_token": 1, "last_price": 85012.5}})})
         self.assertEqual(kite.ltp("SENSEX", "BSE"), 85012.5)

@@ -40,6 +40,13 @@ def settings_lines(cfg, expiry=None, lot_size=20, auto_on=True, practice=False):
              f"Time limit: last entry {cfg['end_at']}",
              f"Start: no order before {cfg['start_at']}"]
     lines += rules or ["Every BSE rule is switched OFF (orders would go out at once)"]
+    if cfg["sl_enabled"]:
+        trail = (f"trailing from +{cfg['trail_start']} pts, {cfg['trail_points']} behind the high" if cfg["use_trail"] else "no trailing")
+        lines.append(f"Stop loss ON: {cfg['sl_points']} pts below entry (limit {cfg['sl_gap']} lower), "
+                     + (f"target +{cfg['target_points']} pts, " if cfg["target_points"] else "no target, ") + trail
+                     + (f", market sell if it cannot fill for {cfg['exit_seconds']} s" if cfg["exit_seconds"] else ", never sells at market"))
+    else:
+        lines.append("Stop loss OFF (Trading Rules page): no stop is placed")
     lines.append(f"Automatic entry: {'ON' if auto_on else 'OFF'} (blue BSE switch) · {cfg['wait_minutes']} min between entries"
                  f" · all rules must pass 3 looks in a row" + (" · PRACTICE: nothing is sent" if practice else ""))
     return lines

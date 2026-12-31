@@ -700,29 +700,43 @@ def build_rules(engine=None):
                                 controls[on].on_value_change(bse_changed(on, bool, text))
                 with ui.element("div").classes("rules-col"):
                     ui.html('<div class="rules-card" style="color:#1e3a8a">Orders (Zerodha Kite)</div>')
-                    for key, text, kind in (
-                            ("itm_points", "Strike: points ITM (x100)", "int"),
-                            ("lots", f"Lots (1 lot = {bse_rules.LOT_SIZE} qty)", "int"),
-                            ("max_orders", "Max orders a day", "int"),
-                            ("start_at", "Start at", "text"),
-                            ("end_at", "Stop at", "text"),
-                            ("wait_minutes", "Wait between entries (min)", "int"),
-                            ("intraday", "Intraday (MIS), off = NRML", "switch")):
-                        with ui.element("div").classes("rules-line"):
-                            ui.label(text).classes("rules-name")
-                            if kind == "switch":
-                                controls[key] = ui.switch(value=bse_cfg[key]).props("dense color=blue")
-                                controls[key].on_value_change(bse_changed(key, bool, text))
-                                continue
-                            if kind == "int":
-                                controls[key] = ui.number(value=bse_cfg[key], min=0, step=100 if key == "itm_points" else 1
-                                                          ).props("outlined dense").classes("rules-field")
-                                cast = int
-                            else:
-                                controls[key] = ui.input(value=bse_cfg[key]).props("outlined dense").classes("rules-field")
-                                cast = str
-                            for ev in ("blur", "keydown.enter"):
-                                controls[key].on(ev, bse_changed(key, cast, text))
+
+                    def order_lines(items):
+                        for key, text, kind in items:
+                            with ui.element("div").classes("rules-line"):
+                                ui.label(text).classes("rules-name")
+                                if kind == "switch":
+                                    controls[key] = ui.switch(value=bse_cfg[key]).props("dense color=blue")
+                                    controls[key].on_value_change(bse_changed(key, bool, text))
+                                    continue
+                                if kind == "int":
+                                    controls[key] = ui.number(value=bse_cfg[key], min=0, step=100 if key == "itm_points" else 1
+                                                              ).props("outlined dense").classes("rules-field")
+                                    cast = int
+                                else:
+                                    controls[key] = ui.input(value=bse_cfg[key]).props("outlined dense").classes("rules-field")
+                                    cast = str
+                                for ev in ("blur", "keydown.enter"):
+                                    controls[key].on(ev, bse_changed(key, cast, text))
+
+                    order_lines((
+                        ("itm_points", "Strike: points ITM (x100)", "int"),
+                        ("lots", f"Lots (1 lot = {bse_rules.LOT_SIZE} qty)", "int"),
+                        ("max_orders", "Max orders a day", "int"),
+                        ("start_at", "Start at", "text"),
+                        ("end_at", "Stop at", "text"),
+                        ("wait_minutes", "Wait between entries (min)", "int"),
+                        ("intraday", "Intraday (MIS), off = NRML", "switch")))
+                    ui.html('<div class="rules-card" style="color:#b91c1c;margin-top:8px">Stop loss and profit (option points)</div>')
+                    order_lines((
+                        ("sl_enabled", "Stop loss ON (placed right after the entry)", "switch"),
+                        ("sl_points", "Stop loss: points below entry", "int"),
+                        ("sl_gap", "Stop limit: points below the trigger", "int"),
+                        ("target_points", "Profit target: points above entry (0 = none)", "int"),
+                        ("use_trail", "Trailing stop ON", "switch"),
+                        ("trail_start", "Trailing starts at +points", "int"),
+                        ("trail_points", "Trail: points behind the high", "int"),
+                        ("exit_seconds", "Sell at market if the stop cannot fill (sec, 0 = never)", "int")))
         ui.element("div").style("height:70px")   # room under the fixed save bar
         refresh_state()
 

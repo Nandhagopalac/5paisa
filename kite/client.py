@@ -128,8 +128,9 @@ class Kite:
         return str(self._send("DELETE", f"/orders/{variety}/{order_id}")["order_id"])
 
     def place_order(self, symbol, qty, order_type="MARKET", price=None, intraday=False, side="BUY", tag="fp",
-                    exchange="NFO", product=None):
-        """Send one regular order on NFO. MARKET carries the market protection Zerodha requires; LIMIT needs a price."""
+                    exchange="NFO", product=None, trigger=None):
+        """Send one regular order on NFO. MARKET carries the market protection Zerodha requires; LIMIT needs a price;
+        SL (stop-loss limit) needs a trigger and a price."""
         order_type = order_type.upper()
         body = {"exchange": exchange, "tradingsymbol": symbol, "transaction_type": side, "quantity": int(qty),
                 "product": product or ("MIS" if intraday else "NRML"), "order_type": order_type, "validity": "DAY", "tag": tag[:20]}
@@ -137,11 +138,27 @@ class Kite:
             if not price or price <= 0:
                 raise KiteError("a limit order needs a price")
             body["price"] = f"{round(round(float(price) / 0.05) * 0.05, 2):.2f}"
+        elif order_type == "SL":
+            if not (price and trigger and price > 0 and trigger > 0):
+                raise KiteError("a stop-loss limit order needs a trigger price and a price")
+            body["price"], body["trigger_price"] = _tick(price), _tick(trigger)
         elif order_type == "MARKET":
             body["market_protection"] = self.config["market_protection"]
         else:
             raise KiteError(f"unsupported order type {order_type}")
         return str(self._send("POST", "/orders/regular", data=body)["order_id"])
+
+    def modify_stop(self, variety, order_id, trigger, price):
+        """Move a pending stop-loss limit order (same order id)."""
+        data = {"order_type": "SL", "trigger_price": _tick(trigger), "price": _tick(price)}
+        return str(self._send("PUT", f"/orders/{variety}/{order_id}", data=data)["order_id"])
+
+    def check_stop_support(self):
+        return None   # the API always has trigger_price
+
+
+def _tick(value):
+    return f"{round(round(float(value) / 0.05) * 0.05, 2):.2f}"
 
 
 def option_symbol(instruments, side, strike, expiry):

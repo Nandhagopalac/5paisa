@@ -24,6 +24,15 @@ DEFAULTS = {
     "start_at": "09:20", "end_at": "15:15",
     "wait_minutes": 1,        # between two entries
     "intraday": True,         # MIS (closes by itself at the broker's cut-off) instead of NRML
+    # stop loss and profit (used by kite/bse/stoploss.py, which runs inside the BSE trader window)
+    "sl_enabled": False,      # master switch: off = the watcher touches nothing
+    "sl_points": 50,          # stop trigger = entry price - this many option points
+    "sl_gap": 2,              # stop LIMIT price = trigger - this many points
+    "target_points": 100,     # sell at market when the option is this many points above entry (0 = no target)
+    "use_trail": True,        # trailing: the stop follows the highest price up, never down
+    "trail_start": 50,        # trailing starts once the option is this many points above entry
+    "trail_points": 50,       # and then stays this many points behind the highest price
+    "exit_seconds": 5,        # price stays below the stop-limit this long (stop did not fill): sell at market (0 = never)
 }
 
 
@@ -57,6 +66,9 @@ def load(path=None):
     cfg["lots"] = min(max(int(cfg["lots"]), 1), 50)
     cfg["max_orders"] = min(max(int(cfg["max_orders"]), 1), 50)
     cfg["wait_minutes"] = min(max(int(cfg["wait_minutes"]), 0), 120)
+    for key, low, high in (("sl_points", 1, 5000), ("sl_gap", 0, 200), ("target_points", 0, 10000), ("trail_start", 0, 5000),
+                           ("trail_points", 1, 5000), ("exit_seconds", 0, 300)):
+        cfg[key] = min(max(int(cfg[key]), low), high)
     for key in ("start_at", "end_at"):
         if not valid_time(cfg[key]):
             cfg[key] = DEFAULTS[key]
@@ -194,6 +206,13 @@ def table_html(cfg):
     orders = (f'<div style="font-size:12px;color:#475569;margin-top:6px">Strike {cfg["itm_points"]} pts ITM · '
               f'{cfg["lots"]} lot ({cfg["lots"] * LOT_SIZE} qty) · max {cfg["max_orders"]} orders a day · window {cfg["start_at"]} - {cfg["end_at"]} · '
               f'wait {cfg["wait_minutes"]} min between entries · {"intraday (MIS)" if cfg["intraday"] else "NRML"}</div>')
+    if cfg["sl_enabled"]:
+        trail = f' · trailing: from +{cfg["trail_start"]}, {cfg["trail_points"]} behind the high' if cfg["use_trail"] else " · no trailing"
+        target = f'target +{cfg["target_points"]}' if cfg["target_points"] else "no target"
+        orders += (f'<div style="font-size:12px;color:#475569;margin-top:2px">Stop loss ON: {cfg["sl_points"]} pts below entry '
+                   f'(limit {cfg["sl_gap"]} lower) · {target}{trail}</div>')
+    else:
+        orders += '<div style="font-size:12px;color:#94a3b8;margin-top:2px">Stop loss OFF: no stop is placed</div>'
     tail = orders + (f'<div style="font-size:12px;color:#94a3b8;margin-top:4px">Switched off: {", ".join(off)}</div>' if off else "")
     return f"<table>{head}{body}</table>{tail}" if rows else '<i style="font-size:12px;color:#64748b">every BSE rule is switched off</i>'
 
