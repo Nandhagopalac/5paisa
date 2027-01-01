@@ -91,6 +91,23 @@ async def open_browser_if_needed(url, connected, opener=None, wait=WAIT_FOR_OLD_
     return True
 
 
+def wait_for_port(port, seconds=15.0, sleep=time.sleep, clock=time.monotonic):
+    """True when nothing is using the port (after a restart the old copy needs a moment to let go of it)."""
+    import socket
+    deadline = clock() + seconds
+    while True:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 0)
+            try:
+                probe.bind(("0.0.0.0", port))
+                return True
+            except OSError:
+                pass
+        if clock() >= deadline:
+            return False
+        sleep(0.5)
+
+
 def main():
     global engine
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -101,6 +118,10 @@ def main():
     parser.add_argument("--auto-restart", action="store_true",
                         help="restart by itself when the program files change (use start_nicegui.cmd, which loops)")
     args = parser.parse_args()
+    if not wait_for_port(args.port):
+        print(f"\nPort {args.port} is already in use: another copy of this dashboard is still running.\n"
+              f"Close its window (or run NiceGUI_app\\start_nicegui.cmd, which closes it for you), then start again.")
+        raise SystemExit(1)
     quiet_py5paisa.quiet()   # no 'Success' line for every request
     logging.getLogger("streamlit").setLevel(logging.ERROR)   # the 'No runtime found' notice is harmless
     engine = Engine(feed=args.feed, record=False if (args.no_record or args.feed == "demo") else None)
