@@ -492,22 +492,32 @@ class Engine:
 
     def _share_bse(self, now, stocks):
         """Write the 30 Sensex stocks for the BSE trader (kite/bse/auto.py), about twice a second. Same guards as the NIFTY
-        file: never demo prices, never saved (old) prices, never when the market is closed."""
-        if self.feed == "demo" or self.stocks_asof or time.monotonic() - getattr(self, "_bse_shared_at", 0.0) < 0.5:
-            return
-        if not self._market(now)[0]:
+        file: never demo prices, never saved (old) prices, never when the market is closed. When it cannot, it writes WHY
+        (no prices) so the trader window can say it."""
+        if time.monotonic() - getattr(self, "_bse_shared_at", 0.0) < 0.5:
             return
         self._bse_shared_at = time.monotonic()
         try:
+            if self.feed == "demo":
+                return sensex_view.write_status("the dashboard runs on DEMO prices (start it without --feed demo)", time.time())
+            if self.stocks_asof:
+                return sensex_view.write_status(f"the dashboard shows SAVED prices from {self.stocks_asof}, not live ones "
+                                                f"(websocket: {self.ws_status})", time.time())
+            if not self._market(now)[0]:
+                return sensex_view.write_status(f"the dashboard says the market is closed ({self._market(now)[1]})", time.time())
             if time.monotonic() - getattr(self, "_bse_weights_at", -999.0) > 30:
                 self._bse_weights, _ = sensex_view.load_weights()
                 self._bse_weights_at = time.monotonic()
             rows = sensex_view.sensex_rows(stocks, self._bse_weights)
             if len(rows) < 28:   # too few prices to judge the Sensex
-                return
+                return sensex_view.write_status(f"only {len(rows)} of the 30 Sensex stocks have a live price (28 are needed); "
+                                                f"websocket: {self.ws_status}", time.time())
             sensex_view.write_feed(rows, time.time())
-        except Exception:  # noqa: BLE001 - the dashboard must go on
-            pass
+        except Exception as error:  # noqa: BLE001 - the dashboard must go on
+            try:
+                sensex_view.write_status(f"the dashboard could not prepare the Sensex prices: {error}", time.time())
+            except Exception:  # noqa: BLE001
+                pass
 
     SF_OPEN_PATH = Path(__file__).resolve().parents[1] / "data" / "history" / "sf_day_open.json"
 

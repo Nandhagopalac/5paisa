@@ -197,11 +197,17 @@ class FeedWriterTests(unittest.TestCase):
         sensex_view.FEED_PATH = path
         try:
             def fake(feed="websocket", asof=None, open_=True):
-                return SimpleNamespace(feed=feed, stocks_asof=asof, _market=lambda now: (open_, "Open"))
+                return SimpleNamespace(feed=feed, stocks_asof=asof, ws_status="connected", _market=lambda now: (open_, "Open"))
             run = lambda e: engine.Engine._share_bse(e, None, stocks)
-            for e in (fake("demo"), fake(asof="24-Dec"), fake(open_=False)):
+            for e, word in ((fake("demo"), "DEMO"), (fake(asof="24-Dec"), "SAVED"), (fake(open_=False), "closed")):
                 run(e)
-                self.assertFalse(path.exists())
+                data = json.loads(path.read_text())   # never prices, but the reason is written for the trader window
+                self.assertEqual(data["rows"], [])
+                self.assertIn(word, data["note"])
+                rows_, why = bse_auto.read_feed(path)
+                self.assertIsNone(rows_)
+                self.assertIn(word, why)
+                path.unlink()
             run(fake())
             self.assertEqual(len(json.loads(path.read_text())["rows"]), 30)
         finally:

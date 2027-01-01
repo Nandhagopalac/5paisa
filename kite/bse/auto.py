@@ -61,6 +61,8 @@ def read_feed(path=FEED, now=None):
     age = (now if now is not None else time.time()) - float(data.get("ts") or 0)
     if age > MAX_AGE or age < -MAX_AGE:
         return None, f"Sensex prices are {age:.0f} s old (NiceGUI app stopped, or market closed)"
+    if data.get("note"):
+        return None, f"no live Sensex prices - {data['note']}"
     if not data.get("market_open"):
         return None, "market closed"
     return data.get("rows") or None, "no rows"

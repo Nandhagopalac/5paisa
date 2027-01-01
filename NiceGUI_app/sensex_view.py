@@ -94,6 +94,17 @@ def write_feed(rows, stamp, path=None):
     os.replace(tmp, path)
 
 
+def write_status(note, stamp, path=None):
+    """No prices to give: write WHY into the same file, so the BSE trader window can say it (it never gets prices from here)."""
+    import json
+    import os
+    path = Path(path or FEED_PATH)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"ts": stamp, "market_open": False, "rows": [], "note": note}), encoding="utf-8")
+    os.replace(tmp, path)
+
+
 def sample(stocks, now=None):
     """Keep the impact of every Sensex stock (once a second) for the 5-minute chart. Called by the engine on every price cycle."""
     now = time.monotonic() if now is None else now
