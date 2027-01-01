@@ -31,6 +31,7 @@ EXIT_SECONDS = 5          # price below the stop limit this long: sell at market
 OPTION = re.compile(r"^SENSEX\d.*(CE|PE)$")
 GAP_POINTS = 2             # the stop LIMIT price is this many points below the trigger
 LOCK_FILE = Path(__file__).resolve().parents[1] / "data" / "history" / "kite_stoploss.lock"
+LATCH = Path(__file__).resolve().parents[1] / "data" / "history" / "bse_max_loss_hit.json"   # written when the day's loss limit is hit
 _LOCK = []
 FINAL = ("COMPLETE", "CANCELLED", "REJECTED")
 TICK = 0.05
@@ -53,7 +54,34 @@ def load_settings():
     """The stop-loss part of the blue BSE box of the Trading Rules page, as a dict."""
     s = bse_rules.load()
     return {"sl_enabled": s["sl_enabled"], "sl_points": s["sl_points"], "sl_gap": GAP_POINTS, "sl_target": s["sl_target"],
-            "sl_trail": s["sl_trail"]}
+            "sl_trail": s["sl_trail"], "max_loss": s["max_loss"]}
+
+
+def position_pnl(position):
+    """Booked + open profit/loss of one position in rupees: Kite's own "pnl" when it is given, else worked out from the values."""
+    if position.get("pnl") is not None:
+        return number(position.get("pnl"))
+    qty, last = number(position.get("quantity")), number(position.get("last_price"))
+    if "buy_value" in position and "sell_value" in position:
+        return number(position["sell_value"]) - number(position["buy_value"]) + qty * last
+    return qty * (last - number(position.get("average_price"))) if last else 0.0
+
+
+def write_latch(day, pnl, limit, at, path=LATCH):
+    import json
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    Path(path).write_text(json.dumps({"day": day, "pnl": round(pnl, 2), "limit": limit, "at": at}), encoding="utf-8")
+
+
+def loss_latch(day, limit, path=LATCH):
+    """The record of today's loss-limit hit, or None. It counts while the limit on the page is still that one or lower;
+    a higher limit (or 0 = off) on the page lets trading go on."""
+    import json
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if data.get("day") == day and limit and 0 < limit <= number(data.get("limit")) else None
 
 
 def try_lock(path=LOCK_FILE):
@@ -96,8 +124,10 @@ def pending_qty(order):
 
 
 class StopWatcher:
-    def __init__(self, kite, loader=load_settings, say=console.say, practice=False, clock=time.monotonic):
+    def __init__(self, kite, loader=load_settings, say=console.say, practice=False, clock=time.monotonic, latch_path=LATCH):
         self.kite, self.loader, self.say, self.practice, self.clock = kite, loader, say, practice, clock
+        self.latch_path = latch_path
+        self.loss_sold = {}        # tradingsymbol -> time of the one market sell sent because of the loss limit
         self.state = {}            # tradingsymbol -> {"high", "below", "tries", "exited"}
         self.wake = threading.Event()
         self.last_line = ""
@@ -115,6 +145,8 @@ class StopWatcher:
             cfg = self.loader()
         except (OSError, ValueError) as error:
             self.note(f"rules file unreadable ({error}): nothing is placed or changed")
+            return
+        if cfg.get("max_loss") and "09:15" <= f"{now:%H:%M}" <= "15:30" and self._loss_guard(cfg, now):
             return
         if not cfg["sl_enabled"]:
             self.note("stop loss is OFF (Trading Rules page): nothing is placed or changed")
@@ -145,6 +177,48 @@ class StopWatcher:
             self._protect(position, orders, cfg)
         if not positions:
             self.note("no BSE option position to protect")
+
+    def _loss_guard(self, cfg, now):
+        """The daily loss limit, whatever the stop-loss switch says. True = the limit is hit: everything is being closed."""
+        limit, day = cfg["max_loss"], f"{now:%Y-%m-%d}"
+        try:
+            everything = [p for p in self.kite.positions()
+                          if p.get("exchange") == "BFO" and OPTION.match(str(p.get("tradingsymbol", "")))]
+        except client.KiteError as error:
+            self.note(f"!! cannot read Kite to check the daily loss limit ({error})")
+            return bool(loss_latch(day, limit, self.latch_path))
+        hit = loss_latch(day, limit, self.latch_path)
+        if not hit:
+            pnl = sum(position_pnl(p) for p in everything)
+            if pnl > -limit:
+                return False
+            hit = {"pnl": pnl, "limit": limit, "at": f"{now:%H:%M:%S}"}
+            self.say(f"\n{now:%H:%M:%S}  !! DAILY LOSS LIMIT HIT: {pnl:+,.0f} Rs (limit -{limit:,}) · selling ALL Sensex option positions at market, "
+                     f"no new entry today\n")
+            if not self.practice:
+                write_latch(day, pnl, limit, f"{now:%H:%M:%S}", self.latch_path)
+        longs = [p for p in everything if int(number(p.get("quantity"))) > 0]
+        if not longs:
+            self.note(f"daily loss limit hit at {hit['at']} ({number(hit['pnl']):+,.0f} Rs): every position is closed, no new entry today")
+            return True
+        try:
+            orders = self.kite.orders()
+        except client.KiteError as error:
+            self.note(f"!! cannot read the Kite orders ({error}): loss-limit exit waits for the next try")
+            return True
+        for position in longs:
+            symbol, exchange = position["tradingsymbol"], position.get("exchange")
+            if symbol in self.loss_sold:   # sent once, never again
+                if self.clock() - self.loss_sold[symbol] > 60:
+                    self.note(f"!! {symbol} is STILL OPEN after the market sell: CLOSE IT BY HAND in Kite")
+                continue
+            sells = [o for o in orders if is_open(o) and o.get("tradingsymbol") == symbol
+                     and str(o.get("transaction_type")).upper() == "SELL"]
+            mine = [o for o in sells if is_ours(o)]
+            others = sum(pending_qty(o) for o in sells if not is_ours(o))
+            self.loss_sold[symbol] = self.clock()
+            self._exit(symbol, exchange, position.get("product") or "NRML", mine, {}, f"daily loss limit -{limit:,} Rs hit", others)
+        return True
 
     @staticmethod
     def _is_sensex_long(position):
@@ -249,7 +323,7 @@ class StopWatcher:
         except client.KiteError as error:
             self.note(f"stop {order.get('order_id')} not cancelled ({error})")
 
-    def _exit(self, symbol, exchange, product, mine, st, why):
+    def _exit(self, symbol, exchange, product, mine, st, why, others=0):
         """Cancel our stop, check the position is still there, sell what is left at market. Sent once, never retried."""
         st["exited"] = self.clock()
         if self.practice:
@@ -266,8 +340,9 @@ class StopWatcher:
         except client.KiteError as error:
             self.note(f"!! {symbol}: could not check the position before the market sell ({error}) · CHECK the Kite order book")
             return
+        left -= others      # a sell order that is not ours already covers part of it: never sell twice (it would open a short)
         if left <= 0:
-            self.note(f"{symbol}: position already closed ({why})")
+            self.note(f"{symbol}: position already closed or covered by another sell order ({why})")
             return
         try:
             order_id = self.kite.place_order(symbol, left, "MARKET", side="SELL", tag=TAG + "x", exchange=exchange, product=product)

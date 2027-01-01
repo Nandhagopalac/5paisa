@@ -135,6 +135,7 @@ class BseTrader:
         self.shown = None      # the settings last printed
         self.listed = None     # the pass/fail picture last printed
         self.color = False
+        self.loss_path = Path(state_path).with_name("bse_max_loss_hit.json")   # written by the stop-loss watcher when the day's loss limit is hit
 
     def _say(self, text):
         if text != self.last_line:    # print only when something changed
@@ -166,6 +167,8 @@ class BseTrader:
                      (state["count"] < cfg["max_orders"], "Orders today", f"{state['count']} of max {cfg['max_orders']}"),
                      (waited is None or waited >= cfg["wait_minutes"], "Gap since last entry",
                       "no entry yet today" if waited is None else f"{waited:.0f} of {cfg['wait_minutes']} min"),
+                     (not stoploss.loss_latch(f"{now:%Y-%m-%d}", cfg["max_loss"], self.loss_path), "Daily loss limit",
+                      f"Rs {cfg['max_loss']:,} max, not hit" if cfg["max_loss"] else "off"),
                      (bool(rows), "Live Sensex prices", "arriving" if rows else why)]
             names = bse_rules.rule_names(cfg, with_spot=True)
             lean = None
@@ -208,6 +211,9 @@ class BseTrader:
             return self._wait("outside market hours")
         if not (cfg["start_at"] <= clock <= cfg["end_at"]):
             return self._wait(f"outside the BSE window {cfg['start_at']} - {cfg['end_at']}")
+        hit = stoploss.loss_latch(f"{now:%Y-%m-%d}", cfg["max_loss"], self.loss_path)
+        if hit:
+            return self._wait(f"daily loss limit hit at {hit['at']} ({hit['pnl']:+,.0f} Rs, limit -{hit['limit']:,}): no new entry today")
         if not rows:
             return self._wait(why)
         decision = bse_rules.decision(rows, cfg, True, spot, need_spot=True)

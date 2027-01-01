@@ -120,6 +120,15 @@ class BseAutoTests(unittest.TestCase):
             row = next((r for r in table.splitlines() if label in r), "")
             self.assertRegex(row, r"\| +(YES|NO) \| +(YES|NO) \|", label)
 
+    def test_no_new_entry_after_the_daily_loss_limit_was_hit(self):
+        from kite import stoploss
+        self.write_feed(self.DOWN)
+        bot = self.bot()
+        stoploss.write_latch("2026-12-24", -1200, 1000, "10:30:00", bot.loss_path)
+        out = self.looks(bot, 5)
+        self.assertIn("daily loss limit hit at 10:30:00", out)
+        self.assertEqual(self.kite.orders, [])
+
     def test_nothing_when_bse_trading_is_off_or_prices_are_old_or_outside_the_window(self):
         self.write_feed(self.DOWN)
         self.assertIn("OFF", self.looks(self.bot(on=False), 5))

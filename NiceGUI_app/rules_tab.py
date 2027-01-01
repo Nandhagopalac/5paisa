@@ -749,7 +749,8 @@ def build_rules(engine=None):
                         ("sl_enabled", "Stop loss ON", "switch"),
                         ("sl_points", "Stop points: below entry", "int"),
                         ("sl_target", "Profit target: points above entry (0 = none)", "int"),
-                        ("sl_trail", "Trailing stop ON (follows the high)", "switch")))
+                        ("sl_trail", "Trailing stop ON (follows the high)", "switch"),
+                        ("max_loss", "Max loss a day, Rs (0 = off): then CLOSE ALL at market", "int")))
         ui.element("div").style("height:70px")   # room under the fixed save bar
         refresh_state()
 

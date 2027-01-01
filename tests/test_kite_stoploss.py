@@ -287,3 +287,69 @@ class StopTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DailyLossTests(unittest.TestCase):
+    def make(self, kite, limit=1000, **settings):
+        import tempfile
+        self.latch = tempfile.mkdtemp() + "/hit.json"
+        self.cfg = {**DEFAULTS, "max_loss": limit, **settings}
+        self.out = []
+        return stoploss.StopWatcher(kite, loader=lambda: self.cfg, say=self.out.append, clock=lambda: 1000.0, latch_path=self.latch)
+
+    @staticmethod
+    def losing(pnl, qty=20):
+        kite = Fake(qty=qty, entry=200.0, ltp=200.0)
+        kite.pos[0]["pnl"] = pnl
+        return kite
+
+    def test_below_the_limit_nothing_extra_happens(self):
+        kite = self.losing(-848.75)
+        self.make(kite).cycle(NOW)
+        self.assertFalse([o for o in kite.sent if o["type"] == "MARKET"])
+
+    def test_at_the_limit_everything_is_sold_at_market_once_even_with_stop_loss_off(self):
+        kite = self.losing(-1000.0)
+        watcher = self.make(kite, sl_enabled=False)
+        watcher.cycle(NOW)
+        sells = [o for o in kite.sent if o["type"] == "MARKET"]
+        self.assertEqual([(o["side"], o["qty"], o["symbol"], o["exchange"]) for o in sells], [("SELL", 20, SYM, "BFO")])
+        kite.pos = [{"exchange": "BFO", "tradingsymbol": SYM, "quantity": 20, "average_price": 200.0, "product": "NRML", "pnl": -1000.0}]
+        watcher.cycle(NOW)                       # still shown as open: it is NOT sent again
+        self.assertEqual(len([o for o in kite.sent if o["type"] == "MARKET"]), 1)
+        self.assertIsNotNone(stoploss.loss_latch("2026-12-31", 1000, self.latch))
+
+    def test_our_stop_is_cancelled_first_and_an_order_of_someone_else_is_not_sold_twice(self):
+        kite = self.losing(-1500.0)
+        kite.book = [stop_order(150.0)]
+        self.make(kite).cycle(NOW)
+        self.assertEqual(kite.cancelled, ["S1"])
+        kite = self.losing(-1500.0)
+        kite.book = [stop_order(150.0, qty=20, tag="mine", order_id="X9")]   # 20 qty already being sold by an order that is not ours
+        self.make(kite).cycle(NOW)
+        self.assertFalse([o for o in kite.sent if o["type"] == "MARKET"])
+
+    def test_booked_loss_of_closed_trades_counts_too(self):
+        kite = self.losing(-200.0)
+        kite.pos.append({"exchange": "BFO", "tradingsymbol": "SENSEX2710082400PE", "quantity": 0, "average_price": 0.0, "pnl": -850.0})
+        self.make(kite).cycle(NOW)
+        self.assertTrue([o for o in kite.sent if o["type"] == "MARKET"])
+
+    def test_off_practice_and_pnl_from_values(self):
+        kite = self.losing(-5000.0)
+        self.make(kite, limit=0).cycle(NOW)
+        self.assertFalse([o for o in kite.sent if o["type"] == "MARKET"])
+        kite = self.losing(-5000.0)
+        watcher = self.make(kite)
+        watcher.practice = True
+        watcher.cycle(NOW)
+        self.assertEqual(kite.sent, [])
+        self.assertEqual(stoploss.position_pnl({"quantity": 25, "last_price": 510.2, "buy_value": 13587.5, "sell_value": 0}), 25 * 510.2 - 13587.5)
+
+    def test_raising_the_limit_on_the_page_lets_trading_go_on(self):
+        stoploss.write_latch("2026-12-31", -1100, 1000, "11:00:00", self.make(Fake()).latch_path)
+        self.assertIsNotNone(stoploss.loss_latch("2026-12-31", 1000, self.latch))
+        self.assertIsNotNone(stoploss.loss_latch("2026-12-31", 500, self.latch))
+        self.assertIsNone(stoploss.loss_latch("2026-12-31", 2000, self.latch))
+        self.assertIsNone(stoploss.loss_latch("2026-12-31", 0, self.latch))
+        self.assertIsNone(stoploss.loss_latch("2027-01-01", 1000, self.latch))

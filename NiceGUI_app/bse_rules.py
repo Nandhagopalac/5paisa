@@ -30,6 +30,7 @@ DEFAULTS = {
     "sl_enabled": False,      # off = the watcher places and changes nothing
     "sl_points": 50,          # stop trigger = entry price - this many points
     "sl_target": 100,         # sell at market this many points above the entry (0 = no target)
+    "max_loss": 1000,         # Rs: when the day's loss on the Sensex option positions reaches this, everything is sold at market (0 = off)
     "sl_trail": True,         # the stop follows the highest price up, sl_points behind it (never down)
 }
 
@@ -68,6 +69,7 @@ def load(path=None):
     cfg["candle_high_minutes"] = min(max(int(cfg["candle_high_minutes"]), 1), 120)
     cfg["sl_points"] = min(max(int(cfg["sl_points"]), 1), 5000)
     cfg["sl_target"] = min(max(int(cfg["sl_target"]), 0), 10000)
+    cfg["max_loss"] = min(max(int(cfg["max_loss"]), 0), 10000000)
     for key in ("start_at", "end_at"):
         if not valid_time(cfg[key]):
             cfg[key] = DEFAULTS[key]
@@ -230,6 +232,9 @@ def table_html(cfg):
                    f'{"target +" + str(cfg["sl_target"]) + " pts" if cfg["sl_target"] else "no target"}</div>')
     else:
         orders += '<div style="font-size:12px;color:#94a3b8;margin-top:2px">Stop loss OFF: no stop is placed</div>'
+    orders += (f'<div style="font-size:12px;color:#b91c1c;margin-top:2px">Max loss a day: Rs {cfg["max_loss"]:,} then CLOSE ALL at market</div>'
+               if cfg["max_loss"] else
+               '<div style="font-size:12px;color:#94a3b8;margin-top:2px">Max loss a day: OFF</div>')
     tail = orders + (f'<div style="font-size:12px;color:#94a3b8;margin-top:4px">Switched off: {", ".join(off)}</div>' if off else "")
     return f"<table>{head}{body}</table>{tail}" if rows else '<i style="font-size:12px;color:#64748b">every BSE rule is switched off</i>'
 
