@@ -54,7 +54,7 @@ class Fake:
 
 
 def stop_order(trigger, qty=20, tag=stoploss.TAG, order_id="S1"):
-    return {"order_id": order_id, "status": "TRIGGER PENDING", "tradingsymbol": SYM, "transaction_type": "SELL", "order_type": "SL",
+    return {"order_id": order_id, "status": "TRIGGER PENDING", "exchange": "BFO", "tradingsymbol": SYM, "transaction_type": "SELL", "order_type": "SL",
             "quantity": qty, "pending_quantity": qty, "trigger_price": trigger, "price": trigger - 2, "tag": tag, "variety": "regular"}
 
 
@@ -325,9 +325,18 @@ class DailyLossTests(unittest.TestCase):
         self.make(kite).cycle(NOW)
         self.assertEqual(kite.cancelled, ["S1"])
         kite = self.losing(-1500.0)
-        kite.book = [stop_order(150.0, qty=20, tag="mine", order_id="X9")]   # 20 qty already being sold by an order that is not ours
+        kite.book = [stop_order(150.0, qty=20, tag="mine", order_id="X9")]   # a sell order that is not ours: cancelled too, then ONE sell
         self.make(kite).cycle(NOW)
-        self.assertFalse([o for o in kite.sent if o["type"] == "MARKET"])
+        self.assertEqual(kite.cancelled, ["X9"])
+        self.assertEqual(len([o for o in kite.sent if o["type"] == "MARKET"]), 1)
+
+    def test_a_stop_without_an_exchange_field_is_still_cancelled(self):
+        kite = self.losing(-1500.0)
+        order = stop_order(150.0)
+        del order["exchange"]
+        kite.book = [order]
+        self.make(kite).cycle(NOW)
+        self.assertEqual(kite.cancelled, ["S1"])
 
     def test_booked_loss_of_closed_trades_counts_too(self):
         kite = self.losing(-200.0)

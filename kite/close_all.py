@@ -53,13 +53,17 @@ def _read(kite):
         return orders.result(), positions.result()
 
 
-def close_all(kite, dry_run=False, out=print):
+def close_all(kite, dry_run=False, out=print, only=None):
     """Cancel all orders AND close all positions in the same moment (one batch, everything at once), then check and repeat
-    once if something is left (that also buys back anything a stop sold at the same moment). Returns how many things failed."""
+    once if something is left (that also buys back anything a stop sold at the same moment). Returns how many things failed.
+    only(exchange, symbol) -> bool limits it to some instruments (the daily loss limit closes the Sensex options only)."""
     started = time.perf_counter()
     failed = 0
     for round_number in (1, 2):
         raw_orders, raw_positions = _read(kite)
+        if only is not None:
+            raw_orders = [o for o in raw_orders if only(o.get("exchange"), o.get("tradingsymbol"))]
+            raw_positions = [p for p in raw_positions if only(p.get("exchange"), p.get("tradingsymbol"))]
         orders, positions = open_orders(raw_orders), exits(raw_positions)
         if not orders and not positions:
             out("Nothing open." if round_number == 1 else "Everything is closed.")
