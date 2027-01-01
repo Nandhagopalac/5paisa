@@ -165,6 +165,39 @@ class CloseAllTests(unittest.TestCase):
         self.assertEqual(dry.calls, [])
 
 
+class CloseAllNeverSellsTwiceTests(unittest.TestCase):
+    class Lagging:
+        """Kite's position list still shows the old quantity after the sell (as it did on 1 Jan 2027)."""
+        def __init__(self, status="COMPLETE"):
+            self.status, self.sent, self.cancelled, self.n = status, [], [], 0
+        def orders(self):
+            return [{"order_id": f"M{i}", "status": self.status, "tradingsymbol": "L", "exchange": "NFO", "tag": "closeall"}
+                    for i in range(1, self.n + 1)]
+        def positions(self):
+            return [{"exchange": "NFO", "tradingsymbol": "L", "quantity": 65, "product": "NRML"}]
+        def cancel_order(self, variety, order_id):
+            self.cancelled.append(order_id)
+        def place_order(self, symbol, qty, order_type, side, exchange, product, tag, **kw):
+            self.n += 1
+            self.sent.append((symbol, qty, side))
+            return f"M{self.n}"
+
+    def test_a_sell_that_is_not_yet_in_the_position_list_is_not_sent_again(self):
+        from kite import close_all
+        kite, lines = self.Lagging(), []
+        with mock.patch("kite.close_all.time.sleep"):
+            close_all.close_all(kite, out=lines.append)
+        self.assertEqual(kite.sent, [("L", 65, "SELL")])
+        self.assertTrue(any("Everything is closed" in x for x in lines))
+
+    def test_a_rejected_sell_is_sent_again_once(self):
+        from kite import close_all
+        kite = self.Lagging(status="REJECTED")
+        with mock.patch("kite.close_all.time.sleep"):
+            close_all.close_all(kite, out=lambda x: None)
+        self.assertEqual(kite.sent, [("L", 65, "SELL"), ("L", 65, "SELL")])
+
+
 class JournalBrokerTests(unittest.TestCase):
     def setUp(self):
         from Rulebased_trading import journal

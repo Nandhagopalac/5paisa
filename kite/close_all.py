@@ -53,18 +53,34 @@ def _read(kite):
         return orders.result(), positions.result()
 
 
+def signed(side, qty):
+    return qty if side == "BUY" else -qty
+
+
 def close_all(kite, dry_run=False, out=print, only=None):
     """Cancel all orders AND close all positions in the same moment (one batch, everything at once), then check and repeat
-    once if something is left (that also buys back anything a stop sold at the same moment). Returns how many things failed.
-    only(exchange, symbol) -> bool limits it to some instruments (the daily loss limit closes the Sensex options only)."""
+    once if something is really left. The check never sells a position twice: Kite's position list can still show the old
+    quantity a moment after the fill, so what this run already sent (and Kite did not reject) is counted as done.
+    Returns how many things failed. only(exchange, symbol) -> bool limits it to some instruments."""
     started = time.perf_counter()
     failed = 0
+    sent = {}        # (exchange, symbol) -> [(order_id, signed qty)] of the market orders this run sent
     for round_number in (1, 2):
         raw_orders, raw_positions = _read(kite)
         if only is not None:
             raw_orders = [o for o in raw_orders if only(o.get("exchange"), o.get("tradingsymbol"))]
             raw_positions = [p for p in raw_positions if only(p.get("exchange"), p.get("tradingsymbol"))]
-        orders, positions = open_orders(raw_orders), exits(raw_positions)
+        status = {str(o.get("order_id")): str(o.get("status", "")).upper() for o in raw_orders}
+        orders = open_orders(raw_orders)
+        if round_number == 2:   # our own sells are alive orders now (or filled): never cancel them, never count them twice
+            ours = {oid for ids in sent.values() for oid, _ in ids}
+            orders = [o for o in orders if o[1] not in ours]
+        positions = []
+        for exchange, symbol, side, qty, product in exits(raw_positions):
+            done = sum(q for oid, q in sent.get((exchange, symbol), []) if status.get(oid, "") not in ("REJECTED", "CANCELLED"))
+            left = signed("BUY" if side == "SELL" else "SELL", qty) + done      # position as it will be once our sends are booked
+            if left:
+                positions.append((exchange, symbol, "SELL" if left > 0 else "BUY", abs(left), product))
         if not orders and not positions:
             out("Nothing open." if round_number == 1 else "Everything is closed.")
             break
@@ -75,13 +91,15 @@ def close_all(kite, dry_run=False, out=print, only=None):
         if dry_run:
             out("Dry run: nothing sent.")
             return 0
-        jobs = [(f"cancel {o[2]}", lambda o=o: kite.cancel_order(o[0], o[1])) for o in orders]
+        jobs = [(f"cancel {o[2]}", lambda o=o: kite.cancel_order(o[0], o[1]), None) for o in orders]
         jobs += [(f"close {x[2]} {x[3]} {x[1]}",
-                  lambda x=x: kite.place_order(x[1], x[3], "MARKET", side=x[2], exchange=x[0], product=x[4], tag="closeall"))
-                 for x in positions]
+                  lambda x=x: kite.place_order(x[1], x[3], "MARKET", side=x[2], exchange=x[0], product=x[4], tag="closeall"),
+                  (x[0], x[1], signed(x[2], x[3]))) for x in positions]
         results = _run(lambda job: job[0], jobs, lambda job: job[1]())
-        for text, ok, message in results:
+        for job, (text, ok, message) in zip(jobs, results):
             out(f"  {'OK    ' if ok else 'FAILED'} {text}" + ("" if ok else f" - {message}"))
+            if ok and job[2]:
+                sent.setdefault(job[2][:2], []).append((str(message), job[2][2]))
         failed += sum(not ok for _, ok, _ in results)
         if round_number == 1:
             out(f"All orders sent in {(time.perf_counter() - started) * 1000:.0f} ms - checking that everything is closed ...")
