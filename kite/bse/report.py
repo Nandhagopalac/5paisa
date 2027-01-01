@@ -14,7 +14,7 @@ def colors_ok():
     return True
 
 
-def settings_lines(cfg, expiry=None, lot_size=20, auto_on=True, practice=False):
+def settings_lines(cfg, expiry=None, lot_size=25, auto_on=True, practice=False):
     """The settings the trader works with, one line each (plain words)."""
     rules = []
     n, lim, gap, m = cfg["top_n"], cfg["top_move_pct"], cfg["open_gap_points"], cfg["breadth_up_min"]

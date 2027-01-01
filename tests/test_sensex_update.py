@@ -137,4 +137,4 @@ class BseRulesTests(unittest.TestCase):
 
     def test_table_shows_lots_as_quantity(self):
         from NiceGUI_app import bse_rules as br
-        self.assertIn("3 lot (60 qty)", br.table_html(dict(br.DEFAULTS, lots=3)))
+        self.assertIn("3 lot (75 qty)", br.table_html(dict(br.DEFAULTS, lots=3)))

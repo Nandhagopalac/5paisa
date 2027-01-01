@@ -6,7 +6,7 @@ from pathlib import Path
 
 from Option_chain import nifty_sectors as sectors
 
-LOT_SIZE = 20   # SENSEX option lot (display only: the order uses the lot size Kite gives)
+LOT_SIZE = 25   # SENSEX option lot (display only: the order uses the lot size Kite gives)
 PATH = Path(__file__).resolve().parent.parent / "data" / "history" / "bse_rules.json"
 
 DEFAULTS = {
