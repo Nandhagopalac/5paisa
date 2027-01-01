@@ -69,6 +69,8 @@ def trigger_line(row, ctx):
         return "not placed by the rules" if journal.kind_of(row) != "unknown" else ""
     checks = [c for c in ctx.get("checks", []) if c.get("ok")]
     text = " · ".join(f'{c["name"]} ({c["detail"]})' for c in checks)
+    if ctx.get("switched_off"):
+        text += (" · " if text else "") + "OFF: " + ", ".join(ctx["switched_off"])
     return text[:110] + ("…" if len(text) > 110 else "")
 
 
@@ -180,6 +182,8 @@ def context_html(row):
             f'<div style="margin-bottom:8px;white-space:pre-line">{html.escape(str(ctx.get("reason", "")))}</div>')
     lines = "".join(f'<tr><td class="{"jr-pos" if c["ok"] else "jr-neg"}">{"✓" if c["ok"] else "✗"}</td>'
                     f'<td>{html.escape(c["name"])}</td><td>{html.escape(c["detail"])}</td></tr>' for c in ctx.get("checks", []))
+    lines += "".join(f'<tr><td class="jr-dim">–</td><td>{html.escape(str(n))}</td><td class="jr-dim">switched OFF</td></tr>'
+                     for n in ctx.get("switched_off") or [])
     extra = []
     if ctx.get("synthetic") is not None:
         extra.append(f'synthetic future {ctx["synthetic"]:,.2f}')
@@ -192,7 +196,9 @@ def context_html(row):
         extra.append(f"TOP 5 NOW: {top5}")
     cfg = ctx.get("settings") or {}
     keep = ("lots", "lot_size", "itm_points", "max_orders", "top_stocks", "breadth_up_min", "add_step_points",
-            "auto_gap_seconds", "use_median", "use_impact", "use_breadth", "use_top_stocks")
+            "auto_gap_seconds", "use_median", "use_impact", "use_breadth", "use_top_stocks",
+            "top_n", "top_move_pct", "open_gap_points", "candle_minutes", "candle_high_minutes", "start_at", "end_at", "wait_minutes",
+            "sl_enabled", "sl_points", "sl_target", "sl_trail", "max_loss")
     rules_line = " · ".join(f"{k} {cfg[k]}" for k in keep if k in cfg)
     return (head + f'<table class="jr-table">{lines}</table><div style="margin-top:6px">{" · ".join(extra)}</div>'
             + (f'<div class="jr-dim" style="margin-top:6px">Rules in force: {html.escape(rules_line)}</div>' if rules_line else ""))

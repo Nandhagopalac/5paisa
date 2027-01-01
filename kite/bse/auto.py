@@ -268,9 +268,22 @@ class BseTrader:
                   "lots": cfg["lots"], "product": "intraday" if cfg["intraday"] else "delivery/NRML",
                   "mode": "PRACTICE" if self.practice else "LIVE", "broker": "Zerodha"}
         net = sum(r["imp"] for r in rows)
-        context = {"kind": "bse-auto", "source": "kite.bse.auto", "decided_at": f"{now:%Y-%m-%d %H:%M:%S}",
-                   "reason": f"All BSE rules passed for {side} (Sensex move est. {net:+.3f} pp)",
-                   "rules": [[n, ok, str(d)] for n, ok, d in bse_rules.checks_for(side, rows, cfg, self._spot_last, True)]}
+        names = bse_rules.rule_names(cfg, with_spot=True)
+        checks = bse_rules.checks_for(side, rows, cfg, self._spot_last, True)
+        off = [label for key, label in (("use_top_green", "Top stocks agree"), ("use_top_move", "Top stocks move size"),
+                                        ("use_top_sectors", "Top stocks' sectors"), ("use_sensex_move", "Sensex move (est.)"),
+                                        ("use_breadth", "Breadth"), ("use_spot_open", "Spot vs open"), ("use_open_gap", "Open gap"),
+                                        ("use_candle", "Smaller-timeframe candle"), ("use_candle_high", "Higher-timeframe candle"))
+               if not cfg[key]]
+        stop = (f"Stop loss ON: {cfg['sl_points']} pts below entry" + (" (trailing)" if cfg["sl_trail"] else "")
+                + (f" · target +{cfg['sl_target']} pts" if cfg["sl_target"] else " · no target")) if cfg["sl_enabled"] else "Stop loss OFF"
+        loss = f"max loss a day Rs {cfg['max_loss']:,}" if cfg["max_loss"] else "max loss a day OFF"
+        context = {"kind": "rule-auto", "source": "automatic", "trader": "kite.bse.auto", "decided_at": f"{now:%Y-%m-%d %H:%M:%S}",
+                   "reason": (f"All BSE rules passed for {side} (Sensex move est. {net:+.3f} pp)"
+                              + (f"\nSwitched OFF on the Trading Rules page: {', '.join(off)}" if off else "")
+                              + f"\n{stop} · {loss}"),
+                   "checks": [{"name": n, "ok": bool(ok), "detail": str(d)} for n, ok, d in checks],
+                   "switched_off": off, "settings": dict(cfg)}
         try:
             spot = self.kite.ltp("SENSEX", "BSE")
             symbol, lot, strike, expiry = pick_contract(self.instruments, side, spot, cfg, now.date())

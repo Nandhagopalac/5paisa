@@ -129,6 +129,30 @@ class BseAutoTests(unittest.TestCase):
         self.assertIn("daily loss limit hit at 10:30:00", out)
         self.assertEqual(self.kite.orders, [])
 
+    def test_the_journal_row_has_the_checks_the_switched_off_rules_and_the_settings(self):
+        from Rulebased_trading import journal
+        self.write_feed(self.DOWN)
+        bot = self.bot()
+        self.looks(bot, 3)
+        row = dict(journal.connect(self.dir).execute("SELECT * FROM trades").fetchone())
+        ctx = journal.context_of(row)
+        self.assertEqual(journal.kind_of(row), "rule-auto")
+        self.assertTrue(journal.is_rule(row))
+        self.assertEqual(row["broker"], "Zerodha")
+        self.assertTrue(ctx["checks"] and all({"name", "ok", "detail"} <= set(c) for c in ctx["checks"]))
+        off_by_default = [k for k in ("use_spot_open", "use_open_gap", "use_candle", "use_candle_high") if not bse_rules.DEFAULTS[k]]
+        self.assertEqual(len(ctx["switched_off"]) >= len(off_by_default), True)
+        from NiceGUI_app import journal_tab
+        page = journal_tab.context_html(row)
+        self.assertIn("✓", page)
+        if ctx["switched_off"]:
+            self.assertIn("switched OFF", page)
+        self.assertIn("Stop loss", ctx["reason"])
+        self.assertIn("max loss", ctx["reason"])
+        for key in ("sl_points", "sl_target", "max_loss", "use_spot_open"):
+            self.assertIn(key, ctx["settings"])
+        self.assertIn("Zerodha answer not read yet", journal.status_of(row))
+
     def test_nothing_when_bse_trading_is_off_or_prices_are_old_or_outside_the_window(self):
         self.write_feed(self.DOWN)
         self.assertIn("OFF", self.looks(self.bot(on=False), 5))

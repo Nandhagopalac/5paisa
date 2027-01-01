@@ -344,7 +344,7 @@ def status_of(row):
         return "closed"
     if done:
         return "partly closed"
-    return "open" if state else "sent to API (5paisa answer not read yet)"
+    return "open" if state else f"sent to API ({broker_of(row)} answer not read yet)"
 
 
 def summary(rows):

@@ -52,7 +52,8 @@ def apply_positions(directory, positions, symbols, now=None):
 def sync(directory, kite=None):
     """Read Kite's orders and positions with today's saved login (it never starts a login). Returns rows updated."""
     kite = kite or client.connect()
-    if not kite.access_token:
-        raise client.KiteError("not logged in to Kite today: run kite\\start_login.cmd")
+    if not getattr(kite, "access_token", True):   # no API token: the trader windows use the Kite CLI, so read through it too
+        from kite.cli.kitecli import CliKite
+        kite = CliKite()
     symbols = apply_orders(directory, kite.orders())
     return apply_positions(directory, kite.positions(), symbols)
