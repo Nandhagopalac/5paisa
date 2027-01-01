@@ -90,6 +90,25 @@ class BseAutoTests(unittest.TestCase):
         # spot 85012 -> ATM 85000, PE 500 ITM = 85500, nearest expiry 24 Dec, 1 lot = 20
         self.assertEqual(self.kite.orders, [("SENSEX2685500PE", 20, "MARKET", True, "BFO")])
 
+    def test_the_table_is_printed_again_right_after_every_rules_change(self):
+        self.write_feed(self.DOWN)
+        lines = []
+        bot = self.bot()
+        bot.say = lines.append
+        bot.step(self.now, self.stamp)
+        bot.show_settings(bse_rules.load(), self.now)
+        before = sum("CONDITIONS CHANGED" in line for line in lines)
+        original = bse_rules.PATH.read_text() if bse_rules.PATH.exists() else "{}"
+        bse_rules.PATH.write_text(json.dumps({"candle_minutes": 7, "use_candle": True}))
+        try:
+            bot.step(self.now, self.stamp)
+        finally:
+            bse_rules.PATH.write_text(original)
+        text = "\n".join(lines)
+        self.assertIn("Rules changed at", text)
+        self.assertEqual(sum("CONDITIONS CHANGED" in line for line in lines), before + 1)
+        self.assertIn("7-min candle", text)
+
     def test_nothing_when_bse_trading_is_off_or_prices_are_old_or_outside_the_window(self):
         self.write_feed(self.DOWN)
         self.assertIn("OFF", self.looks(self.bot(on=False), 5))
@@ -183,7 +202,11 @@ class ManualOrderTests(unittest.TestCase):
         from kite.bse.manual_order import place_order as mo
         said, it = [], iter(answers)
         import unittest.mock as m
-        with m.patch.object(mo.journal, "record") as rec:
+        class Dec24(date):   # the test expiries are in December 2026: pretend it is that week
+            @classmethod
+            def today(cls):
+                return cls(2026, 12, 21)
+        with m.patch.object(mo.journal, "record") as rec, m.patch.object(client, "date", Dec24):
             out = mo.run(kite, ask=lambda text, default=None: next(it) or (str(default) if default is not None else ""), say=said.append)
         return out, said, rec
 

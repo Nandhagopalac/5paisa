@@ -195,6 +195,7 @@ class BseTrader:
         self.auto = bool(use_bse)
         if self.shown is not None and cfg != self.shown:   # the rules were saved again: show the new values at once
             self.show_settings(cfg, now, f"Rules changed at {now:%H:%M:%S} - now")
+            self.listed = None   # and the table again at once, with the new rules: which pass, which do not
         rows, why = read_feed(self.feed, stamp)
         spot = self._spot(cfg, now) if rows else None
         self._conditions(now, cfg, use_bse, rows, why, spot)
