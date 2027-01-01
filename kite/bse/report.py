@@ -63,36 +63,33 @@ HOW_IT_WORKS = ("Sends the BUY order by itself the moment every rule passes",
 
 
 def table_text(general, sides, color=False, lean=None):
-    """general = [(ok, name, detail)], sides = {"CE": [(ok, rule, figures)], "PE": [...]} (same rules in the same order)."""
+    """ONE table with every condition: the general ones (switch, time, orders, gap, live data, direction) and then each rule.
+    general = [(ok, name, figures)], sides = {"CE": [(ok, rule, figures)], "PE": [...]} (same rules in the same order)."""
     paint = (lambda text, code: f"{code}{text}{RESET}") if color else (lambda text, code: text)
     word = lambda ok: paint("YES" if ok else " NO", GREEN if ok else RED)   # noqa: E731
     # only the side the market leans to is counted (a trade needs one side), so every rule counts once
     counted = sides.get(lean) or (next(iter(sides.values())) if sides else [])
     met = sum(ok for ok, _, _ in general) + sum(ok for ok, _, _ in counted)
     total = len(general) + len(counted)
-    gates = [row for row in general if row[1] != "Direction"]
-    direction = next((row for row in general if row[1] == "Direction"), None)
+    names = list(sides) or ["CE", "PE"]
+    label_width = max([len(name) for _, name, _ in general] + [len(name) for rows in sides.values() for _, name, _ in rows] + [9])
+    figure_width = 46
+    rule = "  +" + "-" * (label_width + 2) + "".join("+-----" for _ in names) + "+" + "-" * (figure_width + 2) + "+"
 
-    def gate(row):
-        ok, name, detail = row
-        return f"{word(ok)} {name}" + ("" if ok else paint(f" ({detail})" if len(detail) < 16 else "", DIM))
+    def line(label, marks, figures):
+        figures = figures if len(figures) <= figure_width else figures[:figure_width - 1] + "~"
+        return "  | " + label.ljust(label_width) + " |" + "|".join(" " + mark + " " for mark in marks) + "| " + figures.ljust(figure_width) + " |"
 
-    lines = [paint(f"  {met}/{total} conditions met" + (f" (counting {lean})" if lean else ""), BOLD), "  " + "  ".join(gate(row) for row in gates)]
-    if direction:
-        lines.append(f"  {word(direction[0])} Direction: {direction[2][:48]}")
-    names = list(sides)
-    if names and sides[names[0]]:
-        label_width = max(len(name) for rows in sides.values() for _, name, _ in rows)
-        figure_width = 26
-        rule = "  +" + "-" * (label_width + 2) + "".join("+-----" for _ in names) + "+" + "-" * (figure_width + 2) + "+"
-        lines += [rule, "  | " + paint("Rule".ljust(label_width), BOLD) + " |" + "|".join(paint(f"{s:^5}", BOLD) for s in names)
-                  + "| " + paint("Figures".ljust(figure_width), BOLD) + " |", rule]
+    lines = [paint(f"  {met}/{total} conditions met" + (f" (counting {lean})" if lean else ""), BOLD), rule,
+             "  | " + paint("Condition".ljust(label_width), BOLD) + " |" + "|".join(paint(f"{n:^5}", BOLD) for n in names)
+             + "| " + paint("Figures".ljust(figure_width), BOLD) + " |", rule]
+    for ok, name, figures in general:
+        lines.append(line(name, [word(ok)] * len(names), figures))
+    if names and sides.get(names[0]):
+        lines.append(rule)
         for index in range(len(sides[names[0]])):
             label = sides[names[0]][index][1]
-            marks = "|".join(" " + word(sides[s][index][0]) + " " for s in names)
-            figures = next((sides[s][index][2] for s in names if not sides[s][index][0]), sides[names[0]][index][2])
-            if len(figures) > figure_width:
-                figures = figures[:figure_width - 1] + "~"
-            lines.append("  | " + label.ljust(label_width) + " |" + marks + "| " + figures.ljust(figure_width) + " |")
-        lines.append(rule)
+            figures = next((sides[n][index][2] for n in names if not sides[n][index][0]), sides[names[0]][index][2])
+            lines.append(line(label, [word(sides[n][index][0]) for n in names], figures))
+    lines.append(rule)
     return "\n".join(lines)

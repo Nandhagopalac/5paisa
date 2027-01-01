@@ -158,17 +158,19 @@ class BseTrader:
             clock = f"{now:%H:%M}"
             state = load_state(f"{now:%Y-%m-%d}", self.state_path)
             waited = ((now - datetime.fromisoformat(state["last"])).total_seconds() / 60) if state["last"] else None
-            gates = [(use_bse, "Auto", "BSE switch off"),
-                     ("09:15" <= clock <= "15:30" and cfg["start_at"] <= clock <= cfg["end_at"], "Time", f"{cfg['start_at']}-{cfg['end_at']}"),
-                     (state["count"] < cfg["max_orders"], "Orders", f"{state['count']}/{cfg['max_orders']}"),
-                     (waited is None or waited >= cfg["wait_minutes"], "Gap", f"{cfg['wait_minutes']} min"),
-                     (bool(rows), "Live data", why)]
+            gates = [(use_bse, "Automatic entry", "blue BSE switch " + ("ON" if use_bse else "OFF")),
+                     ("09:15" <= clock <= "15:30" and cfg["start_at"] <= clock <= cfg["end_at"], "Time window",
+                      f"{clock} now, allowed {cfg['start_at']} - {cfg['end_at']}"),
+                     (state["count"] < cfg["max_orders"], "Orders today", f"{state['count']} of max {cfg['max_orders']}"),
+                     (waited is None or waited >= cfg["wait_minutes"], "Gap since last entry",
+                      "no entry yet today" if waited is None else f"{waited:.0f} of {cfg['wait_minutes']} min"),
+                     (bool(rows), "Live Sensex prices", "arriving" if rows else why)]
             names = bse_rules.rule_names(cfg, with_spot=True)
             lean = None
             if rows:
                 decision = bse_rules.decision(rows, cfg, True, spot, need_spot=True)
                 lean = decision["side"]
-                gates.append((True, "Direction", f"{decision['side']} (leaning the way the Sensex move est. points)"))
+                gates.append((True, "Direction", f"{decision['side']} (the way the Sensex move est. points)"))
                 sides = {s: [(ok, name, str(detail)) for name, (_, ok, detail) in zip(names, decision["checks"][s])]
                          for s in ("CE", "PE")}
             else:

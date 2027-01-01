@@ -109,6 +109,17 @@ class BseAutoTests(unittest.TestCase):
         self.assertEqual(sum("CONDITIONS CHANGED" in line for line in lines), before + 1)
         self.assertIn("7-min candle", text)
 
+    def test_one_table_holds_every_condition_with_yes_or_no(self):
+        self.write_feed(self.DOWN)
+        lines = []
+        bot = self.bot()
+        bot.say = lines.append
+        bot.step(self.now, self.stamp)
+        table = next(line for line in lines if "CONDITIONS CHANGED" in line)
+        for label in ("Automatic entry", "Time window", "Orders today", "Gap since last entry", "Live Sensex prices", "Direction", "agree"):
+            row = next((r for r in table.splitlines() if label in r), "")
+            self.assertRegex(row, r"\| +(YES|NO) \| +(YES|NO) \|", label)
+
     def test_nothing_when_bse_trading_is_off_or_prices_are_old_or_outside_the_window(self):
         self.write_feed(self.DOWN)
         self.assertIn("OFF", self.looks(self.bot(on=False), 5))
