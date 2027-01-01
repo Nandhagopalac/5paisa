@@ -198,7 +198,7 @@ def context_html(row):
     keep = ("lots", "lot_size", "itm_points", "max_orders", "top_stocks", "breadth_up_min", "add_step_points",
             "auto_gap_seconds", "use_median", "use_impact", "use_breadth", "use_top_stocks",
             "top_n", "top_move_pct", "open_gap_points", "candle_minutes", "candle_high_minutes", "start_at", "end_at", "wait_minutes",
-            "sl_enabled", "sl_points", "sl_target", "sl_trail", "max_loss")
+            "sl_enabled", "sl_points", "sl_target", "sl_trail", "max_loss", "max_profit")
     rules_line = " · ".join(f"{k} {cfg[k]}" for k in keep if k in cfg)
     return (head + f'<table class="jr-table">{lines}</table><div style="margin-top:6px">{" · ".join(extra)}</div>'
             + (f'<div class="jr-dim" style="margin-top:6px">Rules in force: {html.escape(rules_line)}</div>' if rules_line else ""))

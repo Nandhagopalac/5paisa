@@ -362,3 +362,48 @@ class DailyLossTests(unittest.TestCase):
         self.assertIsNone(stoploss.loss_latch("2026-12-31", 2000, self.latch))
         self.assertIsNone(stoploss.loss_latch("2026-12-31", 0, self.latch))
         self.assertIsNone(stoploss.loss_latch("2027-01-01", 1000, self.latch))
+
+
+class DailyProfitTests(unittest.TestCase):
+    def make(self, kite, loss=1000, profit=5000):
+        import tempfile
+        self.latch = tempfile.mkdtemp() + "/loss.json"
+        self.cfg = {**DEFAULTS, "max_loss": loss, "max_profit": profit}
+        return stoploss.StopWatcher(kite, loader=lambda: self.cfg, say=lambda t: None, clock=lambda: 1000.0, latch_path=self.latch)
+
+    @staticmethod
+    def with_pnl(pnl):
+        kite = Fake(qty=20, entry=200.0, ltp=200.0)
+        kite.pos[0]["pnl"] = pnl
+        return kite
+
+    def test_profit_target_sells_everything_at_market_and_blocks_new_entries(self):
+        kite = self.with_pnl(5000.0)
+        self.make(kite).cycle(NOW)
+        self.assertEqual(len([o for o in kite.sent if o["type"] == "MARKET"]), 1)
+        hit = stoploss.day_stop("2026-12-31", self.cfg, self.latch)
+        self.assertEqual(hit["kind"], "profit")
+
+    def test_below_the_target_and_above_the_loss_limit_nothing_happens(self):
+        kite = self.with_pnl(4999.0)
+        self.make(kite).cycle(NOW)
+        self.assertFalse([o for o in kite.sent if o["type"] == "MARKET"])
+        self.assertIsNone(stoploss.day_stop("2026-12-31", self.cfg, self.latch))
+
+    def test_profit_target_off_means_a_big_profit_is_left_alone(self):
+        kite = self.with_pnl(90000.0)
+        self.make(kite, profit=0).cycle(NOW)
+        self.assertFalse([o for o in kite.sent if o["type"] == "MARKET"])
+
+    def test_the_loss_limit_still_works_next_to_a_profit_target(self):
+        kite = self.with_pnl(-1000.0)
+        self.make(kite).cycle(NOW)
+        self.assertEqual(len([o for o in kite.sent if o["type"] == "MARKET"]), 1)
+        self.assertEqual(stoploss.day_stop("2026-12-31", self.cfg, self.latch)["kind"], "loss")
+
+    def test_a_higher_target_on_the_page_lets_trading_go_on(self):
+        kite = self.with_pnl(5200.0)
+        self.make(kite).cycle(NOW)
+        self.assertIsNotNone(stoploss.day_stop("2026-12-31", self.cfg, self.latch))
+        self.assertIsNone(stoploss.day_stop("2026-12-31", {**self.cfg, "max_profit": 8000}, self.latch))
+        self.assertIsNone(stoploss.day_stop("2026-12-31", {**self.cfg, "max_profit": 0}, self.latch))

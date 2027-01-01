@@ -32,6 +32,7 @@ OPTION = re.compile(r"^SENSEX\d.*(CE|PE)$")
 GAP_POINTS = 2             # the stop LIMIT price is this many points below the trigger
 LOCK_FILE = Path(__file__).resolve().parents[1] / "data" / "history" / "kite_stoploss.lock"
 LATCH = Path(__file__).resolve().parents[1] / "data" / "history" / "bse_max_loss_hit.json"   # written when the day's loss limit is hit
+PROFIT_LATCH = LATCH.with_name("bse_max_profit_hit.json")                                      # ... or the day's profit target
 _LOCK = []
 FINAL = ("COMPLETE", "CANCELLED", "REJECTED")
 TICK = 0.05
@@ -55,7 +56,7 @@ def load_settings():
     """The stop-loss part of the blue BSE box of the Trading Rules page, as a dict."""
     s = bse_rules.load()
     return {"sl_enabled": s["sl_enabled"], "sl_points": s["sl_points"], "sl_gap": GAP_POINTS, "sl_target": s["sl_target"],
-            "sl_trail": s["sl_trail"], "max_loss": s["max_loss"]}
+            "sl_trail": s["sl_trail"], "max_loss": s["max_loss"], "max_profit": s["max_profit"]}
 
 
 def position_pnl(position):
@@ -83,6 +84,16 @@ def loss_latch(day, limit, path=LATCH):
     except (OSError, ValueError):
         return None
     return data if data.get("day") == day and limit and 0 < limit <= number(data.get("limit")) else None
+
+
+def day_stop(day, cfg, loss_path=LATCH, profit_path=None):
+    """The record of today's loss-limit or profit-target hit (with "kind"), or None: no new entry may be made while it exists."""
+    profit_path = profit_path or Path(loss_path).with_name("bse_max_profit_hit.json")
+    hit = loss_latch(day, cfg.get("max_loss", 0), loss_path)
+    if hit:
+        return dict(hit, kind="loss")
+    hit = loss_latch(day, cfg.get("max_profit", 0), profit_path)
+    return dict(hit, kind="profit") if hit else None
 
 
 def try_lock(path=LOCK_FILE):
@@ -148,7 +159,7 @@ class StopWatcher:
         except (OSError, ValueError) as error:
             self.note(f"rules file unreadable ({error}): nothing is placed or changed")
             return
-        if cfg.get("max_loss") and "09:15" <= f"{now:%H:%M}" <= "15:30" and self._loss_guard(cfg, now):
+        if (cfg.get("max_loss") or cfg.get("max_profit")) and "09:15" <= f"{now:%H:%M}" <= "15:30" and self._loss_guard(cfg, now):
             return
         if not cfg["sl_enabled"]:
             self.note("stop loss is OFF (Trading Rules page): nothing is placed or changed")
@@ -188,26 +199,31 @@ class StopWatcher:
 
     def _loss_guard_locked(self, cfg, now):
         from kite import close_all
-        limit, day = cfg["max_loss"], f"{now:%Y-%m-%d}"
+        loss, profit, day = cfg.get("max_loss", 0), cfg.get("max_profit", 0), f"{now:%Y-%m-%d}"
+        profit_path = Path(self.latch_path).with_name("bse_max_profit_hit.json")
         try:
             everything = [p for p in self.kite.positions()
                           if p.get("exchange") == "BFO" and OPTION.match(str(p.get("tradingsymbol", "")))]
         except client.KiteError as error:
-            self.note(f"!! cannot read Kite to check the daily loss limit ({error})")
-            return bool(loss_latch(day, limit, self.latch_path))
-        hit = loss_latch(day, limit, self.latch_path)
+            self.note(f"!! cannot read Kite to check the daily loss limit / profit target ({error})")
+            return bool(day_stop(day, cfg, self.latch_path, profit_path))
+        hit = day_stop(day, cfg, self.latch_path, profit_path)
         if not hit:
             pnl = sum(position_pnl(p) for p in everything)
-            if pnl > -limit:
+            if loss and pnl <= -loss:
+                kind, limit, path, title = "loss", loss, self.latch_path, f"DAILY LOSS LIMIT HIT: {pnl:+,.0f} Rs (limit -{loss:,})"
+            elif profit and pnl >= profit:
+                kind, limit, path, title = "profit", profit, profit_path, f"DAILY PROFIT TARGET HIT: {pnl:+,.0f} Rs (target +{profit:,})"
+            else:
                 return False
-            hit = {"pnl": pnl, "limit": limit, "at": f"{now:%H:%M:%S}"}
-            self.say(f"\n{now:%H:%M:%S}  !! DAILY LOSS LIMIT HIT: {pnl:+,.0f} Rs (limit -{limit:,}) · closing ALL Sensex option positions "
-                     f"at market NOW, no new entry today\n")
+            hit = {"pnl": pnl, "limit": limit, "at": f"{now:%H:%M:%S}", "kind": kind}
+            self.say(f"\n{now:%H:%M:%S}  !! {title} · closing ALL Sensex option positions at market NOW, no new entry today\n")
             if not self.practice:
-                write_latch(day, pnl, limit, f"{now:%H:%M:%S}", self.latch_path)
+                write_latch(day, pnl, limit, f"{now:%H:%M:%S}", path)
+        name = "loss limit" if hit.get("kind") == "loss" else "profit target"
         open_now = [p for p in everything if int(number(p.get("quantity"))) != 0]
         if not open_now:
-            self.note(f"daily loss limit hit at {hit['at']} ({number(hit['pnl']):+,.0f} Rs): every position is closed, no new entry today")
+            self.note(f"daily {name} hit at {hit['at']} ({number(hit['pnl']):+,.0f} Rs): every position is closed, no new entry today")
             return True
         fresh = [p for p in open_now if p["tradingsymbol"] not in self.loss_sold]
         for position in open_now:
@@ -374,7 +390,7 @@ class StopWatcher:
             try:
                 now = datetime.now(INDIA)
                 cfg = self.loader()
-                if cfg.get("max_loss") and "09:15" <= f"{now:%H:%M}" <= "15:30":
+                if (cfg.get("max_loss") or cfg.get("max_profit")) and "09:15" <= f"{now:%H:%M}" <= "15:30":
                     self._loss_guard(cfg, now)
             except Exception as error:  # noqa: BLE001 - one bad look must not stop the watching
                 self.note(f"!! loss-limit check failed ({error}); trying again")

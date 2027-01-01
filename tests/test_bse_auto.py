@@ -153,6 +153,17 @@ class BseAutoTests(unittest.TestCase):
             self.assertIn(key, ctx["settings"])
         self.assertIn("Zerodha answer not read yet", journal.status_of(row))
 
+    def test_no_new_entry_after_the_daily_profit_target_even_with_many_orders_allowed(self):
+        from kite import stoploss
+        self.write_feed(self.DOWN)
+        bot = self.bot()
+        stoploss.write_latch("2026-12-24", 5200, 5000, "12:00:00", bot.loss_path.with_name("bse_max_profit_hit.json"))
+        cfg = dict(bse_rules.load(), max_profit=5000, max_orders=100)
+        bse_rules.save(cfg, bse_rules.PATH)
+        out = self.looks(bot, 5)
+        self.assertIn("daily profit target hit at 12:00:00", out)
+        self.assertEqual(self.kite.orders, [])
+
     def test_nothing_when_bse_trading_is_off_or_prices_are_old_or_outside_the_window(self):
         self.write_feed(self.DOWN)
         self.assertIn("OFF", self.looks(self.bot(on=False), 5))

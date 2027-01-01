@@ -52,6 +52,8 @@ def settings_lines(cfg, expiry=None, lot_size=25, auto_on=True, practice=False):
         lines.append("Stop loss OFF (Trading Rules page): no stop is placed")
     lines.append(f"Max loss a day ON: Rs {cfg['max_loss']:,} (all Sensex option positions, booked + open) then SELL ALL at market, no new entry today"
                  if cfg["max_loss"] else "Max loss a day OFF (Trading Rules page)")
+    lines.append(f"Max profit a day ON: Rs {cfg['max_profit']:,} (all Sensex option positions, booked + open) then SELL ALL at market, no new entry today"
+                 if cfg["max_profit"] else "Max profit a day OFF (Trading Rules page)")
     lines.append(f"Automatic entry: {'ON' if auto_on else 'OFF'} (blue BSE switch) · {cfg['wait_minutes']} min between entries"
                  f" · all rules must pass 3 looks in a row" + (" · PRACTICE: nothing is sent" if practice else ""))
     return lines

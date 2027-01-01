@@ -167,8 +167,9 @@ class BseTrader:
                      (state["count"] < cfg["max_orders"], "Orders today", f"{state['count']} of max {cfg['max_orders']}"),
                      (waited is None or waited >= cfg["wait_minutes"], "Gap since last entry",
                       "no entry yet today" if waited is None else f"{waited:.0f} of {cfg['wait_minutes']} min"),
-                     (not stoploss.loss_latch(f"{now:%Y-%m-%d}", cfg["max_loss"], self.loss_path), "Daily loss limit",
-                      f"Rs {cfg['max_loss']:,} max, not hit" if cfg["max_loss"] else "off"),
+                     (not stoploss.day_stop(f"{now:%Y-%m-%d}", cfg, self.loss_path), "Daily loss / profit limit",
+                      (f"loss -{cfg['max_loss']:,}" if cfg["max_loss"] else "loss off") + " / "
+                      + (f"profit +{cfg['max_profit']:,}" if cfg["max_profit"] else "profit off") + ", not hit"),
                      (bool(rows), "Live Sensex prices", "arriving" if rows else why)]
             names = bse_rules.rule_names(cfg, with_spot=True)
             lean = None
@@ -211,9 +212,10 @@ class BseTrader:
             return self._wait("outside market hours")
         if not (cfg["start_at"] <= clock <= cfg["end_at"]):
             return self._wait(f"outside the BSE window {cfg['start_at']} - {cfg['end_at']}")
-        hit = stoploss.loss_latch(f"{now:%Y-%m-%d}", cfg["max_loss"], self.loss_path)
+        hit = stoploss.day_stop(f"{now:%Y-%m-%d}", cfg, self.loss_path)
         if hit:
-            return self._wait(f"daily loss limit hit at {hit['at']} ({hit['pnl']:+,.0f} Rs, limit -{hit['limit']:,}): no new entry today")
+            what = "loss limit" if hit["kind"] == "loss" else "profit target"
+            return self._wait(f"daily {what} hit at {hit['at']} ({hit['pnl']:+,.0f} Rs): no new entry today, whatever the max orders say")
         if not rows:
             return self._wait(why)
         decision = bse_rules.decision(rows, cfg, True, spot, need_spot=True)
@@ -277,7 +279,8 @@ class BseTrader:
                if not cfg[key]]
         stop = (f"Stop loss ON: {cfg['sl_points']} pts below entry" + (" (trailing)" if cfg["sl_trail"] else "")
                 + (f" · target +{cfg['sl_target']} pts" if cfg["sl_target"] else " · no target")) if cfg["sl_enabled"] else "Stop loss OFF"
-        loss = f"max loss a day Rs {cfg['max_loss']:,}" if cfg["max_loss"] else "max loss a day OFF"
+        loss = ((f"max loss a day Rs {cfg['max_loss']:,}" if cfg["max_loss"] else "max loss a day OFF") + " · "
+                + (f"max profit a day Rs {cfg['max_profit']:,}" if cfg["max_profit"] else "max profit a day OFF"))
         context = {"kind": "rule-auto", "source": "automatic", "trader": "kite.bse.auto", "decided_at": f"{now:%Y-%m-%d %H:%M:%S}",
                    "reason": (f"All BSE rules passed for {side} (Sensex move est. {net:+.3f} pp)"
                               + (f"\nSwitched OFF on the Trading Rules page: {', '.join(off)}" if off else "")
