@@ -156,8 +156,9 @@ class CloseAllTests(unittest.TestCase):
         with mock.patch("kite.close_all.time.sleep"):
             failed = close_all.close_all(k, out=lines.append)
         self.assertEqual(failed, 0)
-        self.assertEqual(k.calls[0], ("cancel", "regular", "1"))
-        self.assertEqual(k.calls[1], ("order", "L", 65, "MARKET", "SELL", "NFO", "NRML"))
+        self.assertIn(("cancel", "regular", "1"), k.calls[:2])     # both go out in the same batch, in any order
+        self.assertIn(("order", "L", 65, "MARKET", "SELL", "NFO", "NRML"), k.calls[:2])
+        self.assertTrue(any("All orders sent in" in x for x in lines))
         self.assertTrue(any("Everything is closed" in x for x in lines))
         dry = K()
         self.assertEqual(close_all.close_all(dry, dry_run=True, out=lambda x: None), 0)

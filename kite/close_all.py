@@ -1,10 +1,11 @@
 """CLOSE EVERYTHING on Kite, as fast as possible:   python -m kite.close_all
 
-1. cancels every open order (regular, limit, stop-loss, AMO ...), all at the same time
-2. closes every open position with a MARKET order on the opposite side (long -> SELL, short -> BUY), all at the same time
+1. reads the orders and the positions at the same time
+2. sends at once, in one batch: every open order cancelled (regular, limit, stop-loss, AMO ...) and every open position closed
+   with a MARKET order on the opposite side (long -> SELL, short -> BUY)
 3. checks the positions again and repeats once if something is left
 
-It asks for ONE key first (any key closes, Esc or N stops); --yes skips that; --dry-run only shows what it would do. REAL orders."""
+It closes AT ONCE (no question). --ask asks for one key first; --dry-run only shows what it would do. REAL orders."""
 import argparse
 import sys
 import time
@@ -45,12 +46,21 @@ def _run(label, jobs, work):
         return list(pool.map(one, jobs))
 
 
+def _read(kite):
+    """(orders, positions) read at the same time (each one is a separate call to Kite)."""
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        orders, positions = pool.submit(kite.orders), pool.submit(kite.positions)
+        return orders.result(), positions.result()
+
+
 def close_all(kite, dry_run=False, out=print):
-    """Cancel all orders, then close all positions. Returns the number of things that failed."""
+    """Cancel all orders AND close all positions in the same moment (one batch, everything at once), then check and repeat
+    once if something is left (that also buys back anything a stop sold at the same moment). Returns how many things failed."""
     started = time.perf_counter()
     failed = 0
     for round_number in (1, 2):
-        orders, positions = open_orders(kite.orders()), exits(kite.positions())
+        raw_orders, raw_positions = _read(kite)
+        orders, positions = open_orders(raw_orders), exits(raw_positions)
         if not orders and not positions:
             out("Nothing open." if round_number == 1 else "Everything is closed.")
             break
@@ -61,25 +71,29 @@ def close_all(kite, dry_run=False, out=print):
         if dry_run:
             out("Dry run: nothing sent.")
             return 0
-        results = _run(lambda o: f"cancel {o[2]}", orders, lambda o: kite.cancel_order(o[0], o[1]))
-        results += _run(lambda x: f"close {x[2]} {x[3]} {x[1]}", positions,
-                        lambda x: kite.place_order(x[1], x[3], "MARKET", side=x[2], exchange=x[0], product=x[4], tag="closeall"))
+        jobs = [(f"cancel {o[2]}", lambda o=o: kite.cancel_order(o[0], o[1])) for o in orders]
+        jobs += [(f"close {x[2]} {x[3]} {x[1]}",
+                  lambda x=x: kite.place_order(x[1], x[3], "MARKET", side=x[2], exchange=x[0], product=x[4], tag="closeall"))
+                 for x in positions]
+        results = _run(lambda job: job[0], jobs, lambda job: job[1]())
         for text, ok, message in results:
             out(f"  {'OK    ' if ok else 'FAILED'} {text}" + ("" if ok else f" - {message}"))
         failed += sum(not ok for _, ok, _ in results)
         if round_number == 1:
-            time.sleep(0.5)   # let the exchange book the fills before checking again
+            out(f"All orders sent in {(time.perf_counter() - started) * 1000:.0f} ms - checking that everything is closed ...")
+            time.sleep(0.3)   # let the exchange book the fills before checking again
     out(f"Done in {time.perf_counter() - started:.1f} s" + (f" · {failed} FAILED - check the Kite app now" if failed else ""))
     return failed
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--yes", action="store_true", help="do not ask")
+    parser.add_argument("--ask", action="store_true", help="ask for one key first (default: close at once)")
+    parser.add_argument("--yes", action="store_true", help="(kept for old shortcuts: closing at once is the default now)")
     parser.add_argument("--dry-run", action="store_true", help="only show what would be done")
     args = parser.parse_args()
     kite = client.connect()
-    if not args.dry_run and not args.yes:
+    if args.ask and not args.dry_run:
         for _, _, text in open_orders(kite.orders()):
             print(f"  open order: {text}")
         for e, symbol, side, qty, product in exits(kite.positions()):
