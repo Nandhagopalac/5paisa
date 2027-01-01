@@ -22,9 +22,9 @@ from kite.bse import report
 from NiceGUI_app import bse_rules
 from Rulebased_trading import config, journal
 
-FEED = Path(__file__).resolve().parents[1] / "data" / "history" / "live_bse.json"
-STATE = Path(__file__).resolve().parents[1] / "data" / "history" / "bse_orders_today.json"
-HISTORY_DIR = Path(__file__).resolve().parents[1] / "data" / "history"
+FEED = Path(__file__).resolve().parents[2] / "data" / "history" / "live_bse.json"
+STATE = Path(__file__).resolve().parents[2] / "data" / "history" / "bse_orders_today.json"
+HISTORY_DIR = Path(__file__).resolve().parents[2] / "data" / "history"
 INDIA = timezone(timedelta(hours=5, minutes=30))
 MAX_AGE = 5.0          # seconds: older Sensex prices are ignored
 LOOKS_IN_A_ROW = 3

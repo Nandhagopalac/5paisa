@@ -214,6 +214,15 @@ class FeedWriterTests(unittest.TestCase):
             sensex_view.FEED_PATH = orig
 
 
+class SameFolderTests(unittest.TestCase):
+    def test_trader_reads_the_file_the_dashboard_writes_and_the_data_folder_is_the_projects(self):
+        from NiceGUI_app import sensex_view
+        self.assertEqual(bse_auto.FEED.resolve(), sensex_view.FEED_PATH.resolve())
+        root = Path(__file__).resolve().parents[1]
+        for path in (bse_auto.FEED, bse_auto.STATE, bse_auto.HISTORY_DIR):
+            self.assertEqual(path.resolve().relative_to(root).parts[:2], ("data", "history"), path)
+
+
 class ManualOrderTests(unittest.TestCase):
     def run_dialog(self, answers, kite):
         from kite.bse.manual_order import place_order as mo
